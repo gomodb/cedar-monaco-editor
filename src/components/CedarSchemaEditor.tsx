@@ -1,14 +1,17 @@
 import React, { useCallback, useEffect, useRef } from 'react';
-import Editor, { type OnMount } from '@monaco-editor/react';
 import type { editor } from 'monaco-editor';
+import { MonacoEditor } from './MonacoEditor';
 import { useSchemaWorker } from './useSchemaWorker';
 import { getConfig } from '../config';
 import type { CedarEditorDiagnostic } from '../types';
+
+type Monaco = typeof import('monaco-editor');
 
 export interface CedarSchemaEditorProps {
   value: string;
   onChange?: (value: string) => void;
   onValidate?: (diagnostics: CedarEditorDiagnostic[]) => void;
+  onError?: (error: unknown) => void;
   theme?: string;
   height?: string | number;
   options?: Record<string, unknown>;
@@ -20,18 +23,24 @@ export const CedarSchemaEditor: React.FC<CedarSchemaEditorProps> = ({
   value,
   onChange,
   onValidate,
+  onError,
   theme = 'vs',
   height = '400px',
   options,
 }) => {
   const { validate } = useSchemaWorker(() => getConfig().schemaWorkerFactory!());
   const editorRef = useRef<editor.IStandaloneCodeEditor | null>(null);
-  const monacoRef = useRef<typeof import('monaco-editor') | null>(null);
+  const monacoRef = useRef<Monaco | null>(null);
   const valueRef = useRef(value);
   valueRef.current = value;
 
+  const onValidateRef = useRef(onValidate);
+  onValidateRef.current = onValidate;
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
+
   const setMarkers = useCallback((diagnostics: CedarEditorDiagnostic[]) => {
-    onValidate?.(diagnostics);
+    onValidateRef.current?.(diagnostics);
     const model = editorRef.current?.getModel();
     const monaco = monacoRef.current;
     if (model && monaco) {
@@ -48,36 +57,42 @@ export const CedarSchemaEditor: React.FC<CedarSchemaEditorProps> = ({
         })),
       );
     }
-  }, [onValidate]);
+  }, []);
 
   const runValidation = useCallback((content: string) => {
     validate(content).then(setMarkers);
   }, [validate, setMarkers]);
 
-  const handleMount: OnMount = useCallback((ed, monaco) => {
+  const handleMount = useCallback((ed: editor.IStandaloneCodeEditor, monaco: Monaco) => {
     editorRef.current = ed;
     monacoRef.current = monaco;
-    runValidation(value);
-  }, [runValidation, value]);
+    runValidation(ed.getValue());
+  }, [runValidation]);
+
+  useEffect(() => () => {
+    editorRef.current = null;
+    monacoRef.current = null;
+  }, []);
 
   const handleChange = useCallback((v: string | undefined) => {
     const text = v ?? '';
-    onChange?.(text);
+    onChangeRef.current?.(text);
     runValidation(text);
-  }, [onChange, runValidation]);
+  }, [runValidation]);
 
   useEffect(() => {
     runValidation(valueRef.current);
   }, [runValidation]);
 
   return (
-    <Editor
+    <MonacoEditor
       height={height}
       language="cedarschema"
       theme={theme}
       value={value}
       onMount={handleMount}
       onChange={handleChange}
+      onError={onError}
       options={options as editor.IStandaloneEditorConstructionOptions}
     />
   );

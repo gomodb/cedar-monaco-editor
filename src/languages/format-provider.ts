@@ -10,7 +10,7 @@ import type * as MonacoNS from 'monaco-editor';
 type FormatFn = (content: string) => Promise<string | null>;
 const modelFormatters = new WeakMap<MonacoNS.editor.ITextModel, FormatFn>();
 
-let providerRegistered = false;
+const providerRegistered = new WeakSet<typeof MonacoNS>();
 
 /**
  * Register the `cedar` DocumentFormattingEditProvider exactly once per monaco
@@ -19,8 +19,8 @@ let providerRegistered = false;
 export function ensureCedarFormatProviderRegistered(
   monaco: typeof MonacoNS,
 ): void {
-  if (providerRegistered) return;
-  providerRegistered = true;
+  if (providerRegistered.has(monaco)) return;
+  providerRegistered.add(monaco);
 
   monaco.languages.registerDocumentFormattingEditProvider('cedar', {
     async provideDocumentFormattingEdits(model) {

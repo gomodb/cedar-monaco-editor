@@ -1,79 +1,28 @@
-import { useEffect, useRef, useCallback } from 'react';
+import { useCallback } from 'react';
 import type { CedarEditorDiagnostic, SchemaInput } from '../types';
-import type { ValidateRequest, ValidateResponse, InitResponse, ValidateMode } from '../workers/cedar-json.protocol';
+import type { ValidateRequest, ValidateResponse, ValidateMode } from '../workers/cedar-json.protocol';
 import type { WorkerFactory } from '../config';
+import {
+  useWorkerClient,
+  useDebouncedWorkerValidation,
+  type WorkerClientOptions,
+} from './useWorkerClient';
 
-export function useJsonWorker(workerFactory: WorkerFactory) {
-  const workerRef = useRef<Worker | null>(null);
-  const readyRef = useRef(false);
-  const idRef = useRef(0);
-  const pendingRef = useRef<Map<number, (diags: CedarEditorDiagnostic[]) => void>>(new Map());
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const prevResolveRef = useRef<((value: CedarEditorDiagnostic[]) => void) | null>(null);
-
-  useEffect(() => {
-    const worker = workerFactory();
-    workerRef.current = worker;
-
-    worker.onmessage = (e: MessageEvent<ValidateResponse | InitResponse>) => {
-      const msg = e.data;
-      if (msg.type === 'init-response') {
-        readyRef.current = msg.ready;
-        return;
-      }
-      if (msg.type === 'validate-response') {
-        const cb = pendingRef.current.get(msg.id);
-        if (cb) {
-          pendingRef.current.delete(msg.id);
-          cb(msg.diagnostics);
-        }
-      }
-    };
-
-    worker.postMessage({ type: 'init' });
-
-    return () => {
-      if (timerRef.current) clearTimeout(timerRef.current);
-      if (prevResolveRef.current) {
-        prevResolveRef.current([]);
-        prevResolveRef.current = null;
-      }
-      worker.terminate();
-      workerRef.current = null;
-      pendingRef.current.clear();
-    };
-  }, []);
+export function useJsonWorker(workerFactory: WorkerFactory, options?: WorkerClientOptions) {
+  const client = useWorkerClient(workerFactory, options);
 
   const validateImmediate = useCallback(
-    (mode: ValidateMode, content: string, schema?: SchemaInput): Promise<CedarEditorDiagnostic[]> => {
-      if (!workerRef.current || !readyRef.current) return Promise.resolve([]);
-      const id = ++idRef.current;
-      const msg: ValidateRequest = { type: 'validate', id, mode, content, schema };
-      return new Promise((resolve) => {
-        pendingRef.current.set(id, resolve);
-        workerRef.current!.postMessage(msg);
-      });
-    },
-    [],
+    (mode: ValidateMode, content: string, schema?: SchemaInput): Promise<CedarEditorDiagnostic[]> =>
+      client.request<ValidateResponse, CedarEditorDiagnostic[]>({
+        responseType: 'validate-response',
+        createMessage: (id): ValidateRequest => ({ type: 'validate', id, mode, content, schema }),
+        select: (response) => response.diagnostics,
+        fallback: [],
+      }),
+    [client],
   );
 
-  const validate = useCallback(
-    (mode: ValidateMode, content: string, schema?: SchemaInput): Promise<CedarEditorDiagnostic[]> => {
-      return new Promise((resolve) => {
-        if (prevResolveRef.current) {
-          prevResolveRef.current([]);
-        }
-        prevResolveRef.current = resolve;
-
-        if (timerRef.current) clearTimeout(timerRef.current);
-        timerRef.current = setTimeout(() => {
-          prevResolveRef.current = null;
-          validateImmediate(mode, content, schema).then(resolve);
-        }, 300);
-      });
-    },
-    [validateImmediate],
-  );
+  const validate = useDebouncedWorkerValidation(validateImmediate);
 
   return { validate };
 }

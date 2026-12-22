@@ -10,4 +10,4 @@ export type { SchemaInput } from './types';
 export type { CedarPolicyEditorProps } from './components/CedarPolicyEditor';
 export type { CedarSchemaEditorProps } from './components/CedarSchemaEditor';
 export type { CedarJsonEditorProps, CedarJsonEditorMode } from './components/CedarJsonEditor';
-export const VERSION = '0.3.0';
+export const VERSION = '0.4.0';

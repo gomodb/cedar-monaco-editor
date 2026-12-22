@@ -3,3 +3,5 @@ dist
 .vite
 *.wasm
 .DS_Store
+test-results/
+playwright-report/

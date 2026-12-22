@@ -17,7 +17,6 @@ export default defineConfig({
         'react-dom',
         'react/jsx-runtime',
         'monaco-editor',
-        '@monaco-editor/react',
         '@cedar-policy/cedar-wasm',
       ],
     },

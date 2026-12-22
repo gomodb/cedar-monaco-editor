@@ -2,6 +2,8 @@
 
 Each task has acceptance criteria and verification steps. Tasks are ordered by dependency — complete them top to bottom within each phase. Phases can partially overlap where noted.
 
+> Historical note: Phases 3, 4, and 6 below describe an earlier LSP-based design. That unused LSP layer (`src/lsp`, `useLSPWorker`, `vscode-languageserver*`) was later removed and replaced by the custom worker protocol and shared `useWorkerClient` described in `README.md` and `PLAN.md`.
+
 ---
 
 ## Phase 1: Project Scaffolding (0.5 day) ✅ COMPLETE
@@ -111,8 +113,12 @@ Each task has acceptance criteria and verification steps. Tasks are ordered by d
 - Visual confirmation of annotations in all 3 editor types
 - `onValidate` callback fires with correct diagnostics
 
-### 9.6 Unit test setup — TODO
-### 9.7 CI setup — TODO
+### 9.6 Unit test setup ✅
+- Vitest covers exports, SSR placeholders, the owned Monaco adapter (StrictMode, controlled value, options/theme, inline `onValidate`, React 19 `<Activity>`), and worker reconnect/cleanup behavior.
+- CI runs the suite against React 18.3.1 and React 19.x.
+
+### 9.7 CI setup ✅
+- GitHub Actions builds/tests the package and typechecks/builds the example on both React 18.3.1 and React 19.x.
 
 ---
 
