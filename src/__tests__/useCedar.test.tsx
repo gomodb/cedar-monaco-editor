@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
-import { CedarProvider, useCedar } from '../index';
+
 import type { CedarEditorDiagnostic } from '../index';
+import { CedarProvider, useCedar } from '../index';
 import type { CedarWorkerRequest, CedarWorkerResponse } from '../workers/cedar.protocol';
 
 type InitMode = 'ready' | 'not-ready' | 'silent' | 'manual';
@@ -210,10 +211,7 @@ describe('useCedar (worker-backed, provider-scoped)', () => {
     expect(validation).toBeInstanceOf(Promise);
     await expect(validation).resolves.toEqual({ success: true, errors: [] });
 
-    const withSchema = result.current.validate(
-      'permit(principal, action, resource);',
-      '{}',
-    );
+    const withSchema = result.current.validate('permit(principal, action, resource);', '{}');
     expect(withSchema).toBeInstanceOf(Promise);
     await expect(withSchema).resolves.toEqual({ success: true, errors: [] });
 

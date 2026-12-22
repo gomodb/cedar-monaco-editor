@@ -12,7 +12,8 @@ export interface MonacoApi {
   readonly languages: typeof languages;
 }
 
-export type SchemaInput = string | { type: 'cedarJson'; value: string } | { type: 'cedarFormat'; value: string };
+export type SchemaInput =
+  string | { type: 'cedarJson'; value: string } | { type: 'cedarFormat'; value: string };
 
 export type CedarJsonEditorMode =
   | { type: 'json' }

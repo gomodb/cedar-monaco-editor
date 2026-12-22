@@ -119,7 +119,11 @@ function resolveJsonSchema(schema?: SchemaInput): Schema | undefined {
 
 function handlePolicyValidate(msg: ValidatePolicyRequest): ValidatePolicyResponse {
   if (!cedarWasm) {
-    return { type: 'validate-policy-response', id: msg.id, diagnostics: notInitializedDiagnostics() };
+    return {
+      type: 'validate-policy-response',
+      id: msg.id,
+      diagnostics: notInitializedDiagnostics(),
+    };
   }
   try {
     const parseResult = cedarWasm.checkParsePolicySet({ staticPolicies: msg.content });
@@ -205,15 +209,18 @@ function handlePolicyFormat(msg: FormatPolicyRequest): FormatPolicyResponse {
 
 function handleSchemaValidate(msg: ValidateSchemaRequest): ValidateSchemaResponse {
   if (!cedarWasm) {
-    return { type: 'validate-schema-response', id: msg.id, diagnostics: notInitializedDiagnostics() };
+    return {
+      type: 'validate-schema-response',
+      id: msg.id,
+      diagnostics: notInitializedDiagnostics(),
+    };
   }
   try {
     const result = cedarWasm.checkParseSchema(msg.content);
     return {
       type: 'validate-schema-response',
       id: msg.id,
-      diagnostics:
-        result.type === 'failure' ? convertErrors(result.errors, msg.content) : [],
+      diagnostics: result.type === 'failure' ? convertErrors(result.errors, msg.content) : [],
     };
   } catch (error) {
     return {
@@ -280,11 +287,7 @@ function handleJsonValidate(msg: ValidateJsonRequest): ValidateJsonResponse {
             'actionType' in msg.mode.action
               ? { type: msg.mode.action.actionType, id: msg.mode.action.id }
               : msg.mode.action;
-        diagnostics = validateJsonContext(
-          msg.content,
-          msg.schema,
-          action,
-        );
+          diagnostics = validateJsonContext(msg.content, msg.schema, action);
         }
         break;
     }

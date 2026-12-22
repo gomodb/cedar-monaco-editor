@@ -1,6 +1,6 @@
-import { cedarMonarchLanguage, cedarLanguageConfig } from './cedar.monarch';
-import { cedarSchemaMonarchLanguage, cedarSchemaLanguageConfig } from './cedarschema.monarch';
 import type { MonacoApi } from '../types';
+import { cedarLanguageConfig, cedarMonarchLanguage } from './cedar.monarch';
+import { cedarSchemaLanguageConfig, cedarSchemaMonarchLanguage } from './cedarschema.monarch';
 
 export function registerCedarLanguages(monaco: MonacoApi): void {
   const existing = monaco.languages.getLanguages().map((l) => l.id);

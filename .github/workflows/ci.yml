@@ -47,6 +47,8 @@ jobs:
           @types/react-dom@${{ matrix.react-types }}
       - name: Run tests
         run: npm test
+      - name: Lint
+        run: npm run lint
       - name: Build package
         run: npm run build
       - name: Check built package ESM SSR

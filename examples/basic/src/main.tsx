@@ -1,6 +1,7 @@
+import { CedarProvider } from '@cedar-policy/cedar-monaco-editor';
 import React from 'react';
 import ReactDOM from 'react-dom/client';
-import { CedarProvider } from '@cedar-policy/cedar-monaco-editor';
+
 import { App } from './App';
 import { CedarWorker, monaco } from './monaco';
 

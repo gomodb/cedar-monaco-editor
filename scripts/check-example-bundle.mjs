@@ -13,9 +13,9 @@
  *   npm run check:bundle
  */
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { gzipSync } from 'node:zlib';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { gzipSync } from 'node:zlib';
 
 const distDir = fileURLToPath(new URL('../examples/basic/dist/', import.meta.url));
 const assetsDir = join(distDir, 'assets');
@@ -57,7 +57,9 @@ if (missing.length > 0 || unexpected.length > 0) {
     console.error(`Unexpected worker bundles (tree-shaking regressed?): ${unexpected.join(', ')}`);
   }
   console.error('Expected only the editor, json, and Cedar workers.');
-  console.error('Check that the example imports `monaco-editor/editor` and features instead of the root `monaco-editor` entry.');
+  console.error(
+    'Check that the example imports `monaco-editor/editor` and features instead of the root `monaco-editor` entry.',
+  );
 }
 
 const allFiles = listFiles(distDir);
@@ -69,7 +71,9 @@ for (const path of allFiles) {
 }
 
 const mib = (bytes) => `${(bytes / 1024 / 1024).toFixed(2)} MiB`;
-console.log(`Example bundle: ${allFiles.length} files, ${mib(rawBytes)} raw, ${mib(gzipBytes)} gzip.`);
+console.log(
+  `Example bundle: ${allFiles.length} files, ${mib(rawBytes)} raw, ${mib(gzipBytes)} gzip.`,
+);
 
 if (rawBytes > MAX_RAW_BYTES || gzipBytes > MAX_GZIP_BYTES) {
   failed = true;

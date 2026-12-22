@@ -1,0 +1,21 @@
+# Dependencies and build output
+node_modules
+dist
+examples/basic/node_modules
+examples/basic/dist
+coverage
+playwright-report
+test-results
+test-results-prod
+*.tgz
+
+# Generated / package-manager files
+package-lock.json
+examples/basic/package-lock.json
+.vscode
+
+# Documentation and non-code assets are maintained by hand
+*.md
+*.html
+*.yml
+*.yaml

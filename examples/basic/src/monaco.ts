@@ -5,8 +5,9 @@
 // <CedarProvider>. Only the tree-shaken editor core, editor features, and the
 // JSON language feature are imported; the JSON editor uses Monaco's highlighter
 // while the Cedar worker owns validation/diagnostics.
-import * as monaco from 'monaco-editor/editor';
 import 'monaco-editor/features/register.all';
+
+import * as monaco from 'monaco-editor/editor';
 import { jsonDefaults } from 'monaco-editor/languages/features/json/register';
 
 // Monaco's built-in JSON diagnostics duplicate the schema-aware diagnostics

@@ -1,4 +1,4 @@
-import { test as base, expect, type Page } from '@playwright/test';
+import { expect, type Page, test as base } from '@playwright/test';
 
 export interface PageDiagnostics {
   /** Uncaught exceptions reported by the page (`pageerror`). */
@@ -77,13 +77,13 @@ export const test = base.extend<{ pageDiagnostics: PageDiagnostics; pageWorkers:
     },
     { auto: true },
   ],
-  pageWorkers: async ({ page }, use) => {
+  pageWorkers: async ({ page }, provide) => {
     const workers: string[] = [];
     // Attach before the test navigates so lazily started workers are captured.
     page.on('worker', (worker) => {
       workers.push(worker.url());
     });
-    await use(workers);
+    await provide(workers);
   },
 });
 

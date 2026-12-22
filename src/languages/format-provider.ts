@@ -1,4 +1,5 @@
 import type { editor } from 'monaco-editor';
+
 import type { MonacoApi } from '../types';
 
 /**
@@ -17,9 +18,7 @@ const providerRegistered = new WeakSet<MonacoApi>();
  * Register the `cedar` DocumentFormattingEditProvider exactly once per monaco
  * instance. Safe to call multiple times — subsequent calls are no-ops.
  */
-export function ensureCedarFormatProviderRegistered(
-  monaco: MonacoApi,
-): void {
+export function ensureCedarFormatProviderRegistered(monaco: MonacoApi): void {
   if (providerRegistered.has(monaco)) return;
   providerRegistered.add(monaco);
 
@@ -34,10 +33,7 @@ export function ensureCedarFormatProviderRegistered(
   });
 }
 
-export function bindFormatterToModel(
-  model: editor.ITextModel,
-  fn: FormatFn,
-): () => void {
+export function bindFormatterToModel(model: editor.ITextModel, fn: FormatFn): () => void {
   modelFormatters.set(model, fn);
   return () => {
     if (modelFormatters.get(model) === fn) modelFormatters.delete(model);

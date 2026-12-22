@@ -1,10 +1,12 @@
-import React, { useCallback, useEffect, useRef } from 'react';
 import type { editor } from 'monaco-editor';
-import { MonacoEditor } from './MonacoEditor';
+import React, { useCallback, useEffect, useRef } from 'react';
+
+import { useLatest } from '../hooks/useLatest';
 import { bindFormatterToModel } from '../languages/format-provider';
-import { useDebouncedValidation } from './useDebouncedValidation';
 import { useOptionalCedarRuntime } from '../provider';
 import type { CedarEditorDiagnostic, MonacoApi, SchemaInput } from '../types';
+import { MonacoEditor } from './MonacoEditor';
+import { useDebouncedValidation } from './useDebouncedValidation';
 
 export interface CedarPolicyEditorProps {
   value: string;
@@ -43,68 +45,81 @@ export const CedarPolicyEditor: React.FC<CedarPolicyEditorProps> = ({
   );
   const editorRef = useRef<editor.IStandaloneCodeEditor | null>(null);
   const monacoRef = useRef<MonacoApi | null>(null);
-  const valueRef = useRef(value);
-  valueRef.current = value;
+  const valueRef = useLatest(value);
+  const onValidateRef = useLatest(onValidate);
+  const onChangeRef = useLatest(onChange);
 
-  const onValidateRef = useRef(onValidate);
-  onValidateRef.current = onValidate;
-  const onChangeRef = useRef(onChange);
-  onChangeRef.current = onChange;
+  const setMarkers = useCallback(
+    (diagnostics: CedarEditorDiagnostic[]) => {
+      onValidateRef.current?.(diagnostics);
+      const model = editorRef.current?.getModel();
+      const monaco = monacoRef.current;
+      if (model && monaco) {
+        monaco.editor.setModelMarkers(
+          model,
+          'cedar',
+          diagnostics.map((d) => ({
+            startLineNumber: d.startLineNumber,
+            startColumn: d.startColumn,
+            endLineNumber: d.endLineNumber,
+            endColumn: d.endColumn,
+            message: d.message,
+            severity: SEVERITY_MAP[d.severity] ?? 8,
+          })),
+        );
+      }
+    },
+    [onValidateRef],
+  );
 
-  const setMarkers = useCallback((diagnostics: CedarEditorDiagnostic[]) => {
-    onValidateRef.current?.(diagnostics);
-    const model = editorRef.current?.getModel();
-    const monaco = monacoRef.current;
-    if (model && monaco) {
-      monaco.editor.setModelMarkers(
-        model,
-        'cedar',
-        diagnostics.map((d) => ({
-          startLineNumber: d.startLineNumber,
-          startColumn: d.startColumn,
-          endLineNumber: d.endLineNumber,
-          endColumn: d.endColumn,
-          message: d.message,
-          severity: SEVERITY_MAP[d.severity] ?? 8,
-        })),
-      );
-    }
-  }, []);
+  const schemaKey = typeof schema === 'string' ? 'legacy' : schema?.type || '';
+  const schemaValue = typeof schema === 'string' ? schema : schema?.value || '';
 
-  const schemaKey = typeof schema === 'string' ? 'legacy' : (schema?.type || '');
-  const schemaValue = typeof schema === 'string' ? schema : (schema?.value || '');
-
-  const runValidation = useCallback((content: string) => {
-    if (!runtime) return;
-    validate(content, schema).then(setMarkers);
+  const runValidation = useCallback(
+    (content: string) => {
+      if (!runtime) return;
+      validate(content, schema).then(setMarkers);
+    },
+    // schema identity is represented by schemaKey/schemaValue so inline object
+    // literals do not retrigger validation on every parent render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [runtime, schemaKey, schemaValue, validate, setMarkers]);
+    [runtime, schemaKey, schemaValue, validate, setMarkers],
+  );
 
   const unbindFormatterRef = useRef<(() => void) | null>(null);
-  const handleMount = useCallback((ed: editor.IStandaloneCodeEditor, monaco: MonacoApi) => {
-    editorRef.current = ed;
-    monacoRef.current = monaco;
-    unbindFormatterRef.current?.();
-    const model = ed.getModel();
-    if (model) unbindFormatterRef.current = bindFormatterToModel(model, format);
-  }, [format]);
+  const handleMount = useCallback(
+    (ed: editor.IStandaloneCodeEditor, monaco: MonacoApi) => {
+      editorRef.current = ed;
+      monacoRef.current = monaco;
+      unbindFormatterRef.current?.();
+      const model = ed.getModel();
+      if (model) unbindFormatterRef.current = bindFormatterToModel(model, format);
+    },
+    [format],
+  );
 
-  useEffect(() => () => {
-    unbindFormatterRef.current?.();
-    unbindFormatterRef.current = null;
-    editorRef.current = null;
-    monacoRef.current = null;
-  }, []);
+  useEffect(
+    () => () => {
+      unbindFormatterRef.current?.();
+      unbindFormatterRef.current = null;
+      editorRef.current = null;
+      monacoRef.current = null;
+    },
+    [],
+  );
 
-  const handleChange = useCallback((v: string | undefined) => {
-    const text = v ?? '';
-    onChangeRef.current?.(text);
-    runValidation(text);
-  }, [runValidation]);
+  const handleChange = useCallback(
+    (v: string | undefined) => {
+      const text = v ?? '';
+      onChangeRef.current?.(text);
+      runValidation(text);
+    },
+    [onChangeRef, runValidation],
+  );
 
   useEffect(() => {
     runValidation(valueRef.current);
-  }, [runValidation]);
+  }, [runValidation, valueRef]);
 
   return (
     <MonacoEditor

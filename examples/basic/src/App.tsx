@@ -1,11 +1,12 @@
-import { useState } from 'react';
+import './App.css';
+
+import type { CedarEditorDiagnostic } from '@cedar-policy/cedar-monaco-editor';
 import {
+  CedarJsonEditor,
   CedarPolicyEditor,
   CedarSchemaEditor,
-  CedarJsonEditor,
 } from '@cedar-policy/cedar-monaco-editor';
-import type { CedarEditorDiagnostic } from '@cedar-policy/cedar-monaco-editor';
-import './App.css';
+import { useState } from 'react';
 
 const DEFAULT_POLICY = `permit(
   principal,
@@ -13,31 +14,38 @@ const DEFAULT_POLICY = `permit(
   resource
 );`;
 
-const DEFAULT_JSON_SCHEMA = JSON.stringify({
-    "App": {
-        "actions": {
-            "read": {
-                "memberOf": [],
-                "appliesTo": {
-                    "context": {
-                        "type": "Record",
-                        "attributes": {
-                          "attrLong": {"type": "Long"},
-                          "attrString": {"type": "String"}
-                        }
-                    },
-                    "principalTypes": ["User"],
-                    "resourceTypes": ["T1", "T2"]
-                }
-            }
+const DEFAULT_JSON_SCHEMA = JSON.stringify(
+  {
+    App: {
+      actions: {
+        read: {
+          memberOf: [],
+          appliesTo: {
+            context: {
+              type: 'Record',
+              attributes: {
+                attrLong: { type: 'Long' },
+                attrString: { type: 'String' },
+              },
+            },
+            principalTypes: ['User'],
+            resourceTypes: ['T1', 'T2'],
+          },
         },
-        "entityTypes": {
-            "T1": { "memberOfTypes": [], "shape": { "type": "Record", "attributes": {} } },
-            "T2": { "memberOfTypes": [], "shape": { "type": "Record", "attributes": {} } },
-            "User": { "memberOfTypes": [], "shape": { "type": "Record", "attributes": { "department": { "type": "String" } } } }
-        }
-    }
-}, null, 4);
+      },
+      entityTypes: {
+        T1: { memberOfTypes: [], shape: { type: 'Record', attributes: {} } },
+        T2: { memberOfTypes: [], shape: { type: 'Record', attributes: {} } },
+        User: {
+          memberOfTypes: [],
+          shape: { type: 'Record', attributes: { department: { type: 'String' } } },
+        },
+      },
+    },
+  },
+  null,
+  4,
+);
 
 const DEFAULT_CEDAR_SCHEMA = `namespace App {
   entity T1 {};
@@ -57,7 +65,8 @@ const DEFAULT_CEDAR_SCHEMA = `namespace App {
 
 const DEFAULT_ENTITIES = JSON.stringify(
   [{ uid: { type: 'App::User', id: 'alice' }, attrs: { department: 'Engineering' }, parents: [] }],
-  null, 2,
+  null,
+  2,
 );
 
 const DEFAULT_CONTEXT = JSON.stringify({ attrLong: 55, attrString: 'aadf' }, null, 2);
@@ -89,7 +98,11 @@ function EditorTabs({ tab, setTab }: { tab: Tab; setTab: (t: Tab) => void }) {
   return (
     <div className="tabs">
       {tabs.map((t) => (
-        <button key={t.key} className={tab === t.key ? 'tab active' : 'tab'} onClick={() => setTab(t.key)}>
+        <button
+          key={t.key}
+          className={tab === t.key ? 'tab active' : 'tab'}
+          onClick={() => setTab(t.key)}
+        >
           {t.label}
         </button>
       ))}
@@ -113,25 +126,51 @@ function JsonSchemaPage() {
       <EditorTabs tab={tab} setTab={setTab} />
       {tab === 'policy' && (
         <>
-          <CedarPolicyEditor value={policy} onChange={setPolicy} schema={{ type: 'cedarJson', value: schema }} onValidate={setPolicyDiags} height="400px" />
+          <CedarPolicyEditor
+            value={policy}
+            onChange={setPolicy}
+            schema={{ type: 'cedarJson', value: schema }}
+            onValidate={setPolicyDiags}
+            height="400px"
+          />
           <DiagnosticsPanel diagnostics={policyDiags} />
         </>
       )}
       {tab === 'schema' && (
         <>
-          <CedarJsonEditor value={schema} onChange={setSchema} mode={{ type: 'schema' }} onValidate={setSchemaDiags} height="400px" />
+          <CedarJsonEditor
+            value={schema}
+            onChange={setSchema}
+            mode={{ type: 'schema' }}
+            onValidate={setSchemaDiags}
+            height="400px"
+          />
           <DiagnosticsPanel diagnostics={schemaDiags} />
         </>
       )}
       {tab === 'entities' && (
         <>
-          <CedarJsonEditor value={entities} onChange={setEntities} mode={{ type: 'entities' }} schema={{ type: 'cedarJson', value: schema }} onValidate={setEntitiesDiags} height="400px" />
+          <CedarJsonEditor
+            value={entities}
+            onChange={setEntities}
+            mode={{ type: 'entities' }}
+            schema={{ type: 'cedarJson', value: schema }}
+            onValidate={setEntitiesDiags}
+            height="400px"
+          />
           <DiagnosticsPanel diagnostics={entitiesDiags} />
         </>
       )}
       {tab === 'context' && (
         <>
-          <CedarJsonEditor value={context} onChange={setContext} mode={{ type: 'context', action: { actionType: 'App::Action', id: 'read' } }} schema={{ type: 'cedarJson', value: schema }} onValidate={setContextDiags} height="400px" />
+          <CedarJsonEditor
+            value={context}
+            onChange={setContext}
+            mode={{ type: 'context', action: { actionType: 'App::Action', id: 'read' } }}
+            schema={{ type: 'cedarJson', value: schema }}
+            onValidate={setContextDiags}
+            height="400px"
+          />
           <DiagnosticsPanel diagnostics={contextDiags} />
         </>
       )}
@@ -155,25 +194,50 @@ function CedarSchemaPage() {
       <EditorTabs tab={tab} setTab={setTab} />
       {tab === 'policy' && (
         <>
-          <CedarPolicyEditor value={policy} onChange={setPolicy} schema={{ type: 'cedarFormat', value: schema }} onValidate={setPolicyDiags} height="400px" />
+          <CedarPolicyEditor
+            value={policy}
+            onChange={setPolicy}
+            schema={{ type: 'cedarFormat', value: schema }}
+            onValidate={setPolicyDiags}
+            height="400px"
+          />
           <DiagnosticsPanel diagnostics={policyDiags} />
         </>
       )}
       {tab === 'schema' && (
         <>
-          <CedarSchemaEditor value={schema} onChange={setSchema} onValidate={setSchemaDiags} height="400px" />
+          <CedarSchemaEditor
+            value={schema}
+            onChange={setSchema}
+            onValidate={setSchemaDiags}
+            height="400px"
+          />
           <DiagnosticsPanel diagnostics={schemaDiags} />
         </>
       )}
       {tab === 'entities' && (
         <>
-          <CedarJsonEditor value={entities} onChange={setEntities} mode={{ type: 'entities' }} schema={{ type: 'cedarFormat', value: schema }} onValidate={setEntitiesDiags} height="400px" />
+          <CedarJsonEditor
+            value={entities}
+            onChange={setEntities}
+            mode={{ type: 'entities' }}
+            schema={{ type: 'cedarFormat', value: schema }}
+            onValidate={setEntitiesDiags}
+            height="400px"
+          />
           <DiagnosticsPanel diagnostics={entitiesDiags} />
         </>
       )}
       {tab === 'context' && (
         <>
-          <CedarJsonEditor value={context} onChange={setContext} mode={{ type: 'context', action: { actionType: 'App::Action', id: 'read' } }} schema={{ type: 'cedarFormat', value: schema }} onValidate={setContextDiags} height="400px" />
+          <CedarJsonEditor
+            value={context}
+            onChange={setContext}
+            mode={{ type: 'context', action: { actionType: 'App::Action', id: 'read' } }}
+            schema={{ type: 'cedarFormat', value: schema }}
+            onValidate={setContextDiags}
+            height="400px"
+          />
           <DiagnosticsPanel diagnostics={contextDiags} />
         </>
       )}
@@ -190,10 +254,16 @@ export function App() {
     <div className="container">
       <h1>Cedar Monaco Editor</h1>
       <div className="tabs" style={{ marginBottom: 16 }}>
-        <button className={page === 'json-schema' ? 'tab active' : 'tab'} onClick={() => setPage('json-schema')}>
+        <button
+          className={page === 'json-schema' ? 'tab active' : 'tab'}
+          onClick={() => setPage('json-schema')}
+        >
           Full Sample with JSON Schema
         </button>
-        <button className={page === 'cedar-schema' ? 'tab active' : 'tab'} onClick={() => setPage('cedar-schema')}>
+        <button
+          className={page === 'cedar-schema' ? 'tab active' : 'tab'}
+          onClick={() => setPage('cedar-schema')}
+        >
           Full Sample with Cedar Schema
         </button>
       </div>

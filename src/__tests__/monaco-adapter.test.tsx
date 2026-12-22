@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
+import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import * as React from 'react';
 import { StrictMode, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
+
+import type { CedarEditorDiagnostic } from '../index';
 import {
   CedarJsonEditor,
   CedarPolicyEditor,
@@ -10,7 +12,6 @@ import {
   CedarSchemaEditor,
   useCedar,
 } from '../index';
-import type { CedarEditorDiagnostic } from '../index';
 import type { CedarWorkerRequest, CedarWorkerResponse } from '../workers/cedar.protocol';
 
 type InitMode = 'ready' | 'not-ready' | 'silent' | 'manual';
@@ -23,17 +24,6 @@ interface FakeWorkerConfig {
   schemaDiagnostics?: CedarEditorDiagnostic[];
   jsonDiagnostics?: CedarEditorDiagnostic[];
   formatted?: string | null;
-}
-
-function policyDiagnostic(message: string): CedarEditorDiagnostic {
-  return {
-    message,
-    severity: 'error',
-    startLineNumber: 1,
-    startColumn: 1,
-    endLineNumber: 1,
-    endColumn: 8,
-  };
 }
 
 /**
@@ -444,10 +434,7 @@ describe('owned Monaco adapter with CedarProvider + shared Cedar worker', () => 
 
   it('gives each CedarProvider its own shared worker', async () => {
     const first = renderWithProvider(
-      <CedarPolicyEditor
-        value="permit(principal, action, resource);"
-        onValidate={vi.fn()}
-      />,
+      <CedarPolicyEditor value="permit(principal, action, resource);" onValidate={vi.fn()} />,
     );
     const second = renderWithProvider(
       <CedarSchemaEditor value="entity User;" onValidate={vi.fn()} />,
@@ -515,9 +502,7 @@ describe('owned Monaco adapter with CedarProvider + shared Cedar worker', () => 
 
     fireEvent.click(getByText('validate-through-hook'));
 
-    await waitFor(() =>
-      expect(hookResult).toHaveBeenCalledWith({ success: true, errors: [] }),
-    );
+    await waitFor(() => expect(hookResult).toHaveBeenCalledWith({ success: true, errors: [] }));
     await waitFor(
       () => expect(worker.messagesOfType('validate-policy').length).toBeGreaterThanOrEqual(2),
       { timeout: 3000 },
@@ -603,10 +588,7 @@ describe('owned Monaco adapter with CedarProvider + shared Cedar worker', () => 
     });
 
     const { getByRole } = renderWithProvider(
-      <CedarPolicyEditor
-        value="permit(principal, action, resource);"
-        onError={onError}
-      />,
+      <CedarPolicyEditor value="permit(principal, action, resource);" onError={onError} />,
       { fake },
     );
 
@@ -657,10 +639,7 @@ describe('owned Monaco adapter with CedarProvider + shared Cedar worker', () => 
     const onValidate = vi.fn();
 
     const { queryByRole } = renderWithProvider(
-      <CedarPolicyEditor
-        value="permit(principal, action, resource);"
-        onValidate={onValidate}
-      />,
+      <CedarPolicyEditor value="permit(principal, action, resource);" onValidate={onValidate} />,
       { workerConfig: { init: 'not-ready' } },
     );
 
@@ -692,11 +671,7 @@ describe('owned Monaco adapter with CedarProvider + shared Cedar worker', () => 
             {React.createElement(
               Activity!,
               { mode: visible ? 'visible' : 'hidden' },
-              <CedarPolicyEditor
-                value={value}
-                onChange={setValue}
-                onValidate={validate}
-              />,
+              <CedarPolicyEditor value={value} onChange={setValue} onValidate={validate} />,
             )}
           </>
         );
@@ -743,10 +718,9 @@ describe('owned Monaco adapter with CedarProvider + shared Cedar worker', () => 
       expect(FakeWorker.instances).toHaveLength(1);
 
       // Showing the Activity re-runs validation on the same shared worker.
-      await waitFor(
-        () => expect(validate.mock.calls.length).toBeGreaterThan(callsBeforeShow),
-        { timeout: 3000 },
-      );
+      await waitFor(() => expect(validate.mock.calls.length).toBeGreaterThan(callsBeforeShow), {
+        timeout: 3000,
+      });
       expect(worker.messagesOfType('init')).toHaveLength(1);
     },
   );

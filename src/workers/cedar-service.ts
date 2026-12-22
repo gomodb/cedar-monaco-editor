@@ -2,10 +2,10 @@ import type { CedarEditorDiagnostic, CedarJsonEditorMode, SchemaInput } from '..
 import type {
   CedarWorkerRequest,
   CedarWorkerResponse,
+  FormatPolicyResponse,
   InitRequest,
   InitResponse,
   ValidateJsonResponse,
-  FormatPolicyResponse,
   ValidatePolicyResponse,
   ValidateSchemaResponse,
 } from './cedar.protocol';
@@ -243,10 +243,7 @@ export class CedarWorkerService {
         this.notify();
         return;
       }
-      this.fail(
-        new Error(response.error ?? 'Cedar worker failed to initialize'),
-        this.worker,
-      );
+      this.fail(new Error(response.error ?? 'Cedar worker failed to initialize'), this.worker);
       return;
     }
 

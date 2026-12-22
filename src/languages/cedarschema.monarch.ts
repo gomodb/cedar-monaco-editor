@@ -36,10 +36,7 @@ export const cedarSchemaMonarchLanguage: languages.IMonarchLanguage = {
       [/\/\/.*$/, 'comment'],
 
       // namespace path (e.g. My::Namespace::Path)
-      [
-        /[A-Z_a-z][A-Za-z0-9_]*(?:::[A-Z_a-z][A-Za-z0-9_]*)+/,
-        'entity.name.namespace',
-      ],
+      [/[A-Z_a-z][A-Za-z0-9_]*(?:::[A-Z_a-z][A-Za-z0-9_]*)+/, 'entity.name.namespace'],
 
       // properties (identifier followed by optional ? then : but not ::)
       [/[_a-zA-Z][_a-zA-Z0-9]*(?=\??\s*:(?!:))/, 'variable.property'],
@@ -70,7 +67,7 @@ export const cedarSchemaMonarchLanguage: languages.IMonarchLanguage = {
       [/[ \t\r\n]+/, ''],
 
       // brackets
-      [/[{}()\[\]]/, '@brackets'],
+      [/[{}()[\]]/, '@brackets'],
 
       // operators / symbols
       [/@symbols/, 'operator'],

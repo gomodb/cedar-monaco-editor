@@ -18,6 +18,7 @@ React components for editing [Cedar](https://www.cedarpolicy.com/) policies, sch
 - **React 18 & 19** — Supports React 18.2+ and 19.x; the owned Monaco adapter handles StrictMode double-mounts and React 19 `<Activity>` hide/show reconnects without leaking editors or models
 - **SSR-safe** — components render a sized loading placeholder on the server; neither Monaco editors nor workers are created during SSR
 - **Loading and error feedback** — shows a loading placeholder while an editor initializes and an error state plus optional `onError` callback when it cannot initialize
+- **Code quality** — ESLint 10 flat config with React hooks rules, import sorting, and Prettier integration, plus Prettier 3; `npm run lint` (including Prettier diagnostics) runs in CI
 
 ## Installation
 
@@ -43,7 +44,7 @@ The following peer dependencies are required. `react` and `react-dom` are normal
 ## Requirements
 
 - **Runtime**: React 18.2+ or 19.x, `monaco-editor` ^0.58.0, and `@cedar-policy/cedar-wasm` ^4.16.0 (peer dependencies); the package is ESM-only (see [Module Formats](#module-formats)); plus a bundler that supports Web Workers and WebAssembly assets. The example and E2E suite use Vite 8.4.5; see [Bundler Configuration](#bundler-configuration) for Vite 5 compatibility.
-- **Repository toolchain**: Vite 8.4.5 (root + example), Vitest 5.1.2, TypeScript 7.1.2 (root + example), and `@vitejs/plugin-react` 6.3.1 (example). Node `^22.12.0 || ^24.0.0 || >=26.0.0` is required by Vitest 5.1.2; Vite 8.4.5 alone supports `^20.19.0 || >=22.12.0`. CI and the current development environment use Node 24. The package itself declares no Node `engines` constraint, so consumers only need a Node version supported by their own build tooling.
+- **Repository toolchain**: Vite 8.4.5 (root + example), Vitest 5.1.2, TypeScript 6.0.3 (`~6.0.3`, root + example), ESLint 10.17.0 (flat config) with typescript-eslint 8.77.0, Prettier 3.10.3, and `@vitejs/plugin-react` 6.3.1 (example). TypeScript is pinned to `~6.0.3` because typescript-eslint 8.77 supports `<6.1`; TypeScript 7 would require a dual-compiler setup and is a future follow-up. Node `^22.12.0 || ^24.0.0 || >=26.0.0` is required by Vitest 5.1.2; Vite 8.4.5 alone supports `^20.19.0 || >=22.12.0`. CI and the current development environment use Node 24. The package itself declares no Node `engines` constraint, so consumers only need a Node version supported by their own build tooling.
 
 ## Setup
 
@@ -475,9 +476,13 @@ After building, run `npm run check:bundle` from the repository root to validate 
 The repository is developed and tested on Node 24 (CI). Vitest 5.1.2 requires Node `^22.12.0 || ^24.0.0 || >=26.0.0`; Vite 8.4.5 alone supports `^20.19.0 || >=22.12.0`. Use a Node version supported by Vitest when running this repo's tests (see [Requirements](#requirements)).
 
 ```bash
-npm test            # Vitest unit/component tests (33 tests)
-npm run typecheck   # TypeScript 7 check
-npm run build       # Vite 8 library/worker builds + declarations
+npm test               # Vitest unit/component tests (33 tests)
+npm run typecheck      # TypeScript 6 check (tsc 6.0.3)
+npm run lint           # ESLint 10 flat config, zero warnings
+npm run lint:fix       # ESLint autofix
+npm run format:check   # Prettier check
+npm run format         # Prettier write
+npm run build          # Vite 8 library/worker builds + declarations
 npm run check:package  # built ESM exports + SSR render
 ```
 
@@ -488,6 +493,16 @@ The current release build is a single ESM library bundle of about 20 kB (5.72 kB
 `npm run check:package` imports the built ESM entry, asserts the package is ESM-only (no `dist/cedar-monaco-editor.cjs` and no `require` export), checks the public exports (`CedarProvider`, editors, `useCedar`, `registerCedarLanguages`, `VERSION`), verifies `VERSION` matches `package.json`, and server-renders each editor placeholder. CI runs the `Check built package ESM SSR` step after the package build on both React matrix legs.
 
 After building the example, `npm run check:bundle` validates the tree-shaken Monaco output: it inspects `examples/basic/dist`, reports total file count/raw/gzip size, requires the `editor`, `json`, and `cedar` workers, rejects unexpected `ts`, `css`, `html`, or other workers, and enforces a 12 MiB raw / 3.2 MiB gzip budget. CI runs it on both React matrix legs after the example build.
+
+### Linting and formatting
+
+The repository uses ESLint 10's flat config (`eslint.config.js`, adapted from `cuiyu/web` with TanStack-specific rules omitted) and Prettier 3. `npm run lint` runs `eslint . --max-warnings 0`; `npm run lint:fix` applies ESLint autofixes; `npm run format` rewrites files with Prettier and `npm run format:check` verifies formatting without writing.
+
+- Linting combines `@eslint/js` recommended, `typescript-eslint` recommended, `eslint-plugin-react-hooks` flat recommended, and `simple-import-sort` for imports/exports. No type-aware ESLint rules are enabled; `npm run typecheck` (`tsc --noEmit`) owns type checking.
+- `eslint-plugin-react-refresh` is scoped to `examples/basic/src/**`; the library entry exports components, hooks, constants, and types and is not a Fast Refresh boundary.
+- `max-lines` (400) and `max-lines-per-function` (300) are warnings for production source only (tests and E2E are exempt). Because `lint` runs with `--max-warnings 0`, any new warning fails CI. Underscore-prefixed unused parameters/variables are allowed.
+- Prettier uses `.prettierrc`: single quotes, semicolons, trailing commas (`all`), a 100-column print width, and always-parenthesized arrow parameters. `.prettierignore` excludes dependencies/build output, lockfiles, documentation (`*.md`), HTML, YAML, and `.vscode`.
+- Formatting violations are also reported through `eslint-plugin-prettier` during `npm run lint`, so CI's Lint step enforces them; `npm run format:check` is a fast standalone local check. `react-doctor` and `react-you-might-not-need-an-effect` rules/plugins are deferred to a separate follow-up and are not part of the current lint config.
 
 ### Browser E2E
 
@@ -513,7 +528,7 @@ npm run check:bundle              # validate emitted workers + bundle budget
 npm run test:e2e:prod             # production suite (preview build)
 ```
 
-See `playwright.config.ts` and `playwright.prod.config.ts` for the browser and server setup. CI runs unit tests, the package build, `npm run check:package`, the example `typecheck`/`build`, and `npm run check:bundle` on React 18.3.1 and React 19.x. On the React 19.x leg only, CI installs bundled Chromium and runs both `npm run test:e2e` and `npm run test:e2e:prod` after the package and example builds.
+See `playwright.config.ts` and `playwright.prod.config.ts` for the browser and server setup. CI runs unit tests, `npm run lint` (after tests), the package build, `npm run check:package`, the example `typecheck`/`build`, and `npm run check:bundle` on React 18.3.1 and React 19.x. On the React 18.3.1 leg, 32 unit tests pass with the Activity-specific test skipped, and `check:bundle` reports 13 files / 9.37 MiB raw / 2.78 MiB gzip. On the React 19.x leg only, CI installs bundled Chromium and runs both `npm run test:e2e` and `npm run test:e2e:prod` after the package and example builds.
 
 ## Contributing
 
@@ -522,12 +537,12 @@ Contributions are welcome! Node `^22.12.0 || ^24.0.0 || >=26.0.0` is required fo
 1. Fork the repository
 2. Create a feature branch
 3. Make your changes
-4. Run `npm run typecheck`, `npm test`, `npm run build`, and `npm run check:package` to verify
-5. If you touched the example, run `npm run typecheck` and `npm run build` in `examples/basic`, then `npm run check:bundle` from the repository root
+4. Run `npm run typecheck`, `npm run lint`, `npm run format:check`, `npm test`, `npm run build`, and `npm run check:package` to verify (use `npm run lint:fix`/`npm run format` to auto-fix locally)
+5. If you touched the example, run `npm run typecheck` and `npm run build` in `examples/basic`, then `npm run check:bundle` from the repository root; root `lint`/`format:check` also cover the example sources
 6. Run `npm run test:e2e` if you touched the example, the provider, the Cedar worker/service, Monaco imports, or React 19 `<Activity>` behavior; also build the example and run `npm run test:e2e:prod` if you touched the worker/WASM loading, build configuration, Monaco imports, or bundling (see [Testing](#testing))
 7. Submit a pull request
 
-CI runs the test, build, package SSR, example, and bundle checks against React 18.3.1 and React 19.x. On the React 19.x leg it also runs the dev and production Playwright E2E suites in Chromium.
+CI runs the test, lint, build, package SSR, example, and bundle checks against React 18.3.1 and React 19.x (lint runs after tests on both legs). On the React 19.x leg it also runs the dev and production Playwright E2E suites in Chromium.
 
 ## License
 

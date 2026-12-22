@@ -1,5 +1,7 @@
+import type { editor, IDisposable } from 'monaco-editor';
 import React, { useEffect, useRef, useState } from 'react';
-import type { IDisposable, editor } from 'monaco-editor';
+
+import { useLatest } from '../hooks/useLatest';
 import { ensureCedarFormatProviderRegistered } from '../languages/format-provider';
 import { registerCedarLanguages } from '../languages/register';
 import type { MonacoApi } from '../types';
@@ -46,20 +48,13 @@ export const MonacoEditor: React.FC<MonacoEditorProps> = ({
   const contentSubRef = useRef<IDisposable | null>(null);
   const applyingExternalValueRef = useRef(false);
 
-  const valueRef = useRef(value);
-  const languageRef = useRef(language);
-  const themeRef = useRef(theme);
-  const optionsRef = useRef(options);
-  const onMountRef = useRef(onMount);
-  const onChangeRef = useRef(onChange);
-  const onErrorRef = useRef(onError);
-  valueRef.current = value;
-  languageRef.current = language;
-  themeRef.current = theme;
-  optionsRef.current = options;
-  onMountRef.current = onMount;
-  onChangeRef.current = onChange;
-  onErrorRef.current = onError;
+  const valueRef = useLatest(value);
+  const languageRef = useLatest(language);
+  const themeRef = useLatest(theme);
+  const optionsRef = useLatest(options);
+  const onMountRef = useLatest(onMount);
+  const onChangeRef = useLatest(onChange);
+  const onErrorRef = useLatest(onError);
 
   // Create and dispose the editor/model as one symmetric unit.
   useEffect(() => {
@@ -135,7 +130,16 @@ export const MonacoEditor: React.FC<MonacoEditorProps> = ({
       monacoRef.current = null;
       applyingExternalValueRef.current = false;
     };
-  }, []);
+  }, [
+    monacoProp,
+    valueRef,
+    languageRef,
+    themeRef,
+    optionsRef,
+    onMountRef,
+    onChangeRef,
+    onErrorRef,
+  ]);
 
   // Controlled value -> editor, without echoing onChange for prop writes.
   useEffect(() => {

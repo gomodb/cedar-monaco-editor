@@ -15,8 +15,14 @@ export async function expectMonacoReady(page: Page): Promise<Locator> {
   const wrapper = page.locator(EDITOR_WRAPPER);
   await expect(wrapper, 'exactly one Cedar editor wrapper should be mounted').toHaveCount(1);
   await expect(wrapper.locator('.monaco-editor'), 'Monaco editor should be visible').toBeVisible();
-  await expect(wrapper.locator('.monaco-editor .view-lines'), 'Monaco content should be painted').toBeVisible();
-  await expect(wrapper.locator('.cedar-monaco-editor__status'), 'loading/error overlay should be gone').toHaveCount(0);
+  await expect(
+    wrapper.locator('.monaco-editor .view-lines'),
+    'Monaco content should be painted',
+  ).toBeVisible();
+  await expect(
+    wrapper.locator('.cedar-monaco-editor__status'),
+    'loading/error overlay should be gone',
+  ).toHaveCount(0);
   return wrapper;
 }
 
@@ -34,7 +40,11 @@ export async function expectNoDiagnostics(page: Page): Promise<void> {
  * Replaces the whole content of the focused Monaco editor via real keyboard
  * input (select-all, then type). The editor must already be ready.
  */
-export async function replaceEditorContent(page: Page, wrapper: Locator, content: string): Promise<void> {
+export async function replaceEditorContent(
+  page: Page,
+  wrapper: Locator,
+  content: string,
+): Promise<void> {
   await wrapper.locator('.monaco-editor .view-lines').click();
   await page.keyboard.press('ControlOrMeta+A');
   await page.keyboard.type(content);
@@ -69,7 +79,11 @@ export async function readEditorText(wrapper: Locator): Promise<string> {
  * `{ "broken": }}`), so special-character content is pasted verbatim instead.
  * Requires Chromium, whose clipboard API is exposed to Playwright.
  */
-export async function pasteEditorContent(page: Page, wrapper: Locator, content: string): Promise<void> {
+export async function pasteEditorContent(
+  page: Page,
+  wrapper: Locator,
+  content: string,
+): Promise<void> {
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
   await page.evaluate(async (text) => {
     await navigator.clipboard.writeText(text);

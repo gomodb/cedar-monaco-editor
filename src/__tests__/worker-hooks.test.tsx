@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { CedarWorkerService } from '../workers/cedar-service';
-import type { CedarServiceSnapshot, CedarWorkerServiceOptions } from '../workers/cedar-service';
+
 import type { CedarEditorDiagnostic, CedarJsonEditorMode } from '../types';
+import type { CedarServiceSnapshot, CedarWorkerServiceOptions } from '../workers/cedar-service';
+import { CedarWorkerService } from '../workers/cedar-service';
 
 const CEDAR_VERSION = '4.16.0';
 const INIT_TIMEOUT_MS = 60;
@@ -271,9 +272,9 @@ describe('CedarWorkerService', () => {
       const requests = worker.messagesOfType('validate-json');
       expect(requests).toHaveLength(4);
       expect(requests.map((request) => request.mode)).toEqual(modes);
-      expect(requests.every((request) => request.content === '{}' && request.schema === schema)).toBe(
-        true,
-      );
+      expect(
+        requests.every((request) => request.content === '{}' && request.schema === schema),
+      ).toBe(true);
 
       requests.forEach((request, index) => {
         worker.emit({
@@ -283,7 +284,9 @@ describe('CedarWorkerService', () => {
         });
       });
 
-      await expect(Promise.all(pending)).resolves.toEqual(modes.map((_, index) => [diag(`mode-${index}`)]));
+      await expect(Promise.all(pending)).resolves.toEqual(
+        modes.map((_, index) => [diag(`mode-${index}`)]),
+      );
     });
 
     it('ignores unknown response ids and responses whose type does not match the request', async () => {
@@ -299,13 +302,25 @@ describe('CedarWorkerService', () => {
       const request = worker.messagesOfType('validate-policy')[0];
       const settlement = trackSettlement(pending);
 
-      worker.emit({ type: 'validate-policy-response', id: 9999, diagnostics: [diag('unknown id')] });
+      worker.emit({
+        type: 'validate-policy-response',
+        id: 9999,
+        diagnostics: [diag('unknown id')],
+      });
       worker.emit({ type: 'format-policy-response', id: request.id, formatted: 'wrong type' });
-      worker.emit({ type: 'validate-schema-response', id: request.id, diagnostics: [diag('wrong type')] });
+      worker.emit({
+        type: 'validate-schema-response',
+        id: request.id,
+        diagnostics: [diag('wrong type')],
+      });
       await flushMicrotasks();
       expect(settlement.settled).toBe(false);
 
-      worker.emit({ type: 'validate-policy-response', id: request.id, diagnostics: [diag('real')] });
+      worker.emit({
+        type: 'validate-policy-response',
+        id: request.id,
+        diagnostics: [diag('real')],
+      });
       await expect(pending).resolves.toEqual([diag('real')]);
       expect(settlement.settled).toBe(true);
     });
@@ -347,7 +362,9 @@ describe('CedarWorkerService', () => {
 
       // Failure is sticky: later calls fail open without posting or creating a worker.
       await expect(service.formatPolicy('permit(principal,action,resource);')).resolves.toBeNull();
-      await expect(service.validatePolicy('permit(principal, action, resource);')).resolves.toEqual([]);
+      await expect(service.validatePolicy('permit(principal, action, resource);')).resolves.toEqual(
+        [],
+      );
       await expect(service.connect()).resolves.toBe(false);
       expect(workers).toHaveLength(1);
       expect(worker.posted).toEqual([{ type: 'init' }]);
@@ -400,7 +417,9 @@ describe('CedarWorkerService', () => {
       expect(snapshot.error?.message).toBe('Cedar worker initialization timed out');
 
       // Late traffic from the timed-out worker is ignored (handlers were stale).
-      staleOnMessage?.({ data: { type: 'init-response', ready: true, version: CEDAR_VERSION } } as MessageEvent);
+      staleOnMessage?.({
+        data: { type: 'init-response', ready: true, version: CEDAR_VERSION },
+      } as MessageEvent);
       staleOnError?.({ message: 'late error' } as ErrorEvent);
       await flushMicrotasks();
       expect(service.getSnapshot().error?.message).toBe('Cedar worker initialization timed out');
@@ -524,7 +543,9 @@ describe('CedarWorkerService', () => {
 
       // Later requests fail open and never post to the terminated worker.
       const postedBefore = worker.posted.length;
-      await expect(service.validatePolicy('permit(principal, action, resource);')).resolves.toEqual([]);
+      await expect(service.validatePolicy('permit(principal, action, resource);')).resolves.toEqual(
+        [],
+      );
       await expect(service.formatPolicy('permit(principal,action,resource);')).resolves.toBeNull();
       await expect(service.connect()).resolves.toBe(false);
       expect(worker.posted).toHaveLength(postedBefore);
@@ -563,7 +584,9 @@ describe('CedarWorkerService', () => {
       expect(snapshots[1]).toEqual({ isReady: false, error: null, cedarVersion: '' });
 
       // Late messages from the disposed worker are ignored.
-      staleOnMessage?.({ data: { type: 'init-response', ready: true, version: CEDAR_VERSION } } as MessageEvent);
+      staleOnMessage?.({
+        data: { type: 'init-response', ready: true, version: CEDAR_VERSION },
+      } as MessageEvent);
       staleOnMessage?.({
         data: { type: 'format-policy-response', id: 1, formatted: 'stale' },
       } as MessageEvent);
@@ -572,7 +595,9 @@ describe('CedarWorkerService', () => {
 
       // Later requests fail open without creating or posting to a worker.
       const postedBefore = worker.posted.length;
-      await expect(service.validatePolicy('permit(principal, action, resource);')).resolves.toEqual([]);
+      await expect(service.validatePolicy('permit(principal, action, resource);')).resolves.toEqual(
+        [],
+      );
       await expect(service.formatPolicy('permit(principal,action,resource);')).resolves.toBeNull();
       await expect(service.connect()).resolves.toBe(false);
       expect(workers).toHaveLength(1);

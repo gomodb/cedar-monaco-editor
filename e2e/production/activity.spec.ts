@@ -1,11 +1,14 @@
-import { test, expect } from '../fixtures';
+import { expect, test } from '../fixtures';
 import { EDITOR_WRAPPER, expectMonacoReady, expectUnifiedCedarWorker } from '../helpers';
 
 const INVALID_POLICY_SNIPPET = 'App::Action::"write"';
 const ACTIVITY_DIAGNOSTIC = /unrecognized action/;
 
 test.describe('production Activity demo', () => {
-  test('hide disposes Monaco; show recreates it and restores bundled-worker diagnostics', async ({ page, pageWorkers }) => {
+  test('hide disposes Monaco; show recreates it and restores bundled-worker diagnostics', async ({
+    page,
+    pageWorkers,
+  }) => {
     await page.goto('/activity.html');
     await expect(page.getByRole('heading', { name: /Activity Demo/ })).toBeVisible();
 
@@ -20,7 +23,9 @@ test.describe('production Activity demo', () => {
     // invalid policy. The specific schema-validation message proves cedar-wasm
     // actually ran in the production bundle.
     const wrapper = await expectMonacoReady(page);
-    await expect(wrapper.locator('.monaco-editor .view-lines')).toContainText(INVALID_POLICY_SNIPPET);
+    await expect(wrapper.locator('.monaco-editor .view-lines')).toContainText(
+      INVALID_POLICY_SNIPPET,
+    );
     await expect(page.locator('.diagnostics')).toContainText(ACTIVITY_DIAGNOSTIC);
     await expect(page.locator('.diagnostics')).not.toContainText('Cedar wasm not initialized');
     await expect(page.locator('.diagnostics .error').first()).toBeVisible();
@@ -49,7 +54,9 @@ test.describe('production Activity demo', () => {
     await expect(page.getByTestId('activity-state')).toContainText('visible');
 
     const recreated = await expectMonacoReady(page);
-    await expect(recreated.locator('.monaco-editor .view-lines')).toContainText(INVALID_POLICY_SNIPPET);
+    await expect(recreated.locator('.monaco-editor .view-lines')).toContainText(
+      INVALID_POLICY_SNIPPET,
+    );
     // Diagnostics are re-computed by the production Cedar worker for the
     // restored invalid policy.
     await expect(page.locator('.diagnostics')).toContainText(ACTIVITY_DIAGNOSTIC);

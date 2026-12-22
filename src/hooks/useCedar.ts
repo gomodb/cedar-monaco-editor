@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useSyncExternalStore } from 'react';
+
 import { useCedarRuntime } from '../provider';
 
 export interface CedarHookValidationResult {
@@ -11,8 +12,7 @@ export interface CedarHookFormatResult {
   formatted: string;
 }
 
-const notReadyMessage = (error: Error | null) =>
-  error?.message ?? 'Cedar WASM not initialized';
+const notReadyMessage = (error: Error | null) => error?.message ?? 'Cedar WASM not initialized';
 
 /**
  * Worker-backed Cedar API for programmatic validation, formatting, and parsing.

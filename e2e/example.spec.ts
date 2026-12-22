@@ -1,6 +1,5 @@
-import { test, expect } from './fixtures';
+import { expect, test } from './fixtures';
 import {
-  EDITOR_WRAPPER,
   expectActiveButton,
   expectErrorDiagnostic,
   expectMonacoReady,
@@ -39,7 +38,9 @@ test.describe('example main page', () => {
 
     const wrapper = await expectMonacoReady(page);
     await expect(wrapper.locator('.monaco-editor .view-lines')).toContainText('permit(');
-    await expect(wrapper.locator('.monaco-editor .view-lines')).toContainText('App::Action::"read"');
+    await expect(wrapper.locator('.monaco-editor .view-lines')).toContainText(
+      'App::Action::"read"',
+    );
     await expectNoDiagnostics(page);
   });
 
@@ -63,7 +64,10 @@ test.describe('example main page', () => {
     }
   });
 
-  test('editing the policy to invalid content reports an error diagnostic', async ({ page, pageWorkers }) => {
+  test('editing the policy to invalid content reports an error diagnostic', async ({
+    page,
+    pageWorkers,
+  }) => {
     await page.goto('/');
     const wrapper = await expectMonacoReady(page);
     await expectNoDiagnostics(page);

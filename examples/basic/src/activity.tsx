@@ -1,12 +1,11 @@
-import React, { StrictMode, useState } from 'react';
-import type { ComponentType, ReactNode } from 'react';
-import ReactDOM from 'react-dom/client';
-import {
-  CedarProvider,
-  CedarPolicyEditor,
-} from '@cedar-policy/cedar-monaco-editor';
-import type { CedarEditorDiagnostic } from '@cedar-policy/cedar-monaco-editor';
 import './App.css';
+
+import type { CedarEditorDiagnostic } from '@cedar-policy/cedar-monaco-editor';
+import { CedarPolicyEditor, CedarProvider } from '@cedar-policy/cedar-monaco-editor';
+import type { ComponentType, ReactNode } from 'react';
+import React, { StrictMode, useState } from 'react';
+import ReactDOM from 'react-dom/client';
+
 import { CedarWorker, monaco } from './monaco';
 
 // React 19 exposes <Activity>. React 18 does not, so look it up defensively
@@ -108,7 +107,10 @@ export function ActivityDemo() {
         worker); showing it reconnects them. The invalid policy and its diagnostics should survive
         the round trip.
       </p>
-      <p data-testid="activity-support" data-activity-supported={activityAvailable ? 'true' : 'false'}>
+      <p
+        data-testid="activity-support"
+        data-activity-supported={activityAvailable ? 'true' : 'false'}
+      >
         {activityAvailable
           ? 'React 19 Activity is active: the editor is wrapped in <Activity mode="hidden | visible">.'
           : 'React Activity is unavailable in this React version: the editor is rendered directly and unmounted while hidden.'}

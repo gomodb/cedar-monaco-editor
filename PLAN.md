@@ -13,9 +13,10 @@ An open-source React component library that provides Monaco-based editors for Ce
 5. Publish as a single ESM-only npm package with tree-shakeable output
 6. Zero Amazon internal dependencies — fully open-source
 7. Support React 18.2+ and 19.x, including StrictMode and React 19 `<Activity>`
-8. Build with Vite 8 (Rolldown) and TypeScript 7, and verify production WASM/worker loading with dev and production browser E2E
+8. Build with Vite 8 (Rolldown) and TypeScript 6, and verify production WASM/worker loading with dev and production browser E2E
 9. Use `monaco-editor` 0.58's tree-shakeable entry points and guard the example production bundle against unused TS/CSS/HTML workers
 10. Require an explicit `CedarProvider` (local `monaco` + `workerFactory`) for client editors and `useCedar`; no global configuration or dynamic Monaco fallback
+11. Enforce code quality with ESLint 10 flat config (React hooks, import sorting, Prettier integration) and Prettier 3 in CI
 
 ---
 
@@ -164,7 +165,9 @@ const { validate, format, parse, cedarVersion, isReady, error } = useCedar();
 | `monaco-editor` | ^0.58.0 | Code editor; peer dependency used by the consumer app and passed to `CedarProvider` through `MonacoApi` |
 | `vite` (root + example) | ^8.4.5 | Library, worker, and example builds with Rolldown |
 | `@vitejs/plugin-react` (example) | ^6.3.1 | React plugin for the example app |
-| `typescript` (root + example) | ^7.1.2 | Typechecking and declaration emit (`rootDir: "src"`; `tsconfig.build.json` excludes tests) |
+| `typescript` (root + example) | ~6.0.3 | Typechecking and declaration emit (`rootDir: "src"`; `tsconfig.build.json` excludes tests); pinned to TS 6 because typescript-eslint 8.77 supports `<6.1` |
+| `eslint`, `@eslint/js`, `typescript-eslint`, `globals`, `eslint-plugin-react-hooks`, `eslint-plugin-react-refresh`, `eslint-plugin-simple-import-sort`, `eslint-plugin-prettier`, `eslint-config-prettier` | ESLint ^10.17.0 / @eslint/js ^10.0.1 / typescript-eslint ^8.77.0 / globals ^17.15.1 / hooks ^7.1.1 / refresh ^0.5.8 / simple-import-sort ^14.0.0 / prettier plugin ^5.5.7 / config-prettier ^10.2.0 | ESLint 10 flat-config linting and Prettier integration |
+| `prettier` | ^3.10.3 | Code formatting and `format:check` |
 | `vitest`, `@testing-library/react`, `@testing-library/dom`, `jsdom` | Vitest ^5.1.2 / Testing Library ^16 / jsdom ^31 | Unit and component tests |
 | `@playwright/test` | ^1.66.1 | Dev and production browser E2E tests against the example app |
 
@@ -175,6 +178,8 @@ Peer dependencies: `react ^18.2.0 || ^19.0.0`, `react-dom ^18.2.0 || ^19.0.0`, `
 Version 0.5.0 bumps `monaco-editor` to `^0.58.0` (consumed through tree-shakeable subpath exports: `monaco-editor/editor`, `monaco-editor/features/register.all`, `monaco-editor/languages/features/json/register`, plus the editor/JSON worker entries) and `@cedar-policy/cedar-wasm` to `^4.16.0`, and makes the package ESM-only (`formats: ['es']`, no CommonJS build or `require` export). See decisions 5 and 6 below.
 
 Node for repository tooling: Vite 8.4.5 requires `^20.19.0 || >=22.12.0`, and Vitest 5.1.2 requires `^22.12.0 || ^24.0.0 || >=26.0.0`. CI and the current development environment use Node 24. The package itself declares no `engines` constraint.
+
+TypeScript is pinned to `~6.0.3` for root and example because `typescript-eslint` 8.77 supports `<6.1`; adopting TypeScript 7 would require a dual-compiler setup and is a future follow-up. ESLint 10.17.0 (flat config) and Prettier 3.10.3 enforce code quality; see decision 8.
 
 ---
 
@@ -202,7 +207,8 @@ cedar-monaco-editor/
 │   │   ├── cedar.protocol.ts         # Unified request/response protocol types
 │   │   └── cedar-service.ts          # Shared CedarWorkerService (lazy worker, init handshake, timeout, pending fallback, snapshot)
 │   ├── hooks/
-│   │   └── useCedar.ts               # Async worker-backed hook sharing the provider service
+│   │   ├── useCedar.ts               # Async worker-backed hook sharing the provider service
+│   │   └── useLatest.ts              # Ref sync via effect (satisfies react-hooks/refs)
 │   └── __tests__/                    # Vitest tests (smoke, SSR, useCedar, adapter, worker service)
 ├── e2e/                              # Playwright tests: example, Activity, format, JSON; production/ for built output
 ├── examples/
@@ -218,6 +224,9 @@ cedar-monaco-editor/
 ├── scripts/
 │   ├── check-example-bundle.mjs      # Example bundle guard (required workers, no ts/css/html, size budget)
 │   └── check-package-ssr.mjs         # ESM-only exports + SSR render check (asserts no CJS artifact/require export)
+├── eslint.config.js                  # ESLint 10 flat config (React hooks, import sorting, Prettier; react-refresh scoped to example)
+├── .prettierrc                       # Prettier config (singleQuote, semi, trailingComma all, printWidth 100, arrowParens always)
+├── .prettierignore                   # Excludes build output, lockfiles, docs, HTML, YAML, .vscode
 ├── README.md
 ├── LICENSE                           # Apache-2.0 (matching cedar-policy)
 ├── PLAN.md                           # This file
@@ -238,7 +247,7 @@ Components render an internal adapter (`src/components/MonacoEditor.tsx`) instea
 - Renders SSR placeholder editors without creating Monaco editors, workers, or language registrations (real Monaco cannot be imported in Node/SSR). On the client without a provider, editors show an error alert and `useCedar` throws a clear `CedarProvider is required` error.
 - Reads props on first mount, defers service disposal across StrictMode's setup → cleanup → setup cycle, and terminates the shared worker on real unmount.
 
-The adapter creates and disposes the Monaco editor, model, and content subscription as one symmetric effect, making StrictMode double-mounts and React 19 `<Activity>` hide/show reconnects safe without leaking models. It shows `Loading editor…` while initializing and `Failed to load editor.` plus optional `onError` when Monaco initialization fails (including a missing provider).
+The adapter creates and disposes the Monaco editor, model, and content subscription as one symmetric effect, making StrictMode double-mounts and React 19 `<Activity>` hide/show reconnects safe without leaking models. It shows `Loading editor…` while initializing and `Failed to load editor.` plus optional `onError` when Monaco initialization fails (including a missing provider). Render values consumed by effects and event handlers are kept in refs via `src/hooks/useLatest.ts`, which synchronizes refs in an effect rather than writing them during render to satisfy the `react-hooks/refs` lint rule and concurrent-rendering expectations.
 
 ### 2. Monarch over TextMate for syntax highlighting
 
@@ -306,25 +315,37 @@ Importing the root entry pulls in every language definition plus the TypeScript,
 
 Deferring `monaco-editor/languages/features/json/register` was evaluated and not adopted. Monaco 0.58 already lazy-loads `jsonMode` and `json.worker` when the JSON tab opens; additionally lazy-registering the JSON feature saved only ~0.3–0.7 KiB initially and nothing in the deployed total, and it required blocking editor creation because late registration does not work. The static JSON register plus `features/register.all` setup is retained.
 
-### 7. TypeScript 7.1.2
+### 7. TypeScript 6.0.3
 
-Root and example use TypeScript 7.1.2. `tsconfig.json` sets `rootDir: "src"`; without it, TypeScript 7's declaration emit (`tsc --emitDeclarationOnly -p tsconfig.build.json`) reported TS5011 because the common source directory had to be set explicitly, while `--noEmit` typechecking was unaffected. No source migration was required and the emitted declarations are unchanged. The repository consumes TypeScript only through its CLI (`tsc --noEmit` and `tsc --emitDeclarationOnly`); there are no TypeScript compiler API consumers. Tools that use the compiler API (for example typescript-eslint) should be evaluated separately before being added.
+Root and example use TypeScript `~6.0.3` (`tsc` 6.0.3). The toolchain was moved from TypeScript 7 to TypeScript 6 because `typescript-eslint` 8.77 supports TypeScript `<6.1`; adopting TypeScript 7 would require running a dual compiler for linting and is deferred to a future follow-up. `tsconfig.json` keeps `rootDir: "src"`, which remains required for declaration emit: without it, TypeScript 6's `tsc --emitDeclarationOnly -p tsconfig.build.json` reports TS5011 because the common source directory must be set explicitly, while `--noEmit` typechecking is unaffected. No source migration was required and the emitted declarations are unchanged. Project build/typecheck scripts consume TypeScript through its CLI (`tsc --noEmit` and `tsc --emitDeclarationOnly`); `typescript-eslint` additionally uses the TypeScript 6 compiler API for parsing, but no type-aware rules/`parserOptions.project` are enabled, so `npm run typecheck` owns type checking.
 
-### 8. Progressive feature delivery
+### 8. Code quality: ESLint 10 flat config and Prettier 3
+
+The repository uses ESLint 10 (`eslint.config.js`, adapted from `cuiyu/web` with TanStack-specific rules omitted) and Prettier 3.10.3:
+
+- `eslint.config.js` combines `@eslint/js` recommended, `typescript-eslint` recommended (non-type-aware; no `parserOptions.project`), `eslint-plugin-react-hooks` flat recommended, and `simple-import-sort` for imports/exports. `eslint-plugin-react-refresh` is scoped to `examples/basic/src/**` only, since the library entry exports components, hooks, constants, and types and is not a Fast Refresh boundary.
+- `max-lines` (400) and `max-lines-per-function` (300) are warnings for production source and are exempted for tests and E2E. `npm run lint` uses `--max-warnings 0`, so new warnings fail CI. Underscore-prefixed unused parameters/variables are allowed (`argsIgnorePattern`/`varsIgnorePattern: '^_'`).
+- Prettier config (`.prettierrc`): `singleQuote: true`, `semi: true`, `trailingComma: 'all'`, `printWidth: 100`, `arrowParens: 'always'`. `.prettierignore` excludes dependencies/build output, lockfiles, docs (`*.md`), HTML, YAML, and `.vscode`. `eslint-plugin-prettier/recommended` runs formatting diagnostics inside `npm run lint`; `npm run format:check` is a standalone local check and `npm run format` writes changes.
+- `react-doctor` and `react-you-might-not-need-an-effect` rules/plugins are deferred as an independent follow-up and are not installed or enabled.
+- Fixes driven by the new rules include `src/hooks/useLatest.ts` (effect-based ref sync instead of render-time ref writes to satisfy `react-hooks/refs`), regex `no-useless-escape` cleanups, and a renamed fixture parameter.
+- Scripts: `lint` (`eslint . --max-warnings 0`), `lint:fix`, `format` (`prettier --write .`), `format:check` (`prettier --check .`). CI runs `Lint` after tests on both React matrix legs.
+
+### 9. Progressive feature delivery
 
 - **v0.1**: Validation + formatting (diagnostics via WASM, no completion)
 - **v0.2**: Basic completion (keywords, built-in types)
 - **v0.3**: Schema-aware completion (entity types, attributes, actions)
 - **v1.0**: Full feature parity with internal CedarCodeEditor
 
-### 9. Testing and CI coverage
+### 10. Testing and CI coverage
 
 - **Unit/component tests (`npm test`, 5 files / 33 tests)**: smoke (2: exports include `CedarProvider` and removed setup is absent), SSR (3: placeholders without provider, numeric height, provider with no render-time side effects/no worker/editor/language registration), `useCedar` (6: connect/snapshot, async validate/format/parse, init failure, timeout, worker failure during a request, throws outside provider), Monaco adapter (11: lazy shared worker reuse, per-provider isolation, `useCedar`/editor worker sharing, StrictMode, controlled value, options/theme, inline `onValidate`, error state, client behavior without provider, fail-open init failure, Activity), and `CedarWorkerService` (11: lazy init/version, shared concurrent routing, JSON modes, unknown ids, `ready:false` + default error, timeout/clearance, worker errors before/after ready, dispose).
+- **Lint/format checks**: `npm run lint` (`eslint . --max-warnings 0`, including `eslint-plugin-prettier` diagnostics) and `npm run format:check` (`prettier --check .`) both pass clean. CI runs the `Lint` step after tests on both React matrix legs; `format:check` is available locally and formatting violations also fail `lint`.
 - **Package artifact check (`npm run check:package`)**: `scripts/check-package-ssr.mjs` imports the built ESM entry, asserts the package is ESM-only (`"type": "module"`, no `dist/cedar-monaco-editor.cjs`, no `require` export), verifies the public exports (`CedarProvider`, editors, `useCedar`, `registerCedarLanguages`, `VERSION`) and `VERSION` match `package.json`, and server-renders each editor placeholder. CI runs the `Check built package ESM SSR` step after the package build on both React matrix legs.
 - **Bundle guard (`npm run check:bundle`)**: `scripts/check-example-bundle.mjs` inspects `examples/basic/dist` after the example build, reports total file count/raw/gzip size (currently 13 files / 9.44 MiB raw / 2.80 MiB gzip), requires the `editor`, `json`, and `cedar` workers, rejects unexpected `ts`/`css`/`html` (or other) workers, and enforces a 12 MiB raw / 3.2 MiB gzip budget. CI runs it on both React matrix legs.
 - **Dev E2E (`npm run test:e2e`, 7 tests)**: `playwright.config.ts` runs `e2e/` (ignoring `e2e/production/`) in Chromium against a Vite dev server from `examples/basic` on `127.0.0.1:5199` serving `/` and `/activity.html`. The example production build is not required for this suite. Coverage: main page (4 tests: real Monaco + initial diagnostics, Policy/Schema/Entities/Context tabs on both sample schema modes, invalid-policy diagnostics, invalid content/diagnostics surviving a tab round trip), the React 19 `<Activity>` demo, Format Document (`Shift+Alt+F`) policy formatting, and JSON-editor diagnostics. Tests assert the unified `/cedar.worker` and that legacy per-editor Cedar workers never load; the JSON test asserts a single `.squiggly-error` marker with `editor.worker` + `json.worker` + `cedar.worker` loaded. The Activity demo hides/shows the policy editor inside `<Activity>`; hiding runs editor effect cleanups (disposing Monaco) while the provider-owned shared worker remains available, showing recreates the editor and recomputes diagnostics. On React 18 the demo falls back to unmounting while hidden. Locally, bundled Chromium is used by default; `PLAYWRIGHT_CHANNEL=chrome` selects a system Chrome.
 - **Production E2E (`npm run test:e2e:prod`, 2 tests)**: `playwright.prod.config.ts` runs `e2e/production/` against `vite preview` of `examples/basic/dist` on `127.0.0.1:5200`; the example must be built first. It covers the production main page (real bundled-worker Cedar diagnostics, not a "Cedar wasm not initialized" fallback) and the production Activity hide/show flow; both assert the unified bundled `cedar.worker` and no legacy Cedar workers. This guards Rolldown tree-shaking, `/web` initialization, and worker bundling in the built output.
-- **CI**: GitHub Actions runs `npm test`, `npm run build`, `npm run check:package`, the example's `typecheck` and `build`, and `npm run check:bundle` against React 18.3.1 and React 19.x (Node 24). On the React 19.x leg only, after the package and example builds, CI installs Playwright's bundled Chromium (`npx playwright install --with-deps chromium`, cached) and runs `npm run test:e2e` and `npm run test:e2e:prod`.
+- **CI**: GitHub Actions runs `npm test`, `npm run lint`, `npm run build`, `npm run check:package`, the example's `typecheck` and `build`, and `npm run check:bundle` against React 18.3.1 and React 19.x (Node 24). On the React 18.3.1 leg, 32 unit tests pass with the Activity-specific test skipped, and `check:bundle` reports 13 files / 9.37 MiB raw / 2.78 MiB gzip. On the React 19.x leg only, after the package and example builds, CI installs Playwright's bundled Chromium (`npx playwright install --with-deps chromium`, cached) and runs `npm run test:e2e` and `npm run test:e2e:prod`.
 
 ---
 
@@ -346,7 +367,8 @@ Root and example use TypeScript 7.1.2. `tsconfig.json` sets `rootDir: "src"`; wi
 | Duplicate Monaco/React copies with local `file:` links | Editor/worker mismatch or duplicate React | `resolve.dedupe` documented and set in `examples/basic` |
 | Cedar WASM security advisories | Vulnerable runtime dependency | Peer/runtime minimum `@cedar-policy/cedar-wasm` ^4.16.0 fixes GHSA-c33x-vcv4-vg3g; root devDependency and example dependency pin ^4.16.0; `npm audit --omit=dev` reports 0 vulnerabilities |
 | CommonJS consumers / `require()` (ESM-only 0.5.0) | Existing CommonJS apps fail with `ERR_PACKAGE_PATH_NOT_EXPORTED` | 0.5.0 is ESM-only; Module Formats and Upgrading to 0.5.0 document migration to ESM `import`; `check:package` asserts no CJS artifact or `require` export in CI |
-| TypeScript 7 tooling/ecosystem compatibility | Declaration emit errors (TS5011) or tools using the TypeScript API misbehave | `rootDir: "src"`; declarations verified unchanged; TypeScript is CLI-only in this repo, so evaluate TS-API tools (e.g. typescript-eslint) separately |
+| TypeScript 6 / typescript-eslint compatibility | TS7 upgrade blocked; declaration emit errors (TS5011) or typescript-eslint compiler-API incompatibility | Pin TypeScript `~6.0.3` because typescript-eslint 8.77 supports `<6.1`; `rootDir: "src"` keeps declaration emit valid; TS7 would require a dual-compiler design and is deferred; `typescript-eslint` uses the TS6 API for parsing but no type-aware ESLint rules are enabled |
+| Lint/format churn or noisy rules | CI friction, formatting conflicts, or large-file growth | ESLint 10 flat config with `--max-warnings 0`; file/function size limits are warnings for source only (tests/e2e exempt); Prettier integration + `format:check`; react-refresh scoped to the example; no type-aware rules (`tsc --noEmit` owns types); react-doctor and react-you-might-not-need-an-effect deferred as an independent follow-up |
 | Node version mismatch | Build/test failures | Document Vite 8 (`^20.19.0 \|\| >=22.12.0`) and Vitest 5 (`^22.12.0 \|\| ^24.0.0 \|\| >=26.0.0`) requirements; CI uses Node 24 |
 
 ---
@@ -355,11 +377,12 @@ Root and example use TypeScript 7.1.2. `tsconfig.json` sets `rootDir: "src"`; wi
 
 | Phase | Effort | Description |
 |---|---|---|
-| 1. Scaffolding | 0.5 day | Project setup, Vite 8 config, TypeScript 7, dependencies |
+| 1. Scaffolding | 0.5 day | Project setup, Vite 8 config, TypeScript 6, dependencies |
 | 2. Monarch tokenizers | 1 day | Cedar + Cedar schema syntax highlighting |
 | 3. Unified Cedar worker + shared service | 1.5 days | Single `cedar.worker` for policy/schema/JSON validation + formatting, custom protocol, init/version handshake, 10s timeout, fail-open/sticky behavior |
 | 4. `CedarProvider` + Monaco adapter | 1.5 days | App-owned Monaco, provider runtime, worker lifecycle, StrictMode/Activity, loading/error states |
 | 5. React components + hooks | 1.5 days | 3 editors, async worker-backed `useCedar`, shared validation debounce |
 | 6. Build & packaging | 1 day | Vite 8/Rolldown ESM-only build, single worker, `/web` WASM initialization, Monaco 0.58 tree-shaken app setup, declaration emit |
-| 7. Tests & docs | 2 days | 33 unit tests, package SSR check, dev + production Playwright E2E, bundle guard, example app, README |
-| **Total** | **~9 days** | Single experienced engineer |
+| 7. Code quality tooling | 0.5 day | ESLint 10 flat config (React hooks, import sorting, Prettier; react-refresh scoped to example), Prettier 3, `useLatest` refactor, lint/format scripts, CI lint step |
+| 8. Tests & docs | 2 days | 33 unit tests, lint/format checks, package SSR check, dev + production Playwright E2E, bundle guard, example app, README |
+| **Total** | **~9.5 days** | Single experienced engineer |

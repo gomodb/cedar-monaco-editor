@@ -1,4 +1,4 @@
-import { test, expect } from './fixtures';
+import { expect, test } from './fixtures';
 import {
   expectActiveButton,
   expectErrorDiagnostic,
@@ -15,7 +15,10 @@ const INVALID_JSON = '{ "broken": }';
 const JSON_PARSE_ERROR = /is not valid JSON|Unexpected token|Expected property name/i;
 
 test.describe('Cedar JSON editor', () => {
-  test('Entities tab reports a Cedar JSON parse error with a single marker', async ({ page, pageWorkers }) => {
+  test('Entities tab reports a Cedar JSON parse error with a single marker', async ({
+    page,
+    pageWorkers,
+  }) => {
     await page.goto('/');
     await expectMonacoReady(page);
 

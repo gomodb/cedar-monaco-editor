@@ -1,11 +1,7 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderToString } from 'react-dom/server';
-import {
-  CedarJsonEditor,
-  CedarPolicyEditor,
-  CedarProvider,
-  CedarSchemaEditor,
-} from '../index';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { CedarJsonEditor, CedarPolicyEditor, CedarProvider, CedarSchemaEditor } from '../index';
 
 // If SSR ever calls a worker factory, fail loudly: worker creation must be
 // confined to effects that only run in the browser.
@@ -61,9 +57,9 @@ describe('SSR smoke', () => {
       </>,
     );
 
-    expect((html.match(/role="status"/g) ?? [])).toHaveLength(3);
-    expect((html.match(/Loading editor/g) ?? [])).toHaveLength(3);
-    expect((html.match(/class="cedar-monaco-editor"/g) ?? [])).toHaveLength(3);
+    expect(html.match(/role="status"/g) ?? []).toHaveLength(3);
+    expect(html.match(/Loading editor/g) ?? []).toHaveLength(3);
+    expect(html.match(/class="cedar-monaco-editor"/g) ?? []).toHaveLength(3);
     expect(html).toContain('height:400px');
     expect(html).not.toContain('role="alert"');
     expect(html).not.toContain('Failed to load editor');
@@ -99,8 +95,8 @@ describe('SSR smoke', () => {
     expect(monaco.editor.createModel).not.toHaveBeenCalled();
     expect(monaco.languages.register).not.toHaveBeenCalled();
 
-    expect((html.match(/role="status"/g) ?? [])).toHaveLength(3);
-    expect((html.match(/Loading editor/g) ?? [])).toHaveLength(3);
+    expect(html.match(/role="status"/g) ?? []).toHaveLength(3);
+    expect(html.match(/Loading editor/g) ?? []).toHaveLength(3);
     expect(html).not.toContain('role="alert"');
   });
 });

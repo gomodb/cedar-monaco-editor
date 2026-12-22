@@ -1,11 +1,14 @@
-import { test, expect } from './fixtures';
+import { expect, test } from './fixtures';
 import { EDITOR_WRAPPER, expectMonacoReady, expectUnifiedCedarWorker } from './helpers';
 
 const INVALID_POLICY_SNIPPET = 'App::Action::"write"';
 const ACTIVITY_DIAGNOSTIC = /unrecognized action/;
 
 test.describe('React 19 Activity demo', () => {
-  test('hide disposes the Monaco editor; show recreates it with diagnostics restored', async ({ page, pageWorkers }) => {
+  test('hide disposes the Monaco editor; show recreates it with diagnostics restored', async ({
+    page,
+    pageWorkers,
+  }) => {
     await page.goto('/activity.html');
     await expect(page.getByRole('heading', { name: /Activity Demo/ })).toBeVisible();
 
@@ -18,7 +21,9 @@ test.describe('React 19 Activity demo', () => {
 
     // Initial state: real Monaco + Cedar worker diagnostics for an invalid policy.
     const wrapper = await expectMonacoReady(page);
-    await expect(wrapper.locator('.monaco-editor .view-lines')).toContainText(INVALID_POLICY_SNIPPET);
+    await expect(wrapper.locator('.monaco-editor .view-lines')).toContainText(
+      INVALID_POLICY_SNIPPET,
+    );
     await expect(page.locator('.diagnostics')).toContainText(ACTIVITY_DIAGNOSTIC);
     await expect(page.locator('.diagnostics .error').first()).toBeVisible();
     await expect(page.locator('.monaco-editor .squiggly-error').first()).toBeVisible();
@@ -46,7 +51,9 @@ test.describe('React 19 Activity demo', () => {
     await expect(page.getByTestId('activity-state')).toContainText('visible');
 
     const recreated = await expectMonacoReady(page);
-    await expect(recreated.locator('.monaco-editor .view-lines')).toContainText(INVALID_POLICY_SNIPPET);
+    await expect(recreated.locator('.monaco-editor .view-lines')).toContainText(
+      INVALID_POLICY_SNIPPET,
+    );
     // Diagnostics are re-computed by the Cedar worker for the restored policy.
     await expect(page.locator('.diagnostics')).toContainText(ACTIVITY_DIAGNOSTIC);
     await expect(page.locator('.diagnostics .error').first()).toBeVisible();

@@ -1,4 +1,4 @@
-import { test, expect } from '../fixtures';
+import { expect, test } from '../fixtures';
 import {
   expectErrorDiagnostic,
   expectMonacoReady,
@@ -10,13 +10,18 @@ import {
 const INVALID_POLICY = 'this is not valid cedar';
 
 test.describe('production example build', () => {
-  test('real Monaco reports Cedar parse errors from the bundled worker', async ({ page, pageWorkers }) => {
+  test('real Monaco reports Cedar parse errors from the bundled worker', async ({
+    page,
+    pageWorkers,
+  }) => {
     await page.goto('/');
     await expect(page.getByRole('heading', { name: 'Cedar Monaco Editor' })).toBeVisible();
 
     const wrapper = await expectMonacoReady(page);
     await expect(wrapper.locator('.monaco-editor .view-lines')).toContainText('permit(');
-    await expect(wrapper.locator('.monaco-editor .view-lines')).toContainText('App::Action::"read"');
+    await expect(wrapper.locator('.monaco-editor .view-lines')).toContainText(
+      'App::Action::"read"',
+    );
     await expectNoDiagnostics(page);
 
     await replaceEditorContent(page, wrapper, INVALID_POLICY);

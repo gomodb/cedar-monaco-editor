@@ -59,7 +59,7 @@ export const cedarMonarchLanguage: languages.IMonarchLanguage = {
     'toDays',
   ],
 
-  symbols: /[=!<>|&+\-*\/]+/,
+  symbols: /[=!<>|&+\-*/]+/,
 
   tokenizer: {
     root: [
@@ -95,16 +95,10 @@ export const cedarMonarchLanguage: languages.IMonarchLanguage = {
       ],
 
       // entity type references with :: before a string: Namespace::Type::
-      [
-        /[_a-zA-Z][_a-zA-Z0-9]*(?:::[_a-zA-Z][_a-zA-Z0-9]*)*(?=::(?="))/,
-        'type.identifier',
-      ],
+      [/[_a-zA-Z][_a-zA-Z0-9]*(?:::[_a-zA-Z][_a-zA-Z0-9]*)*(?=::(?="))/, 'type.identifier'],
 
       // namespaced types: Namespace::Type
-      [
-        /[_a-zA-Z][_a-zA-Z0-9]*(?:::[_a-zA-Z][_a-zA-Z0-9]*)+/,
-        'type.identifier',
-      ],
+      [/[_a-zA-Z][_a-zA-Z0-9]*(?:::[_a-zA-Z][_a-zA-Z0-9]*)+/, 'type.identifier'],
 
       // identifiers, keywords, constants, booleans
       [
@@ -126,7 +120,7 @@ export const cedarMonarchLanguage: languages.IMonarchLanguage = {
       [/[ \t\r\n]+/, ''],
 
       // brackets
-      [/[{}()\[\]]/, '@brackets'],
+      [/[{}()[\]]/, '@brackets'],
 
       // operators
       [/@symbols/, 'operator'],

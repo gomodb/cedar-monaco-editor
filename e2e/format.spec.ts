@@ -1,4 +1,4 @@
-import { test, expect } from './fixtures';
+import { expect, test } from './fixtures';
 import {
   expectMonacoReady,
   expectNoDiagnostics,
@@ -21,7 +21,10 @@ const FORMATTED_POLICY = [
 ].join('\n');
 
 test.describe('policy formatting', () => {
-  test('Format Document formats the policy and leaves diagnostics clean', async ({ page, pageWorkers }) => {
+  test('Format Document formats the policy and leaves diagnostics clean', async ({
+    page,
+    pageWorkers,
+  }) => {
     await page.goto('/');
     const wrapper = await expectMonacoReady(page);
     await expectNoDiagnostics(page);
