@@ -1,10 +1,11 @@
 import { registerCedarLanguages } from './languages/register';
 import { ensureCedarFormatProviderRegistered } from './languages/format-provider';
+import type { MonacoApi } from './types';
 
 export type WorkerFactory = () => Worker;
 
 export interface CedarMonacoConfig {
-  monaco?: typeof import('monaco-editor');
+  monaco?: MonacoApi;
   policyWorkerFactory?: WorkerFactory;
   schemaWorkerFactory?: WorkerFactory;
   jsonWorkerFactory?: WorkerFactory;

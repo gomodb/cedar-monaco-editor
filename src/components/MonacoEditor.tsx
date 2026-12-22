@@ -3,8 +3,7 @@ import type { IDisposable, editor } from 'monaco-editor';
 import { getConfig } from '../config';
 import { registerCedarLanguages } from '../languages/register';
 import { ensureCedarFormatProviderRegistered } from '../languages/format-provider';
-
-type Monaco = typeof import('monaco-editor');
+import type { MonacoApi } from '../types';
 
 export interface MonacoEditorProps {
   value: string;
@@ -12,25 +11,33 @@ export interface MonacoEditorProps {
   theme?: string;
   height?: string | number;
   options?: editor.IStandaloneEditorConstructionOptions;
-  onMount?: (editor: editor.IStandaloneCodeEditor, monaco: Monaco) => void;
+  onMount?: (editor: editor.IStandaloneCodeEditor, monaco: MonacoApi) => void;
   onChange?: (value: string) => void;
   onError?: (error: unknown) => void;
 }
 
 type Status = 'loading' | 'ready' | 'error';
 
-let monacoPromise: Promise<Monaco> | null = null;
+let monacoPromise: Promise<MonacoApi> | null = null;
 
-function prepareMonaco(monaco: Monaco): Monaco {
+function prepareMonaco(monaco: MonacoApi): MonacoApi {
   registerCedarLanguages(monaco);
   ensureCedarFormatProviderRegistered(monaco);
   return monaco;
 }
 
-function loadMonaco(): Promise<Monaco> {
+function loadMonaco(): Promise<MonacoApi> {
   if (!monacoPromise) {
-    monacoPromise = import('monaco-editor')
-      .then((mod) => prepareMonaco(((mod as { default?: Monaco }).default ?? mod) as Monaco))
+    // Load only the editor core, editor features, and the JSON language
+    // feature used by CedarJsonEditor. Importing the `monaco-editor` root
+    // entry pulls in every language definition plus the CSS/HTML/TypeScript
+    // language services and workers.
+    monacoPromise = Promise.all([
+      import('monaco-editor/editor'),
+      import('monaco-editor/features/register.all'),
+      import('monaco-editor/languages/features/json/register'),
+    ])
+      .then(([mod]) => prepareMonaco(((mod as { default?: MonacoApi }).default ?? mod) as MonacoApi))
       .catch((error) => {
         monacoPromise = null;
         throw error;
@@ -61,7 +68,7 @@ export const MonacoEditor: React.FC<MonacoEditorProps> = ({
   const containerRef = useRef<HTMLDivElement>(null);
   const editorRef = useRef<editor.IStandaloneCodeEditor | null>(null);
   const modelRef = useRef<editor.ITextModel | null>(null);
-  const monacoRef = useRef<Monaco | null>(null);
+  const monacoRef = useRef<MonacoApi | null>(null);
   const contentSubRef = useRef<IDisposable | null>(null);
   const applyingExternalValueRef = useRef(false);
 
@@ -92,7 +99,7 @@ export const MonacoEditor: React.FC<MonacoEditorProps> = ({
       setStatus('error');
     };
 
-    const createEditor = (monaco: Monaco) => {
+    const createEditor = (monaco: MonacoApi) => {
       if (disposed || !container) return;
 
       const model = monaco.editor.createModel(valueRef.current, languageRef.current);

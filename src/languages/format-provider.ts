@@ -1,4 +1,5 @@
-import type * as MonacoNS from 'monaco-editor';
+import type { editor } from 'monaco-editor';
+import type { MonacoApi } from '../types';
 
 /**
  * Per-model format function — each <CedarPolicyEditor/> instance owns its own
@@ -8,16 +9,16 @@ import type * as MonacoNS from 'monaco-editor';
  * the right worker.
  */
 type FormatFn = (content: string) => Promise<string | null>;
-const modelFormatters = new WeakMap<MonacoNS.editor.ITextModel, FormatFn>();
+const modelFormatters = new WeakMap<editor.ITextModel, FormatFn>();
 
-const providerRegistered = new WeakSet<typeof MonacoNS>();
+const providerRegistered = new WeakSet<MonacoApi>();
 
 /**
  * Register the `cedar` DocumentFormattingEditProvider exactly once per monaco
  * instance. Safe to call multiple times — subsequent calls are no-ops.
  */
 export function ensureCedarFormatProviderRegistered(
-  monaco: typeof MonacoNS,
+  monaco: MonacoApi,
 ): void {
   if (providerRegistered.has(monaco)) return;
   providerRegistered.add(monaco);
@@ -34,7 +35,7 @@ export function ensureCedarFormatProviderRegistered(
 }
 
 export function bindFormatterToModel(
-  model: MonacoNS.editor.ITextModel,
+  model: editor.ITextModel,
   fn: FormatFn,
 ): () => void {
   modelFormatters.set(model, fn);

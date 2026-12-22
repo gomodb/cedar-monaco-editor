@@ -3,10 +3,7 @@ import type { editor } from 'monaco-editor';
 import { MonacoEditor } from './MonacoEditor';
 import { useJsonWorker } from './useJsonWorker';
 import { getConfig } from '../config';
-import type { CedarEditorDiagnostic } from '../types';
-import type { SchemaInput } from '../types';
-
-type Monaco = typeof import('monaco-editor');
+import type { CedarEditorDiagnostic, MonacoApi, SchemaInput } from '../types';
 
 export type CedarJsonEditorMode =
   | { type: 'json' }
@@ -41,7 +38,7 @@ export const CedarJsonEditor: React.FC<CedarJsonEditorProps> = ({
 }) => {
   const { validate } = useJsonWorker(() => getConfig().jsonWorkerFactory!());
   const editorRef = useRef<editor.IStandaloneCodeEditor | null>(null);
-  const monacoRef = useRef<Monaco | null>(null);
+  const monacoRef = useRef<MonacoApi | null>(null);
   const valueRef = useRef(value);
   valueRef.current = value;
 
@@ -88,7 +85,7 @@ export const CedarJsonEditor: React.FC<CedarJsonEditorProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [validateMode, schemaKey, schemaValue, validate, setMarkers]);
 
-  const handleMount = useCallback((ed: editor.IStandaloneCodeEditor, monaco: Monaco) => {
+  const handleMount = useCallback((ed: editor.IStandaloneCodeEditor, monaco: MonacoApi) => {
     editorRef.current = ed;
     monacoRef.current = monaco;
     runValidation(ed.getValue());

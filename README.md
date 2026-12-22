@@ -14,6 +14,7 @@ React components for editing [Cedar](https://www.cedarpolicy.com/) policies, sch
 - **Language registration** — Cedar and Cedar schema monarch tokenizers for Monaco
 - **Web Worker architecture** — Validation, formatting, and JSON diagnostics run off the main thread in dedicated workers over a small request/response message protocol
 - **Production-safe WASM** — workers and `useCedar` load `@cedar-policy/cedar-wasm/web` and await its initializer explicitly, so Vite 8/Rolldown production tree-shaking cannot drop Cedar WASM initialization
+- **Tree-shakeable Monaco 0.58** — imports only the Monaco editor core, editor features, and JSON language feature, so production bundles omit the unused TypeScript/CSS/HTML language services and workers
 - **React 18 & 19** — Supports React 18.2+ and 19.x; the owned Monaco adapter handles StrictMode double-mounts and React 19 `<Activity>` hide/show reconnects without leaking editors or models
 - **SSR-safe** — Components render a sized placeholder on the server and initialize Monaco only in the browser
 - **Loading and error feedback** — Shows a loading placeholder while Monaco initializes and an error state plus optional `onError` callback if initialization fails
@@ -30,7 +31,7 @@ The following peer dependencies are required. `react` and `react-dom` are normal
 | --- | --- |
 | `react` | `^18.2.0 \|\| ^19.0.0` |
 | `react-dom` | `^18.2.0 \|\| ^19.0.0` |
-| `monaco-editor` | `^0.52.0` |
+| `monaco-editor` | `^0.58.0` |
 | `@cedar-policy/cedar-wasm` | `^4.9.0` |
 
 `@monaco-editor/react` and `@monaco-editor/loader` are **not** dependencies or peer dependencies of this package — do not install them for this package. See [Migrating from `@monaco-editor/react`](#migrating-from-monaco-editorreact) if you are upgrading.
@@ -39,7 +40,7 @@ The following peer dependencies are required. `react` and `react-dom` are normal
 
 ## Requirements
 
-- **Runtime**: React 18.2+ or 19.x, `monaco-editor` ^0.52.0, and `@cedar-policy/cedar-wasm` ^4.9.0 (peer dependencies), plus a bundler that supports Web Workers and WebAssembly assets. The example and E2E suite use Vite 8.4.5; see [Bundler Configuration](#bundler-configuration) for Vite 5 compatibility.
+- **Runtime**: React 18.2+ or 19.x, `monaco-editor` ^0.58.0, and `@cedar-policy/cedar-wasm` ^4.9.0 (peer dependencies), plus a bundler that supports Web Workers and WebAssembly assets. The example and E2E suite use Vite 8.4.5; see [Bundler Configuration](#bundler-configuration) for Vite 5 compatibility.
 - **Repository toolchain**: Vite 8.4.5 (root + example), Vitest 5.1.2, TypeScript 7.1.2 (root + example), and `@vitejs/plugin-react` 6.3.1 (example). Node `^22.12.0 || ^24.0.0 || >=26.0.0` is required by Vitest 5.1.2; Vite 8.4.5 alone supports `^20.19.0 || >=22.12.0`. CI and the current development environment use Node 24. The package itself declares no Node `engines` constraint, so consumers only need a Node version supported by their own build tooling.
 
 ## Setup
@@ -52,12 +53,14 @@ Monaco is not loaded from a CDN, and neither Monaco's built-in workers nor the C
 
 ```tsx
 // main.tsx — run once before rendering any editor
-import * as monaco from 'monaco-editor';
+import * as monaco from 'monaco-editor/editor';
+import 'monaco-editor/features/register.all';
+import 'monaco-editor/languages/features/json/register';
 import { configureCedarEditors } from '@cedar-policy/cedar-monaco-editor';
 
 // Monaco's built-in workers — bundled locally, never loaded from a CDN.
-import editorWorker from 'monaco-editor/esm/vs/editor/editor.worker?worker';
-import jsonWorker from 'monaco-editor/esm/vs/language/json/json.worker?worker';
+import editorWorker from 'monaco-editor/editor/editor.worker?worker';
+import jsonWorker from 'monaco-editor/languages/features/json/json.worker?worker';
 
 self.MonacoEnvironment = {
   getWorker(_moduleId, label) {
@@ -72,14 +75,16 @@ import CedarSchemaWorker from '@cedar-policy/cedar-monaco-editor/workers/cedar-s
 import CedarJsonWorker from '@cedar-policy/cedar-monaco-editor/workers/cedar-json.worker?worker';
 
 configureCedarEditors({
-  monaco, // optional — omit to use the package's peer `monaco-editor` import
+  monaco, // optional — omit to let the package load its tree-shaken Monaco entries
   policyWorkerFactory: () => new CedarPolicyWorker(),
   schemaWorkerFactory: () => new CedarSchemaWorker(),
   jsonWorkerFactory: () => new CedarJsonWorker(),
 });
 ```
 
-- Call `configureCedarEditors` once at startup, before rendering editors. Passing `monaco` is optional: when omitted, the internal adapter dynamically imports the `monaco-editor` peer and registers the Cedar languages and formatter lazily. When provided, Cedar languages and the formatting provider are registered immediately.
+- Call `configureCedarEditors` once at startup, before rendering editors. Passing `monaco` is optional: when omitted, the internal adapter dynamically imports the tree-shakeable `monaco-editor/editor`, `monaco-editor/features/register.all`, and `monaco-editor/languages/features/json/register` entries (not the root `monaco-editor` entry) and registers the Cedar languages and formatter lazily. When provided, Cedar languages and the formatting provider are registered immediately.
+- Import Monaco through those subpaths rather than the root `monaco-editor` entry. The root entry includes every language definition plus the TypeScript, CSS, and HTML language services and workers; the tree-shaken imports keep the production bundle small (see [Monaco 0.58 bundle profile](#monaco-058-bundle-profile)). Importing the root entry still works, but the bundle is much larger.
+- `monaco-editor` 0.58 exposes these entries (including the worker files) through its package `exports` map; the old `monaco-editor/esm/vs/...` worker paths no longer apply (see [Upgrading to 0.5.0](#upgrading-to-050)).
 - The Cedar worker factories are required for validation, diagnostics, and (for the policy editor) formatting. Configure a factory for every editor you mount; omitting one causes the corresponding editor to fail when it tries to create its worker.
 - Each factory must return a fresh `Worker` on every call (as `() => new CedarPolicyWorker()` does). Workers are torn down and recreated on unmount, React StrictMode double-mounts, and React 19 `<Activity>` hide/show cycles; returning a shared or already-terminated worker will break validation and formatting after a remount.
 - Worker initialization is bounded: if a worker does not acknowledge initialization within 10 seconds, or reports an error or `ready: false`, the editor fails open. Pending and later validation calls resolve with no diagnostics and formatting resolves to `null` instead of hanging. On the 10-second timeout, the worker is terminated and a warning is logged.
@@ -143,12 +148,31 @@ configureCedarEditors({
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
-| `monaco` | `typeof import('monaco-editor')` | No | Local Monaco instance to use. When omitted, the package's internal adapter dynamically imports the `monaco-editor` peer. When provided, Cedar languages and the formatting provider are registered immediately. |
+| `monaco` | `MonacoApi` | No | Local Monaco instance to use (see [`MonacoApi`](#monacoapi)). When omitted, the package's internal adapter dynamically imports the tree-shakeable `monaco-editor/editor`, `monaco-editor/features/register.all`, and `monaco-editor/languages/features/json/register` entries. When provided, Cedar languages and the formatting provider are registered immediately. |
 | `policyWorkerFactory` | `() => Worker` | For policy validation and formatting | Creates a fresh Cedar policy worker for `CedarPolicyEditor` on each mount. |
 | `schemaWorkerFactory` | `() => Worker` | For schema validation | Creates a fresh Cedar schema worker for `CedarSchemaEditor` on each mount. |
 | `jsonWorkerFactory` | `() => Worker` | For JSON validation | Creates a fresh Cedar JSON validation worker for `CedarJsonEditor` on each mount. |
 
-Each factory must return a new `Worker` every time it is called. The components tear down and recreate their workers on unmount, StrictMode remounts, and React 19 `<Activity>` hide/show cycles, so a shared or terminated worker cannot be reused. The `CedarMonacoConfig` and `WorkerFactory` types are exported for TypeScript consumers.
+Each factory must return a new `Worker` every time it is called. The components tear down and recreate their workers on unmount, StrictMode remounts, and React 19 `<Activity>` hide/show cycles, so a shared or terminated worker cannot be reused. The `CedarMonacoConfig`, `WorkerFactory`, and `MonacoApi` types are exported for TypeScript consumers.
+
+### MonacoApi
+
+`monaco` accepts `MonacoApi`, the subset of the Monaco API this package uses:
+
+```ts
+import type { editor, languages } from 'monaco-editor';
+
+export interface MonacoApi {
+  readonly editor: typeof editor;
+  readonly languages: typeof languages;
+}
+```
+
+The tree-shakeable `monaco-editor/editor` namespace, the full `monaco-editor` namespace, and a custom subset bundle are all structurally compatible with `MonacoApi`. Consumers who annotate their Monaco instance or wrap `configureCedarEditors` can import the type from the package:
+
+```ts
+import type { MonacoApi } from '@cedar-policy/cedar-monaco-editor';
+```
 
 ### CedarPolicyEditor
 
@@ -270,7 +294,7 @@ interface CedarEditorDiagnostic {
 
 ### registerCedarLanguages
 
-Registers the `cedar` and `cedarschema` Monaco languages and tokenizers. `configureCedarEditors` does this automatically for the Monaco instance it receives, so calling this directly is optional.
+Registers the `cedar` and `cedarschema` Monaco languages and tokenizers. `configureCedarEditors` does this automatically for the Monaco instance it receives, so calling this directly is optional. It accepts the same [`MonacoApi`](#monacoapi) subset.
 
 ```ts
 import { registerCedarLanguages } from '@cedar-policy/cedar-monaco-editor';
@@ -280,7 +304,7 @@ registerCedarLanguages(monaco);
 
 ## Bundler Configuration
 
-The example app and browser E2E suite are built and tested with Vite 8.4.5 (Rolldown). Vite 8 resolves the explicit `@cedar-policy/cedar-wasm/web` entry used by this package and handles the `.wasm` asset natively, so `vite-plugin-wasm`, `vite-plugin-top-level-await`, and `worker.plugins` are no longer needed.
+The example app and browser E2E suite are built and tested with Vite 8.4.5 (Rolldown) and `monaco-editor` 0.58's tree-shakeable entry points. Vite 8 resolves the explicit `@cedar-policy/cedar-wasm/web` entry used by this package and handles the `.wasm` asset natively, so `vite-plugin-wasm`, `vite-plugin-top-level-await`, and `worker.plugins` are no longer needed.
 
 ### Vite
 
@@ -297,7 +321,12 @@ export default defineConfig({
     dedupe: ['monaco-editor', 'react', 'react-dom'],
   },
   optimizeDeps: {
-    include: ['monaco-editor'],
+    // Pre-bundle only the tree-shaken Monaco entries (not the root entry).
+    include: [
+      'monaco-editor/editor',
+      'monaco-editor/features/register.all',
+      'monaco-editor/languages/features/json/register',
+    ],
   },
   worker: {
     format: 'es',
@@ -308,8 +337,29 @@ export default defineConfig({
 Notes:
 
 - The repository's Vite 8 configs use `rolldownOptions` (Vite 8's replacement for `rollupOptions`) and `import.meta.dirname` (replacing `__dirname`).
-- The library and worker builds externalize both `@cedar-policy/cedar-wasm` and `@cedar-policy/cedar-wasm/web`, so your app's Vite build resolves and bundles one copy of the WASM entry.
+- The library build externalizes `monaco-editor` and its tree-shakeable subpaths; both the library and worker builds externalize `@cedar-policy/cedar-wasm` and `@cedar-policy/cedar-wasm/web`, so your app's Vite build resolves and bundles one copy of each.
+- Keep `optimizeDeps.include` in sync with the tree-shakeable Monaco imports. Listing the root `monaco-editor` entry there (or omitting the subpaths on a cold dev start) pre-bundles every language definition or triggers a runtime re-optimization; the three subpaths above pre-bundle only what the example uses.
 - The `resolve.dedupe` entry matters when the package is linked locally with `file:` in a monorepo or workspace (as `examples/basic` is with `file:../../`): the app and the repository root can each provide `monaco-editor` and React, and Vite would otherwise bundle two copies. Deduplicating `monaco-editor`, `react`, and `react-dom` makes the app and the package share one instance.
+
+### Monaco 0.58 bundle profile
+
+`monaco-editor` 0.58 exposes subpath exports. The example (and the library's fallback when `monaco` is omitted) imports only `monaco-editor/editor`, `monaco-editor/features/register.all`, and `monaco-editor/languages/features/json/register` (see [Setup](#setup)). Importing the root `monaco-editor` entry pulls in every language definition plus the TypeScript, CSS, and HTML language services and workers.
+
+Measured on the example production build (`examples/basic/dist`):
+
+| Setup | Files | Raw | Gzip |
+| --- | --- | --- | --- |
+| `monaco-editor` 0.52.2 baseline | 99 | 8.69 MiB | 2.61 MiB |
+| `monaco-editor` 0.58, root entry | 104 | 18.17 MiB | 4.74 MiB |
+| `monaco-editor` 0.58, tree-shaken | 15 | 9.25 MiB | 2.71 MiB |
+
+Initial editor assets are about 1.09 MiB gzip versus about 0.89 MiB with 0.52.2 (roughly +198 KiB / +22%): Monaco 0.58's editor core, CSS, and codicon font grew. Tree-shaking removes unused language services and workers from the deployed output; it does not make the first editor load smaller than 0.52.2.
+
+`npm run check:bundle` inspects `examples/basic/dist/assets` after the example build: it requires the `editor`, `json`, `cedar-policy`, `cedar-schema`, and `cedar-json` worker bundles and rejects unexpected `ts`, `css`, or `html` workers (or any other unexpected worker). CI runs it on both React matrix legs after the example build.
+
+Importing individual editor features instead of `monaco-editor/features/register.all` did not reduce total bundle size while the JSON language feature is installed (the JSON mode pulls in many editor contributions anyway) and makes command palette/format behavior fragile. The all-features entry is the intended setup; the large savings come from omitting the other language definitions and their workers.
+
+Because the example imports the three Monaco entries statically, Vite may print `INEFFECTIVE_DYNAMIC_IMPORT` warnings for the library's fallback `import()` calls to those same entries. This is expected and harmless: the fallback is only used when `monaco` is omitted from `configureCedarEditors`; the emitted bundle is the same tree-shaken build.
 
 ### Cedar WASM loading
 
@@ -317,38 +367,59 @@ The package loads `@cedar-policy/cedar-wasm/web` and awaits its default initiali
 
 ### Vite 5 compatibility
 
-Vite 8 is the tested toolchain. The explicit `/web` loading also works with Vite 5 when both Cedar WASM entry points are excluded from dependency pre-bundling:
+Vite 8 is the tested toolchain, including `monaco-editor` 0.58 and the tree-shakeable imports above.
+
+Before the `monaco-editor` 0.58 upgrade, the explicit `/web` WASM loading had been verified with Vite 5 when both Cedar WASM entry points were excluded from dependency pre-bundling (dev E2E 5/5):
 
 ```ts
 // vite.config.ts (Vite 5)
 export default defineConfig({
   // ...
   optimizeDeps: {
-    include: ['monaco-editor'],
     exclude: ['@cedar-policy/cedar-wasm', '@cedar-policy/cedar-wasm/web'],
   },
 });
 ```
 
-This Vite 5 configuration passed the dev browser E2E suite (5/5). Vite 8 needs no `optimizeDeps.exclude` entries.
+`monaco-editor` 0.58 and its subpath imports have not been retested with Vite 5. If you are still on Vite 5, verify the current package in your setup before relying on it; Vite 8 needs no `optimizeDeps.exclude` entries.
 
 ### Webpack 5
 
-Webpack 5 is not exercised by the repository's example or E2E suite; Vite 8 is the tested bundler. The package imports `@cedar-policy/cedar-wasm/web` at runtime and resolves its `.wasm` asset through `new URL(..., import.meta.url)`, so it no longer relies on top-level await or Vite's WASM plugins. If you use Webpack 5, make sure it emits the `.wasm` asset, bundles the Cedar worker entries with Webpack's worker support, and passes those workers to `configureCedarEditors`. Verify the production bundle in your app, especially WASM initialization and worker creation.
+Webpack 5 is not exercised by the repository's example or E2E suite; Vite 8 is the tested bundler. The package imports `@cedar-policy/cedar-wasm/web` at runtime and resolves its `.wasm` asset through `new URL(..., import.meta.url)`, so it no longer relies on top-level await or Vite's WASM plugins. It also imports `monaco-editor` through the 0.58 subpath exports, so Webpack must respect the `monaco-editor` `exports` map. If you use Webpack 5, make sure it emits the `.wasm` asset, bundles the Monaco and Cedar worker entries with Webpack's worker support, and passes those workers to `configureCedarEditors`. Verify the production bundle in your app, especially WASM initialization and worker creation.
+
+## Upgrading to 0.5.0
+
+Version 0.5.0 moves to `monaco-editor` ^0.58.0 and adopts its tree-shakeable entry points.
+
+1. **Upgrade Monaco.** Update `monaco-editor` to `^0.58.0` in your app. The peer range is now `^0.58.0`; older Monaco versions are no longer supported.
+2. **Update Monaco worker imports.** `monaco-editor` 0.58 exposes worker files through package subpath exports:
+   - `monaco-editor/esm/vs/editor/editor.worker?worker` → `monaco-editor/editor/editor.worker?worker`
+   - `monaco-editor/esm/vs/language/json/json.worker?worker` → `monaco-editor/languages/features/json/json.worker?worker`
+3. **Switch to tree-shakeable Monaco imports.** Replace `import * as monaco from 'monaco-editor'` with the imports shown in [Setup](#setup):
+
+   ```ts
+   import * as monaco from 'monaco-editor/editor';
+   import 'monaco-editor/features/register.all';
+   import 'monaco-editor/languages/features/json/register';
+   ```
+
+   Importing the root `monaco-editor` entry still works, but it bundles every language definition plus the TypeScript/CSS/HTML services and workers.
+4. **Review `configureCedarEditors` typings if you annotate them.** `monaco` is now typed as the exported [`MonacoApi`](#monacoapi) interface (`editor` + `languages`). The tree-shaken `monaco-editor/editor` namespace, the full namespace, and custom subsets are structurally compatible, so no runtime changes are needed.
+5. **Fallback when `monaco` is omitted.** The internal adapter now dynamically imports the tree-shaken editor, features, and JSON entries instead of the root `monaco-editor` entry. Passing `monaco` remains optional.
 
 ## Migrating from `@monaco-editor/react`
 
 Version 0.4.0 replaces the `@monaco-editor/react` wrapper with a self-owned thin adapter around `monaco-editor` and adds React 19 support.
 
 1. **Remove the wrapper.** Run `npm uninstall @monaco-editor/react` (and remove `@monaco-editor/loader` too if you installed it directly). Neither package is a dependency or peer dependency anymore. Keep `monaco-editor` and `@cedar-policy/cedar-wasm` installed.
-2. **Delete `loader.config(...)` calls.** The package no longer uses `@monaco-editor/loader`. Passing your local Monaco instance is now optional via `configureCedarEditors({ monaco })`; if you omit it, the package imports the `monaco-editor` peer.
+2. **Delete `loader.config(...)` calls.** The package no longer uses `@monaco-editor/loader`. Passing your local Monaco instance is now optional via `configureCedarEditors({ monaco })`; if you omit it, the adapter dynamically imports the tree-shakeable `monaco-editor` entries instead of the root entry.
 3. **Configure local Monaco workers.** `@monaco-editor/react` could load Monaco from a CDN automatically. That no longer happens: Monaco is always your local `monaco-editor` dependency. Configure `self.MonacoEnvironment` for Monaco's editor and JSON workers as shown in [Setup](#setup).
 4. **Register your Cedar worker factories.** Call `configureCedarEditors` with `policyWorkerFactory`, `schemaWorkerFactory`, and `jsonWorkerFactory`; validation and formatting rely on them.
 5. **Update React versions if needed.** `react` and `react-dom` peer ranges are now `^18.2.0 || ^19.0.0`. Existing React 18 apps only need the wrapper removal and worker setup; React 19 apps are supported, including StrictMode and `<Activity>`.
 
 ## Example
 
-A full working example is in [`examples/basic`](./examples/basic). It uses local Monaco workers and the package's worker subpath imports, and runs with React 19 and StrictMode. It also includes a React 19 `<Activity>` demo at `examples/basic/activity.html` (served at `/activity.html` in dev and included in the example's multi-page production build). Because the example consumes the package through a local `file:../../` link, its `vite.config.ts` sets `resolve.dedupe: ['monaco-editor', 'react', 'react-dom']` so the app and the package share one copy of Monaco and React (see [Bundler Configuration](#bundler-configuration)).
+A full working example is in [`examples/basic`](./examples/basic). It uses the tree-shakeable `monaco-editor/editor` entry plus editor and JSON features, local Monaco workers, and the package's worker subpath imports, and runs with React 19 and StrictMode. It also includes a React 19 `<Activity>` demo at `examples/basic/activity.html` (served at `/activity.html` in dev and included in the example's multi-page production build). Because the example consumes the package through a local `file:../../` link, its `vite.config.ts` sets `resolve.dedupe: ['monaco-editor', 'react', 'react-dom']` so the app and the package share one copy of Monaco and React (see [Bundler Configuration](#bundler-configuration)).
 
 The example consumes the local package build, so build the library first:
 
@@ -371,6 +442,8 @@ npm run build
 npm run preview
 ```
 
+After building, run `npm run check:bundle` from the repository root to validate the emitted worker set (see [Testing](#testing)).
+
 ## Testing
 
 The repository is developed and tested on Node 24 (CI). Vitest 5.1.2 requires Node `^22.12.0 || ^24.0.0 || >=26.0.0`; Vite 8.4.5 alone supports `^20.19.0 || >=22.12.0`. Use a Node version supported by Vitest when running this repo's tests (see [Requirements](#requirements)).
@@ -382,6 +455,8 @@ npm run build       # Vite 8 library/worker builds + declarations
 ```
 
 `npm run build` emits ESM and CommonJS bundles and the Cedar workers with Vite 8, and generates TypeScript declarations using `tsconfig.build.json`. That config extends `tsconfig.json` (which sets `rootDir: "src"`) and excludes `src/__tests__`, so test declarations are not published in `dist`.
+
+After building the example, `npm run check:bundle` validates the tree-shaken Monaco output: it inspects `examples/basic/dist/assets`, requires the `editor`, `json`, `cedar-policy`, `cedar-schema`, and `cedar-json` workers, and rejects unexpected `ts`, `css`, `html`, or other workers. CI runs it on both React matrix legs after the example build.
 
 ### Browser E2E
 
@@ -403,10 +478,11 @@ npx playwright install chromium   # or run with PLAYWRIGHT_CHANNEL=chrome to use
 npm run test:e2e                  # dev suite (no example production build needed)
 
 (cd examples/basic && npm run build)
+npm run check:bundle              # validate the emitted worker set
 npm run test:e2e:prod             # production suite (preview build)
 ```
 
-See `playwright.config.ts` and `playwright.prod.config.ts` for the browser and server setup. CI runs unit tests, the package build, and the example `typecheck`/`build` on React 18.3.1 and React 19.x. On the React 19.x leg only, CI installs bundled Chromium and runs both `npm run test:e2e` and `npm run test:e2e:prod` after the package and example builds.
+See `playwright.config.ts` and `playwright.prod.config.ts` for the browser and server setup. CI runs unit tests, the package build, the example `typecheck`/`build`, and `npm run check:bundle` on React 18.3.1 and React 19.x. On the React 19.x leg only, CI installs bundled Chromium and runs both `npm run test:e2e` and `npm run test:e2e:prod` after the package and example builds.
 
 ## Contributing
 
@@ -416,11 +492,11 @@ Contributions are welcome! Node `^22.12.0 || ^24.0.0 || >=26.0.0` is required fo
 2. Create a feature branch
 3. Make your changes
 4. Run `npm run typecheck`, `npm test`, and `npm run build` to verify
-5. If you touched the example, run `npm run typecheck` and `npm run build` in `examples/basic`
-6. Run `npm run test:e2e` if you touched the example, workers, WASM loading, or React 19 `<Activity>` behavior; also build the example and run `npm run test:e2e:prod` if you touched WASM loading, build configuration, or bundling (see [Testing](#testing))
+5. If you touched the example, run `npm run typecheck` and `npm run build` in `examples/basic`, then `npm run check:bundle` from the repository root
+6. Run `npm run test:e2e` if you touched the example, workers, WASM loading, Monaco imports, or React 19 `<Activity>` behavior; also build the example and run `npm run test:e2e:prod` if you touched WASM loading, build configuration, Monaco imports, or bundling (see [Testing](#testing))
 7. Submit a pull request
 
-CI runs the test, build, and example checks against React 18.3.1 and React 19.x. On the React 19.x leg it also runs the dev and production Playwright E2E suites in Chromium.
+CI runs the test, build, example, and bundle checks against React 18.3.1 and React 19.x. On the React 19.x leg it also runs the dev and production Playwright E2E suites in Chromium.
 
 ## License
 

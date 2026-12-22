@@ -4,10 +4,7 @@ import { MonacoEditor } from './MonacoEditor';
 import { bindFormatterToModel } from '../languages/format-provider';
 import { usePolicyWorker } from './usePolicyWorker';
 import { getConfig } from '../config';
-import type { CedarEditorDiagnostic } from '../types';
-import type { SchemaInput } from '../types';
-
-type Monaco = typeof import('monaco-editor');
+import type { CedarEditorDiagnostic, MonacoApi, SchemaInput } from '../types';
 
 export interface CedarPolicyEditorProps {
   value: string;
@@ -34,7 +31,7 @@ export const CedarPolicyEditor: React.FC<CedarPolicyEditorProps> = ({
 }) => {
   const { validate, format } = usePolicyWorker(() => getConfig().policyWorkerFactory!());
   const editorRef = useRef<editor.IStandaloneCodeEditor | null>(null);
-  const monacoRef = useRef<Monaco | null>(null);
+  const monacoRef = useRef<MonacoApi | null>(null);
   const valueRef = useRef(value);
   valueRef.current = value;
 
@@ -72,7 +69,7 @@ export const CedarPolicyEditor: React.FC<CedarPolicyEditorProps> = ({
   }, [schemaKey, schemaValue, validate, setMarkers]);
 
   const unbindFormatterRef = useRef<(() => void) | null>(null);
-  const handleMount = useCallback((ed: editor.IStandaloneCodeEditor, monaco: Monaco) => {
+  const handleMount = useCallback((ed: editor.IStandaloneCodeEditor, monaco: MonacoApi) => {
     editorRef.current = ed;
     monacoRef.current = monaco;
     unbindFormatterRef.current?.();

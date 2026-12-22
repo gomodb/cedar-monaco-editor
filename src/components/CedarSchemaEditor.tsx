@@ -3,9 +3,7 @@ import type { editor } from 'monaco-editor';
 import { MonacoEditor } from './MonacoEditor';
 import { useSchemaWorker } from './useSchemaWorker';
 import { getConfig } from '../config';
-import type { CedarEditorDiagnostic } from '../types';
-
-type Monaco = typeof import('monaco-editor');
+import type { CedarEditorDiagnostic, MonacoApi } from '../types';
 
 export interface CedarSchemaEditorProps {
   value: string;
@@ -30,7 +28,7 @@ export const CedarSchemaEditor: React.FC<CedarSchemaEditorProps> = ({
 }) => {
   const { validate } = useSchemaWorker(() => getConfig().schemaWorkerFactory!());
   const editorRef = useRef<editor.IStandaloneCodeEditor | null>(null);
-  const monacoRef = useRef<Monaco | null>(null);
+  const monacoRef = useRef<MonacoApi | null>(null);
   const valueRef = useRef(value);
   valueRef.current = value;
 
@@ -63,7 +61,7 @@ export const CedarSchemaEditor: React.FC<CedarSchemaEditorProps> = ({
     validate(content).then(setMarkers);
   }, [validate, setMarkers]);
 
-  const handleMount = useCallback((ed: editor.IStandaloneCodeEditor, monaco: Monaco) => {
+  const handleMount = useCallback((ed: editor.IStandaloneCodeEditor, monaco: MonacoApi) => {
     editorRef.current = ed;
     monacoRef.current = monaco;
     runValidation(ed.getValue());

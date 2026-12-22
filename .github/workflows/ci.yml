@@ -68,6 +68,10 @@ jobs:
       - name: Build example
         working-directory: examples/basic
         run: npm run build
+      # Guard against importing the Monaco root entry, which would emit the
+      # unused TS/CSS/HTML language workers and defeat tree-shaking.
+      - name: Check example bundle uses tree-shaken Monaco workers
+        run: npm run check:bundle
       # Browser E2E runs against the example Vite dev server (port 5199) and
       # only on the React 19.x leg, where <Activity> is available. The root
       # build above supplies the local package that the example imports.

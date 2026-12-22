@@ -10,7 +10,14 @@ export default defineConfig({
     dedupe: ['monaco-editor', 'react', 'react-dom'],
   },
   optimizeDeps: {
-    include: ['monaco-editor'],
+    // Pre-bundle only the tree-shaken Monaco entries. Listing root
+    // `monaco-editor` here would drag every language definition and the
+    // TypeScript/CSS/HTML services back into dev pre-bundling.
+    include: [
+      'monaco-editor/editor',
+      'monaco-editor/features/register.all',
+      'monaco-editor/languages/features/json/register',
+    ],
   },
   build: {
     rolldownOptions: {

@@ -1,7 +1,9 @@
 import React, { StrictMode, useState } from 'react';
 import type { ComponentType, ReactNode } from 'react';
 import ReactDOM from 'react-dom/client';
-import * as monaco from 'monaco-editor';
+import * as monaco from 'monaco-editor/editor';
+import 'monaco-editor/features/register.all';
+import 'monaco-editor/languages/features/json/register';
 import {
   CedarPolicyEditor,
   configureCedarEditors,
@@ -10,8 +12,10 @@ import type { CedarEditorDiagnostic } from '@cedar-policy/cedar-monaco-editor';
 import './App.css';
 
 // Monaco internal workers — load from local node_modules, not CDN.
-import editorWorker from 'monaco-editor/esm/vs/editor/editor.worker?worker';
-import jsonWorker from 'monaco-editor/esm/vs/language/json/json.worker?worker';
+// monaco-editor@0.58 exposes ESM entries through its package `exports` map, so
+// worker paths are relative to `esm/vs/` (no `esm/vs/` prefix).
+import editorWorker from 'monaco-editor/editor/editor.worker?worker';
+import jsonWorker from 'monaco-editor/languages/features/json/json.worker?worker';
 
 self.MonacoEnvironment = {
   getWorker(_, label) {
