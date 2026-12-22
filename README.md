@@ -42,7 +42,7 @@ The following peer dependencies are required. `react` and `react-dom` are normal
 
 ## Requirements
 
-- **Runtime**: React 18.2+ or 19.x, `monaco-editor` ^0.58.0, and `@cedar-policy/cedar-wasm` ^4.16.0 (peer dependencies), plus a bundler that supports Web Workers and WebAssembly assets. The example and E2E suite use Vite 8.4.5; see [Bundler Configuration](#bundler-configuration) for Vite 5 compatibility.
+- **Runtime**: React 18.2+ or 19.x, `monaco-editor` ^0.58.0, and `@cedar-policy/cedar-wasm` ^4.16.0 (peer dependencies); the package is ESM-only (see [Module Formats](#module-formats)); plus a bundler that supports Web Workers and WebAssembly assets. The example and E2E suite use Vite 8.4.5; see [Bundler Configuration](#bundler-configuration) for Vite 5 compatibility.
 - **Repository toolchain**: Vite 8.4.5 (root + example), Vitest 5.1.2, TypeScript 7.1.2 (root + example), and `@vitejs/plugin-react` 6.3.1 (example). Node `^22.12.0 || ^24.0.0 || >=26.0.0` is required by Vitest 5.1.2; Vite 8.4.5 alone supports `^20.19.0 || >=22.12.0`. CI and the current development environment use Node 24. The package itself declares no Node `engines` constraint, so consumers only need a Node version supported by their own build tooling.
 
 ## Setup
@@ -124,12 +124,15 @@ function App() {
 
 ## Module Formats
 
-This package ships both ESM (`.js`) and CommonJS (`.cjs`) builds, resolved automatically via the `exports` map:
+This package is **ESM-only**. It ships a single ESM library build (`dist/cedar-monaco-editor.js`) plus prebuilt ESM worker entries (`dist/workers/*.js`), sets `"type": "module"`, and its root export exposes only `types` and `import` (no `require`):
 
-- `import { CedarPolicyEditor } from '@cedar-policy/cedar-monaco-editor'` — ESM
-- `const { CedarPolicyEditor } = require('@cedar-policy/cedar-monaco-editor')` — CommonJS
+```ts
+import { CedarPolicyEditor } from '@cedar-policy/cedar-monaco-editor';
+```
 
-Note: `@cedar-policy/cedar-wasm` is ESM-only and ships multiple entry points. The `useCedar` hook and the Cedar workers dynamically import `@cedar-policy/cedar-wasm/web` and await its default initializer (`await mod.default()`) before using any Cedar API. That dynamic import works in both ESM and CommonJS consumer code at runtime, and the package does not rely on top-level await; your bundler must support WebAssembly assets (see [Bundler Configuration](#bundler-configuration)).
+CommonJS consumption is **not supported**: there is no `require` export or `.cjs` artifact, so `require('@cedar-policy/cedar-monaco-editor')` fails with `ERR_PACKAGE_PATH_NOT_EXPORTED` (a 0.5.0 breaking change; see [Upgrading to 0.5.0](#upgrading-to-050)). Use ESM `import` from native Node ESM or an ESM-aware bundler such as Vite.
+
+Note: `@cedar-policy/cedar-wasm` is ESM-only and ships multiple entry points. The `useCedar` hook and the Cedar workers dynamically import `@cedar-policy/cedar-wasm/web` and await its default initializer (`await mod.default()`) before using any Cedar API. That dynamic import runs in ESM consumer code, and the package does not rely on top-level await; your bundler must support WebAssembly assets (see [Bundler Configuration](#bundler-configuration)).
 
 ## API Reference
 
@@ -394,14 +397,15 @@ Webpack 5 is not exercised by the repository's example or E2E suite; Vite 8 is t
 
 ## Upgrading to 0.5.0
 
-Version 0.5.0 moves to `monaco-editor` ^0.58.0 and `@cedar-policy/cedar-wasm` ^4.16.0, and adopts Monaco's tree-shakeable entry points.
+Version 0.5.0 is ESM-only and moves to `monaco-editor` ^0.58.0 and `@cedar-policy/cedar-wasm` ^4.16.0, adopting Monaco's tree-shakeable entry points.
 
-1. **Upgrade Cedar WASM.** Update `@cedar-policy/cedar-wasm` to `^4.16.0` in your app. The peer range is now `^4.16.0`; 4.16.0 fixes GHSA-c33x-vcv4-vg3g.
-2. **Upgrade Monaco.** Update `monaco-editor` to `^0.58.0` in your app. The peer range is now `^0.58.0`; older Monaco versions are no longer supported.
-3. **Update Monaco worker imports.** `monaco-editor` 0.58 exposes worker files through package subpath exports:
+1. **Migrate CommonJS consumers to ESM (breaking).** 0.5.0 no longer ships a CommonJS build or a `require` export. `require('@cedar-policy/cedar-monaco-editor')` fails with `ERR_PACKAGE_PATH_NOT_EXPORTED`; switch to ESM `import` (native Node ESM or an ESM-aware bundler such as Vite). See [Module Formats](#module-formats).
+2. **Upgrade Cedar WASM.** Update `@cedar-policy/cedar-wasm` to `^4.16.0` in your app. The peer range is now `^4.16.0`; 4.16.0 fixes GHSA-c33x-vcv4-vg3g.
+3. **Upgrade Monaco.** Update `monaco-editor` to `^0.58.0` in your app. The peer range is now `^0.58.0`; older Monaco versions are no longer supported.
+4. **Update Monaco worker imports.** `monaco-editor` 0.58 exposes worker files through package subpath exports:
    - `monaco-editor/esm/vs/editor/editor.worker?worker` → `monaco-editor/editor/editor.worker?worker`
    - `monaco-editor/esm/vs/language/json/json.worker?worker` → `monaco-editor/languages/features/json/json.worker?worker`
-4. **Switch to tree-shakeable Monaco imports.** Replace `import * as monaco from 'monaco-editor'` with the imports shown in [Setup](#setup):
+5. **Switch to tree-shakeable Monaco imports.** Replace `import * as monaco from 'monaco-editor'` with the imports shown in [Setup](#setup):
 
    ```ts
    import * as monaco from 'monaco-editor/editor';
@@ -410,8 +414,8 @@ Version 0.5.0 moves to `monaco-editor` ^0.58.0 and `@cedar-policy/cedar-wasm` ^4
    ```
 
    Importing the root `monaco-editor` entry still works, but it bundles every language definition plus the TypeScript/CSS/HTML services and workers.
-5. **Review `configureCedarEditors` typings if you annotate them.** `monaco` is now typed as the exported [`MonacoApi`](#monacoapi) interface (`editor` + `languages`). The tree-shaken `monaco-editor/editor` namespace, the full namespace, and custom subsets are structurally compatible, so no runtime changes are needed.
-6. **Fallback when `monaco` is omitted.** The internal adapter now dynamically imports the tree-shaken editor, features, and JSON entries instead of the root `monaco-editor` entry. Passing `monaco` remains optional.
+6. **Review `configureCedarEditors` typings if you annotate them.** `monaco` is now typed as the exported [`MonacoApi`](#monacoapi) interface (`editor` + `languages`). The tree-shaken `monaco-editor/editor` namespace, the full namespace, and custom subsets are structurally compatible, so no runtime changes are needed.
+7. **Fallback when `monaco` is omitted.** The internal adapter now dynamically imports the tree-shaken editor, features, and JSON entries instead of the root `monaco-editor` entry. Passing `monaco` remains optional.
 
 ## Migrating from `@monaco-editor/react`
 
@@ -463,12 +467,12 @@ The repository is developed and tested on Node 24 (CI). Vitest 5.1.2 requires No
 npm test            # Vitest unit/component tests (35 tests)
 npm run typecheck   # TypeScript 7 check
 npm run build       # Vite 8 library/worker builds + declarations
-npm run check:package  # built ESM/CJS exports + SSR render
+npm run check:package  # built ESM exports + SSR render
 ```
 
-`npm run build` emits ESM and CommonJS bundles and the Cedar workers with Vite 8, and generates TypeScript declarations using `tsconfig.build.json`. That config extends `tsconfig.json` (which sets `rootDir: "src"`) and excludes `src/__tests__`, so test declarations are not published in `dist`.
+`npm run build` emits the ESM library bundle and the Cedar workers with Vite 8, and generates TypeScript declarations using `tsconfig.build.json`. That config extends `tsconfig.json` (which sets `rootDir: "src"`) and excludes `src/__tests__`, so test declarations are not published in `dist`.
 
-`npm run check:package` imports the built ESM entry and requires the CommonJS bundle, checks the public exports and `VERSION`, and server-renders each editor placeholder. CI runs it after the package build on both React matrix legs.
+`npm run check:package` imports the built ESM entry, asserts the package is ESM-only (no `dist/cedar-monaco-editor.cjs` and no `require` export), checks the public exports and `VERSION`, and server-renders each editor placeholder. CI runs the `Check built package ESM SSR` step after the package build on both React matrix legs.
 
 After building the example, `npm run check:bundle` validates the tree-shaken Monaco output: it inspects `examples/basic/dist`, reports total file count/raw/gzip size, requires the `editor`, `json`, `cedar-policy`, `cedar-schema`, and `cedar-json` workers, rejects unexpected `ts`, `css`, `html`, or other workers, and enforces a 12 MiB raw / 3.2 MiB gzip budget. CI runs it on both React matrix legs after the example build.
 

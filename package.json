@@ -4,14 +4,13 @@
   "description": "React components for editing Cedar policies, schemas, and context using Monaco Editor",
   "license": "Apache-2.0",
   "type": "module",
-  "main": "./dist/cedar-monaco-editor.cjs",
+  "main": "./dist/cedar-monaco-editor.js",
   "module": "./dist/cedar-monaco-editor.js",
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "import": "./dist/cedar-monaco-editor.js",
-      "require": "./dist/cedar-monaco-editor.cjs"
+      "import": "./dist/cedar-monaco-editor.js"
     },
     "./workers/*": "./dist/workers/*.js"
   },

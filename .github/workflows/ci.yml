@@ -49,7 +49,7 @@ jobs:
         run: npm test
       - name: Build package
         run: npm run build
-      - name: Check built package ESM/CJS SSR
+      - name: Check built package ESM SSR
         run: npm run check:package
       - name: Install example dependencies
         working-directory: examples/basic

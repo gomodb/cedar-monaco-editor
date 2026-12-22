@@ -10,7 +10,7 @@ An open-source React component library that provides Monaco-based editors for Ce
 2. Use Monaco Editor (not Ace/CloudEditor) as the underlying editor
 3. Integrate `@cedar-policy/cedar-wasm` for validation, formatting, and parsing
 4. Run Cedar validation, formatting, and JSON validation in Web Workers using a lightweight custom request/response protocol
-5. Publish as a single npm package with tree-shakeable ESM output
+5. Publish as a single ESM-only npm package with tree-shakeable output
 6. Zero Amazon internal dependencies — fully open-source
 7. Support React 18.2+ and 19.x, including StrictMode and React 19 `<Activity>`
 8. Build with Vite 8 (Rolldown) and TypeScript 7, and verify production WASM/worker loading with dev and production browser E2E
@@ -202,17 +202,17 @@ cedar-monaco-editor/
 ├── e2e/                              # Playwright tests: example, Activity, format, JSON workers, fallback; production/ for built output
 ├── examples/
 │   └── basic/                        # Vite 8 example app (multi-page build: index.html + activity.html + fallback.html)
-├── package.json
+├── package.json                     # ESM-only package ("type": "module"; exports: types + import)
 ├── tsconfig.json                     # rootDir: "src"
 ├── tsconfig.build.json               # Declaration emit config (excludes src/__tests__)
-├── vite.config.ts                    # Vite 8 / Rolldown library build config
+├── vite.config.ts                    # Vite 8 / Rolldown ESM-only library build config
 ├── vite.workers.config.ts            # Vite 8 / Rolldown worker build config
 ├── vitest.config.ts                  # Unit test config
 ├── playwright.config.ts              # Dev E2E config (Vite dev server, port 5199)
 ├── playwright.prod.config.ts         # Production E2E config (vite preview, port 5200)
 ├── scripts/
 │   ├── check-example-bundle.mjs      # Example bundle guard (required workers, no ts/css/html, size budget)
-│   └── check-package-ssr.mjs         # Built ESM/CJS exports + SSR render check
+│   └── check-package-ssr.mjs         # ESM-only exports + SSR render check (asserts no CJS artifact/require export)
 ├── README.md
 ├── LICENSE                           # Apache-2.0 (matching cedar-policy)
 ├── PLAN.md                           # This file
@@ -253,6 +253,8 @@ Each editor type gets its own Web Worker to avoid cross-contamination and simpli
 ### 5. Vite 8 (Rolldown) build and explicit `/web` WASM loading
 
 The library, workers, and example are built with Vite 8.4.5 (Rolldown). The Vite 8 configs use `rolldownOptions` (in place of `rollupOptions`) and `import.meta.dirname` (in place of `__dirname`). The library build externalizes `react`, `react-dom`, `react/jsx-runtime`, `monaco-editor` plus the three tree-shakeable Monaco subpaths (`monaco-editor/editor`, `monaco-editor/features/register.all`, `monaco-editor/languages/features/json/register`), and both Cedar WASM entries (`@cedar-policy/cedar-wasm` and `@cedar-policy/cedar-wasm/web`); the worker build externalizes both Cedar WASM entries and emits `dist/workers/*.js`. The example build has three Rolldown inputs (`index.html`, `activity.html`, and `fallback.html`) and uses only `@vitejs/plugin-react` as a Vite plugin; `vite-plugin-wasm`, `vite-plugin-top-level-await`, and `worker.plugins` were removed.
+
+**ESM-only (breaking in 0.5.0).** The library build uses `formats: ['es']` and emits only `dist/cedar-monaco-editor.js`; `package.json` sets `"type": "module"`, points `main` at that ESM file, and exposes only `types` and `import` in `exports` (no `require`). `require('@cedar-policy/cedar-monaco-editor')` fails with `ERR_PACKAGE_PATH_NOT_EXPORTED`; CommonJS consumers must migrate to ESM `import` (native Node ESM or an ESM-aware bundler). `npm run check:package` asserts the package is ESM-only and that no `.cjs` artifact or `require` export exists.
 
 The package loads `@cedar-policy/cedar-wasm/web` and awaits its default initializer (`await mod.default()`) in each worker and in `useCedar`. The `/web` entry is required for production builds: the default `@cedar-policy/cedar-wasm` ESM entry initializes WASM through import side effects, but its `sideEffects` field only lists `./snippets/*`, so Vite 8/Rolldown can tree-shake the default entry out of a production bundle. Importing `/web` and awaiting initialization explicitly keeps Cedar WASM reachable and initialized before any Cedar API is called or a worker reports `ready: true`.
 
@@ -303,7 +305,7 @@ Root and example use TypeScript 7.1.2. `tsconfig.json` sets `rootDir: "src"`; wi
 ### 9. Testing and CI coverage
 
 - **Unit/component tests (`npm test`, 35 tests)**: Vitest 5.1.2 covers public exports, SSR placeholders, the owned Monaco adapter (StrictMode, controlled value, options/theme, inline `onValidate`, React 19 `<Activity>`, loading/error states), `useCedar` (including WASM initialization failures surfaced through `error`), and the shared worker client (init handshake, reconnect/cleanup, stale workers, 10-second init timeout).
-- **Package artifact check (`npm run check:package`)**: `scripts/check-package-ssr.mjs` imports the built ESM entry and requires the CommonJS bundle, verifies the public exports and `VERSION` match `package.json`, and server-renders each editor placeholder. CI runs it after the package build on both React matrix legs.
+- **Package artifact check (`npm run check:package`)**: `scripts/check-package-ssr.mjs` imports the built ESM entry, asserts the package is ESM-only (`"type": "module"`, no `dist/cedar-monaco-editor.cjs`, no `require` export), verifies the public exports and `VERSION` match `package.json`, and server-renders each editor placeholder. CI runs the `Check built package ESM SSR` step after the package build on both React matrix legs.
 - **Bundle guard (`npm run check:bundle`)**: `scripts/check-example-bundle.mjs` inspects `examples/basic/dist` after the example build, reports total file count/raw/gzip size, requires the `editor`, `json`, `cedar-policy`, `cedar-schema`, and `cedar-json` workers, rejects unexpected `ts`/`css`/`html` (or other) workers, and enforces a 12 MiB raw / 3.2 MiB gzip budget. CI runs it on both React matrix legs.
 - **Dev E2E (`npm run test:e2e`, 8 tests)**: `playwright.config.ts` runs `e2e/` (ignoring `e2e/production/`) in Chromium against a Vite dev server from `examples/basic` on `127.0.0.1:5199` serving `/`, `/activity.html`, and `/fallback.html`. The example production build is not required for this suite. Coverage includes real Monaco rendering, Cedar worker diagnostics, editing invalid policy content, tab switching and both sample schema modes, Format Document (`Shift+Alt+F`) policy formatting, JSON-editor diagnostics with `editor.worker`/`json.worker`/`cedar-json.worker`, the React 19 `<Activity>` demo, and the fallback demo page (tree-shaken fallback loader, `editor.worker` + `cedar-policy.worker`, no `ts`/`css`/`html` workers). The Activity demo hides/shows the policy editor inside `<Activity>`; hiding runs effect cleanups (disposing Monaco and terminating the Cedar worker), showing recreates the editor and reconnects the worker, and the invalid policy and its validation errors survive the round trip. On React 18 the demo falls back to unmounting while hidden. Locally, bundled Chromium is used by default; `PLAYWRIGHT_CHANNEL=chrome` selects a system Chrome.
 - **Production E2E (`npm run test:e2e:prod`, 3 tests)**: `playwright.prod.config.ts` runs `e2e/production/` against `vite preview` of `examples/basic/dist` on `127.0.0.1:5200`; the example must be built first. It covers the production example, Activity hide/show, and fallback-demo flows; requires real Cedar diagnostics (not a "Cedar wasm not initialized" fallback); and verifies the built fallback loads bundled `editor.worker`/`cedar-policy.worker` with no `ts`/`css`/`html` workers. This guards Rolldown tree-shaking, `/web` initialization, and worker bundling in the built output.
@@ -330,6 +332,7 @@ Root and example use TypeScript 7.1.2. `tsconfig.json` sets `rootDir: "src"`; wi
 | `monaco-editor` 0.58 with Vite 5 | Compatibility unknown | Vite 8 is the tested toolchain; the Vite 5 `/web` check predates Monaco 0.58 and has not been rerun with the tree-shakeable subpath imports |
 | TypeScript 7 tooling/ecosystem compatibility | Declaration emit errors (TS5011) or tools using the TypeScript API misbehave | `rootDir: "src"`; declarations verified unchanged; TypeScript is CLI-only in this repo, so evaluate TS-API tools (e.g. typescript-eslint) separately |
 | Node version mismatch | Build/test failures | Document Vite 8 (`^20.19.0 \|\| >=22.12.0`) and Vitest 5 (`^22.12.0 \|\| ^24.0.0 \|\| >=26.0.0`) requirements; CI uses Node 24 |
+| CommonJS consumers / `require()` (ESM-only 0.5.0) | Existing CommonJS apps fail with `ERR_PACKAGE_PATH_NOT_EXPORTED` | 0.5.0 is ESM-only; Module Formats and Upgrading to 0.5.0 document migration to ESM `import`; `check:package` asserts no CJS artifact or `require` export in CI |
 
 ---
 

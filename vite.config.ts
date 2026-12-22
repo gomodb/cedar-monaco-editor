@@ -8,8 +8,8 @@ export default defineConfig({
     target: 'es2020',
     lib: {
       entry: resolve(import.meta.dirname, 'src/index.ts'),
-      formats: ['es', 'cjs'],
-      fileName: (format) => `cedar-monaco-editor.${format === 'es' ? 'js' : 'cjs'}`,
+      formats: ['es'],
+      fileName: () => 'cedar-monaco-editor.js',
     },
     rolldownOptions: {
       external: [
