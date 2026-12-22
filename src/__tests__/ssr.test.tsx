@@ -3,26 +3,44 @@ import { renderToString } from 'react-dom/server';
 import {
   CedarJsonEditor,
   CedarPolicyEditor,
+  CedarProvider,
   CedarSchemaEditor,
-  configureCedarEditors,
 } from '../index';
 
 // If SSR ever calls a worker factory, fail loudly: worker creation must be
 // confined to effects that only run in the browser.
-const fail = (name: string) => () => {
-  throw new Error(`${name} worker factory was called during SSR`);
+const failWorkerFactory = () => {
+  throw new Error('worker factory must not be called during SSR');
 };
+
+function createSsrMonaco() {
+  const registered = new Set<string>();
+  const monaco = {
+    languages: {
+      getLanguages: vi.fn(() => [...registered].map((id) => ({ id }))),
+      register: vi.fn(({ id }: { id: string }) => {
+        registered.add(id);
+      }),
+      setMonarchTokensProvider: vi.fn(),
+      setLanguageConfiguration: vi.fn(),
+      registerDocumentFormattingEditProvider: vi.fn(),
+    },
+    editor: {
+      create: vi.fn(),
+      createModel: vi.fn(),
+      setTheme: vi.fn(),
+      setModelLanguage: vi.fn(),
+      setModelMarkers: vi.fn(),
+    },
+  };
+  return { monaco, registered };
+}
 
 describe('SSR smoke', () => {
   let errorSpy: ReturnType<typeof vi.spyOn>;
   let warnSpy: ReturnType<typeof vi.spyOn>;
 
   beforeEach(() => {
-    configureCedarEditors({
-      policyWorkerFactory: fail('policy'),
-      schemaWorkerFactory: fail('schema'),
-      jsonWorkerFactory: fail('json'),
-    });
     errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
   });
@@ -34,32 +52,55 @@ describe('SSR smoke', () => {
     warnSpy.mockRestore();
   });
 
-  it('renders CedarPolicyEditor as a placeholder without loading Monaco or workers', () => {
+  it('renders all three editors as loading placeholders without a Provider or Monaco', () => {
     const html = renderToString(
-      <CedarPolicyEditor value="permit(principal, action, resource);" />,
+      <>
+        <CedarPolicyEditor value="permit(principal, action, resource);" />
+        <CedarSchemaEditor value="entity User;" />
+        <CedarJsonEditor value="{}" mode={{ type: 'json' }} />
+      </>,
+    );
+
+    expect((html.match(/role="status"/g) ?? [])).toHaveLength(3);
+    expect((html.match(/Loading editor/g) ?? [])).toHaveLength(3);
+    expect((html.match(/class="cedar-monaco-editor"/g) ?? [])).toHaveLength(3);
+    expect(html).toContain('height:400px');
+    expect(html).not.toContain('role="alert"');
+    expect(html).not.toContain('Failed to load editor');
+  });
+
+  it('supports a numeric height on the SSR placeholder', () => {
+    const html = renderToString(
+      <CedarPolicyEditor value="permit(principal, action, resource);" height={240} />,
     );
     expect(html).toContain('cedar-monaco-editor');
-    expect(html).toContain('400px');
+    expect(html).toContain('240px');
     expect(html).toContain('role="status"');
     expect(html).toContain('Loading editor');
   });
 
-  it('renders CedarSchemaEditor as a placeholder', () => {
-    const html = renderToString(<CedarSchemaEditor value="entity User;" />);
-    expect(html).toContain('cedar-monaco-editor');
-    expect(html).toContain('400px');
-  });
+  it('does not register languages, create an editor, or start a worker under CedarProvider during SSR', () => {
+    const { monaco } = createSsrMonaco();
+    const workerFactory = vi.fn(failWorkerFactory);
 
-  it('renders CedarJsonEditor as a placeholder', () => {
-    const html = renderToString(<CedarJsonEditor value="{}" mode={{ type: 'json' }} />);
-    expect(html).toContain('cedar-monaco-editor');
-    expect(html).toContain('400px');
-  });
-
-  it('supports a numeric height', () => {
     const html = renderToString(
-      <CedarPolicyEditor value="permit(principal, action, resource);" height={240} />,
+      <CedarProvider monaco={monaco as never} workerFactory={workerFactory}>
+        <CedarPolicyEditor value="permit(principal, action, resource);" onValidate={vi.fn()} />
+        <CedarSchemaEditor value="entity User;" onValidate={vi.fn()} />
+        <CedarJsonEditor value="{}" mode={{ type: 'json' }} onValidate={vi.fn()} />
+      </CedarProvider>,
     );
-    expect(html).toContain('240px');
+
+    // Language/format registration, editor creation, and worker startup are
+    // effect-only and must not run on the server (the provider has no
+    // render-time side effects).
+    expect(workerFactory).not.toHaveBeenCalled();
+    expect(monaco.editor.create).not.toHaveBeenCalled();
+    expect(monaco.editor.createModel).not.toHaveBeenCalled();
+    expect(monaco.languages.register).not.toHaveBeenCalled();
+
+    expect((html.match(/role="status"/g) ?? [])).toHaveLength(3);
+    expect((html.match(/Loading editor/g) ?? [])).toHaveLength(3);
+    expect(html).not.toContain('role="alert"');
   });
 });

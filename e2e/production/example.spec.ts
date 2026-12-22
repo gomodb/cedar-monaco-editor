@@ -3,13 +3,14 @@ import {
   expectErrorDiagnostic,
   expectMonacoReady,
   expectNoDiagnostics,
+  expectUnifiedCedarWorker,
   replaceEditorContent,
 } from '../helpers';
 
 const INVALID_POLICY = 'this is not valid cedar';
 
 test.describe('production example build', () => {
-  test('real Monaco reports Cedar parse errors from the bundled worker', async ({ page }) => {
+  test('real Monaco reports Cedar parse errors from the bundled worker', async ({ page, pageWorkers }) => {
     await page.goto('/');
     await expect(page.getByRole('heading', { name: 'Cedar Monaco Editor' })).toBeVisible();
 
@@ -27,5 +28,7 @@ test.describe('production example build', () => {
     await expect(page.locator('.diagnostics')).toContainText('failed to parse policies');
     await expect(page.locator('.diagnostics')).not.toContainText('Cedar wasm not initialized');
     await expectErrorDiagnostic(page);
+    // The production bundle contains only the single unified Cedar worker.
+    await expectUnifiedCedarWorker(pageWorkers);
   });
 });

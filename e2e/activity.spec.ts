@@ -1,11 +1,11 @@
 import { test, expect } from './fixtures';
-import { EDITOR_WRAPPER, expectMonacoReady } from './helpers';
+import { EDITOR_WRAPPER, expectMonacoReady, expectUnifiedCedarWorker } from './helpers';
 
 const INVALID_POLICY_SNIPPET = 'App::Action::"write"';
 const ACTIVITY_DIAGNOSTIC = /unrecognized action/;
 
 test.describe('React 19 Activity demo', () => {
-  test('hide disposes the Monaco editor; show recreates it with diagnostics restored', async ({ page }) => {
+  test('hide disposes the Monaco editor; show recreates it with diagnostics restored', async ({ page, pageWorkers }) => {
     await page.goto('/activity.html');
     await expect(page.getByRole('heading', { name: /Activity Demo/ })).toBeVisible();
 
@@ -57,5 +57,9 @@ test.describe('React 19 Activity demo', () => {
       return (editor as unknown as { __e2eInjected?: boolean } | null)?.__e2eInjected === true;
     });
     expect(injectedSurvived, 'Monaco DOM should be recreated on show, not reattached').toBe(false);
+
+    // The provider-owned shared Cedar worker handles validation both before
+    // and after the Activity reconnect; the old per-editor workers must not run.
+    await expectUnifiedCedarWorker(pageWorkers);
   });
 });

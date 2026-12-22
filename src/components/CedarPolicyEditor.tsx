@@ -2,8 +2,8 @@ import React, { useCallback, useEffect, useRef } from 'react';
 import type { editor } from 'monaco-editor';
 import { MonacoEditor } from './MonacoEditor';
 import { bindFormatterToModel } from '../languages/format-provider';
-import { usePolicyWorker } from './usePolicyWorker';
-import { getConfig } from '../config';
+import { useDebouncedValidation } from './useDebouncedValidation';
+import { useOptionalCedarRuntime } from '../provider';
 import type { CedarEditorDiagnostic, MonacoApi, SchemaInput } from '../types';
 
 export interface CedarPolicyEditorProps {
@@ -29,7 +29,18 @@ export const CedarPolicyEditor: React.FC<CedarPolicyEditorProps> = ({
   height = '400px',
   options,
 }) => {
-  const { validate, format } = usePolicyWorker(() => getConfig().policyWorkerFactory!());
+  const runtime = useOptionalCedarRuntime();
+  const validateImmediate = useCallback(
+    (content: string, schema?: SchemaInput): Promise<CedarEditorDiagnostic[]> =>
+      runtime ? runtime.service.validatePolicy(content, schema) : Promise.resolve([]),
+    [runtime],
+  );
+  const validate = useDebouncedValidation(validateImmediate);
+  const format = useCallback(
+    (content: string): Promise<string | null> =>
+      runtime ? runtime.service.formatPolicy(content) : Promise.resolve(null),
+    [runtime],
+  );
   const editorRef = useRef<editor.IStandaloneCodeEditor | null>(null);
   const monacoRef = useRef<MonacoApi | null>(null);
   const valueRef = useRef(value);
@@ -64,9 +75,10 @@ export const CedarPolicyEditor: React.FC<CedarPolicyEditorProps> = ({
   const schemaValue = typeof schema === 'string' ? schema : (schema?.value || '');
 
   const runValidation = useCallback((content: string) => {
+    if (!runtime) return;
     validate(content, schema).then(setMarkers);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [schemaKey, schemaValue, validate, setMarkers]);
+  }, [runtime, schemaKey, schemaValue, validate, setMarkers]);
 
   const unbindFormatterRef = useRef<(() => void) | null>(null);
   const handleMount = useCallback((ed: editor.IStandaloneCodeEditor, monaco: MonacoApi) => {
@@ -75,8 +87,7 @@ export const CedarPolicyEditor: React.FC<CedarPolicyEditorProps> = ({
     unbindFormatterRef.current?.();
     const model = ed.getModel();
     if (model) unbindFormatterRef.current = bindFormatterToModel(model, format);
-    runValidation(ed.getValue());
-  }, [format, runValidation]);
+  }, [format]);
 
   useEffect(() => () => {
     unbindFormatterRef.current?.();
@@ -97,6 +108,7 @@ export const CedarPolicyEditor: React.FC<CedarPolicyEditorProps> = ({
 
   return (
     <MonacoEditor
+      monaco={runtime?.monaco ?? null}
       height={height}
       language="cedar"
       theme={theme}

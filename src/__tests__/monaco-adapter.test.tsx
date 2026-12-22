@@ -6,45 +6,123 @@ import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import {
   CedarJsonEditor,
   CedarPolicyEditor,
+  CedarProvider,
   CedarSchemaEditor,
-  configureCedarEditors,
+  useCedar,
 } from '../index';
 import type { CedarEditorDiagnostic } from '../index';
+import type { CedarWorkerRequest, CedarWorkerResponse } from '../workers/cedar.protocol';
 
-type WorkerMessage = { type: string; id?: number };
+type InitMode = 'ready' | 'not-ready' | 'silent' | 'manual';
 
+interface FakeWorkerConfig {
+  init?: InitMode;
+  initError?: string;
+  version?: string;
+  policyDiagnostics?: CedarEditorDiagnostic[];
+  schemaDiagnostics?: CedarEditorDiagnostic[];
+  jsonDiagnostics?: CedarEditorDiagnostic[];
+  formatted?: string | null;
+}
+
+function policyDiagnostic(message: string): CedarEditorDiagnostic {
+  return {
+    message,
+    severity: 'error',
+    startLineNumber: 1,
+    startColumn: 1,
+    endLineNumber: 1,
+    endColumn: 8,
+  };
+}
+
+/**
+ * Unified-protocol worker stand-in. It implements the single shared worker
+ * contract: init / validate-policy / format-policy / validate-schema /
+ * validate-json requests and their *-response messages.
+ */
 class FakeWorker {
   static instances: FakeWorker[] = [];
-  onmessage: ((event: { data: unknown }) => void) | null = null;
+
+  readonly config: FakeWorkerConfig;
+  onmessage: ((event: MessageEvent) => void) | null = null;
+  onerror: ((event: ErrorEvent) => void) | null = null;
   terminated = false;
+  readonly posted: CedarWorkerRequest[] = [];
   readonly terminate = vi.fn(() => {
     this.terminated = true;
   });
-  readonly postMessage = vi.fn((msg: WorkerMessage) => {
-    if (msg.type === 'init') {
-      queueMicrotask(() => {
-        if (!this.terminated) this.onmessage?.({ data: { type: 'init-response', ready: true } });
-      });
-    } else if (msg.type === 'validate') {
-      queueMicrotask(() => {
-        if (!this.terminated) {
-          this.onmessage?.({
-            data: { type: 'validate-response', id: msg.id, diagnostics: [] },
-          });
-        }
-      });
-    } else if (msg.type === 'format') {
-      queueMicrotask(() => {
-        if (!this.terminated) {
-          this.onmessage?.({
-            data: { type: 'format-response', id: msg.id, formatted: null },
-          });
-        }
-      });
+
+  readonly postMessage = vi.fn((message: CedarWorkerRequest) => {
+    this.posted.push(message);
+
+    switch (message.type) {
+      case 'init': {
+        const mode = this.config.init ?? 'ready';
+        if (mode === 'ready') queueMicrotask(() => this.respondInit(true));
+        else if (mode === 'not-ready') queueMicrotask(() => this.respondInit(false));
+        // 'silent' and 'manual' leave init pending until the test decides.
+        break;
+      }
+      case 'validate-policy': {
+        const diagnostics = this.config.policyDiagnostics ?? [];
+        queueMicrotask(() => {
+          this.emit({ type: 'validate-policy-response', id: message.id, diagnostics });
+        });
+        break;
+      }
+      case 'format-policy': {
+        const formatted =
+          this.config.formatted === undefined ? 'formatted policy' : this.config.formatted;
+        queueMicrotask(() => {
+          this.emit({ type: 'format-policy-response', id: message.id, formatted });
+        });
+        break;
+      }
+      case 'validate-schema': {
+        const diagnostics = this.config.schemaDiagnostics ?? [];
+        queueMicrotask(() => {
+          this.emit({ type: 'validate-schema-response', id: message.id, diagnostics });
+        });
+        break;
+      }
+      case 'validate-json': {
+        const diagnostics = this.config.jsonDiagnostics ?? [];
+        queueMicrotask(() => {
+          this.emit({ type: 'validate-json-response', id: message.id, diagnostics });
+        });
+        break;
+      }
     }
   });
-  constructor() {
+
+  constructor(config: FakeWorkerConfig = {}) {
+    this.config = config;
     FakeWorker.instances.push(this);
+  }
+
+  respondInit(ready = true, version = this.config.version ?? '4.16.0'): void {
+    const response: CedarWorkerResponse = ready
+      ? { type: 'init-response', ready: true, version }
+      : {
+          type: 'init-response',
+          ready: false,
+          version: '',
+          ...(this.config.initError ? { error: this.config.initError } : {}),
+        };
+    this.emit(response);
+  }
+
+  messagesOfType<T extends CedarWorkerRequest['type']>(
+    type: T,
+  ): Array<Extract<CedarWorkerRequest, { type: T }>> {
+    return this.posted.filter(
+      (message): message is Extract<CedarWorkerRequest, { type: T }> => message.type === type,
+    );
+  }
+
+  private emit(message: CedarWorkerResponse): void {
+    if (!this.terminated) this.onmessage?.({ data: message } as MessageEvent);
   }
 }
 
@@ -78,14 +156,22 @@ type FakeEditor = {
   simulateChange: (value: string) => void;
 };
 
+function rangeFor(value: string) {
+  const lines = value.split('\n');
+  return {
+    startLineNumber: 1,
+    startColumn: 1,
+    endLineNumber: lines.length,
+    endColumn: lines[lines.length - 1].length + 1,
+  };
+}
+
 function createFakeMonaco() {
   const models: FakeModel[] = [];
   const editors: FakeEditor[] = [];
   const registeredLanguages = new Set<string>();
-  const listeners = new Set<Listener>();
 
   const monaco = {
-    Uri: { parse: (s: string) => ({ path: s, toString: () => s }) },
     languages: {
       getLanguages: vi.fn(() => [...registeredLanguages].map((id) => ({ id }))),
       register: vi.fn(({ id }: { id: string }) => {
@@ -102,12 +188,7 @@ function createFakeMonaco() {
           value,
           disposed: false,
           getValue: () => model.value,
-          getFullModelRange: () => ({
-            startLineNumber: 1,
-            startColumn: 1,
-            endLineNumber: 1,
-            endColumn: Math.max(1, model.value.length + 1),
-          }),
+          getFullModelRange: () => rangeFor(model.value),
           dispose: vi.fn(() => {
             model.disposed = true;
           }),
@@ -117,24 +198,33 @@ function createFakeMonaco() {
       }),
       create: vi.fn((_container: HTMLElement, opts: { model: FakeModel }) => {
         const model = opts.model;
+        const listeners = new Set<Listener>();
+        const notify = () => {
+          for (const listener of [...listeners]) listener();
+        };
+
         const editor: FakeEditor = {
           disposed: false,
           getModel: () => model,
           getValue: () => model.value,
           setValue: vi.fn((next: string) => {
             model.value = next;
-            listeners.forEach((listener) => listener());
+            notify();
           }),
           getOption: vi.fn(() => false),
           updateOptions: vi.fn(),
           pushUndoStop: vi.fn(),
           executeEdits: vi.fn((_source: string, edits: Array<{ text: string }>) => {
-            model.value = edits[0].text;
-            listeners.forEach((listener) => listener());
+            model.value = edits[0]?.text ?? '';
+            notify();
           }),
           onDidChangeModelContent: vi.fn((listener: Listener) => {
             listeners.add(listener);
-            return { dispose: vi.fn(() => listeners.delete(listener)) };
+            return {
+              dispose: vi.fn(() => {
+                listeners.delete(listener);
+              }),
+            };
           }),
           dispose: vi.fn(() => {
             editor.disposed = true;
@@ -142,34 +232,64 @@ function createFakeMonaco() {
           layout: vi.fn(),
           simulateChange: (next: string) => {
             model.value = next;
-            listeners.forEach((listener) => listener());
+            notify();
           },
         };
         editors.push(editor);
         return editor;
       }),
-      setTheme: vi.fn(),
-      setModelLanguage: vi.fn(),
-      setModelMarkers: vi.fn(),
+      setTheme: vi.fn((_theme: string) => {}),
+      setModelLanguage: vi.fn((_model: FakeModel, _language: string) => {}),
+      setModelMarkers: vi.fn((_model: FakeModel, _owner: string, _markers: unknown[]) => {}),
     },
   };
+
   return { monaco, models, editors };
 }
 
-let fake: ReturnType<typeof createFakeMonaco>;
-let errorSpy: ReturnType<typeof vi.spyOn>;
-let warnSpy: ReturnType<typeof vi.spyOn>;
+type FakeMonaco = ReturnType<typeof createFakeMonaco>;
 
-function configureWorkers(): void {
-  configureCedarEditors({
-    monaco: fake.monaco as never,
-    policyWorkerFactory: () => new FakeWorker() as unknown as Worker,
-    schemaWorkerFactory: () => new FakeWorker() as unknown as Worker,
-    jsonWorkerFactory: () => new FakeWorker() as unknown as Worker,
-  });
+interface ProviderRenderOptions {
+  strict?: boolean;
+  fake?: FakeMonaco;
+  workerConfig?: FakeWorkerConfig;
+  initTimeoutMs?: number;
 }
 
-const flush = () => new Promise((resolve) => setTimeout(resolve, 30));
+/**
+ * Renders `ui` below a CedarProvider backed by the fake Monaco and fake
+ * unified worker. `rerender` keeps the same Provider mounted so its shared
+ * service/worker survive prop-driven updates.
+ */
+function renderWithProvider(ui: React.ReactNode, options: ProviderRenderOptions = {}) {
+  const fake = options.fake ?? createFakeMonaco();
+  const workerConfig = options.workerConfig ?? {};
+  const workerFactory = vi.fn(() => new FakeWorker(workerConfig) as unknown as Worker);
+
+  const tree = (children: React.ReactNode) => {
+    const provider = (
+      <CedarProvider
+        monaco={fake.monaco as never}
+        workerFactory={workerFactory}
+        initTimeoutMs={options.initTimeoutMs}
+      >
+        {children}
+      </CedarProvider>
+    );
+    return options.strict ? <StrictMode>{provider}</StrictMode> : provider;
+  };
+
+  const utils = render(tree(ui));
+  return {
+    ...utils,
+    fake,
+    workerConfig,
+    workerFactory,
+    rerender: (next: React.ReactNode) => utils.rerender(tree(next)),
+  };
+}
+
+const flush = (ms = 30) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // React 18 has no Activity export; compile-time type stays compatible with both.
 const Activity = (
@@ -179,12 +299,13 @@ const Activity = (
 ).Activity;
 const activityIt = Activity ? it : it.skip;
 
-describe('owned Monaco adapter', () => {
+let errorSpy: ReturnType<typeof vi.spyOn>;
+let warnSpy: ReturnType<typeof vi.spyOn>;
+
+describe('owned Monaco adapter with CedarProvider + shared Cedar worker', () => {
   beforeEach(() => {
     cleanup();
     FakeWorker.instances = [];
-    fake = createFakeMonaco();
-    configureWorkers();
     errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
   });
@@ -197,52 +318,222 @@ describe('owned Monaco adapter', () => {
     warnSpy.mockRestore();
   });
 
-  it('StrictMode creates one live editor per component and disposes the first pass', async () => {
+  it('StrictMode keeps one live editor/model per component and one shared worker, then disposes on unmount', async () => {
     const policyValidate = vi.fn();
     const schemaValidate = vi.fn();
     const jsonValidate = vi.fn();
 
-    const { unmount } = render(
-      <StrictMode>
+    const { fake, unmount } = renderWithProvider(
+      <>
         <CedarPolicyEditor
           value="permit(principal, action, resource);"
           onValidate={policyValidate}
         />
         <CedarSchemaEditor value="entity User;" onValidate={schemaValidate} />
         <CedarJsonEditor value="{}" mode={{ type: 'json' }} onValidate={jsonValidate} />
-      </StrictMode>,
+      </>,
+      { strict: true },
     );
 
-    // Configured monaco mounts synchronously; StrictMode leaves one live editor per component.
-    expect(fake.editors.filter((e) => !e.disposed)).toHaveLength(3);
-    expect(fake.editors).toHaveLength(6);
-    expect(fake.models.filter((m) => !m.disposed)).toHaveLength(3);
-    expect(FakeWorker.instances).toHaveLength(6);
-    expect(FakeWorker.instances.filter((w) => w.terminated)).toHaveLength(3);
-
-    expect(fake.monaco.languages.register).toHaveBeenCalledWith({ id: 'cedar' });
-    expect(fake.monaco.languages.register).toHaveBeenCalledWith({ id: 'cedarschema' });
+    await waitFor(() => expect(FakeWorker.instances).toHaveLength(1), { timeout: 3000 });
+    const worker = FakeWorker.instances[0];
 
     await waitFor(
       () => {
-        expect(policyValidate).toHaveBeenCalledWith([]);
-        expect(schemaValidate).toHaveBeenCalledWith([]);
-        expect(jsonValidate).toHaveBeenCalledWith([]);
+        expect(worker.messagesOfType('validate-policy').length).toBeGreaterThanOrEqual(1);
+        expect(worker.messagesOfType('validate-schema').length).toBeGreaterThanOrEqual(1);
+        expect(worker.messagesOfType('validate-json').length).toBeGreaterThanOrEqual(1);
       },
       { timeout: 3000 },
     );
+    await waitFor(
+      () => {
+        expect(policyValidate).toHaveBeenLastCalledWith([]);
+        expect(schemaValidate).toHaveBeenLastCalledWith([]);
+        expect(jsonValidate).toHaveBeenLastCalledWith([]);
+      },
+      { timeout: 3000 },
+    );
+
+    // Provider's deferred dispose keeps the shared worker alive across
+    // StrictMode's setup -> cleanup -> setup cycle; one init only.
+    expect(worker.messagesOfType('init')).toHaveLength(1);
+    expect(worker.terminated).toBe(false);
+
+    // StrictMode double-invokes editor effects: 6 created, 3 live.
+    expect(fake.editors).toHaveLength(6);
+    expect(fake.editors.filter((e) => !e.disposed)).toHaveLength(3);
+    expect(fake.models).toHaveLength(6);
+    expect(fake.models.filter((m) => !m.disposed)).toHaveLength(3);
+
+    expect(fake.monaco.languages.register).toHaveBeenCalledWith({ id: 'cedar' });
+    expect(fake.monaco.languages.register).toHaveBeenCalledWith({ id: 'cedarschema' });
+    expect(fake.monaco.languages.registerDocumentFormattingEditProvider).toHaveBeenCalledTimes(1);
     expect(fake.monaco.editor.setModelMarkers).toHaveBeenCalled();
 
     unmount();
+    await waitFor(() => expect(worker.terminated).toBe(true));
     expect(fake.editors.every((e) => e.disposed)).toBe(true);
     expect(fake.models.every((m) => m.disposed)).toBe(true);
-    expect(FakeWorker.instances.every((w) => w.terminated)).toBe(true);
   });
 
-  it('syncs controlled value without echoing onChange, and reports user edits', () => {
-    const onChange = vi.fn();
-    const { rerender } = render(<CedarPolicyEditor value="one" onChange={onChange} />);
+  it('creates the shared worker lazily on first request and reuses it for every editor', async () => {
+    const policyValidate = vi.fn();
+    const schemaValidate = vi.fn();
+    const jsonValidate = vi.fn();
 
+    const { fake, workerFactory, rerender } = renderWithProvider(<div data-testid="empty" />);
+
+    // Provider alone must not create a worker.
+    expect(workerFactory).not.toHaveBeenCalled();
+    expect(FakeWorker.instances).toHaveLength(0);
+
+    rerender(
+      <>
+        <CedarPolicyEditor
+          value="permit(principal, action, resource);"
+          onValidate={policyValidate}
+        />
+        <CedarSchemaEditor value="entity User;" onValidate={schemaValidate} />
+        <CedarJsonEditor
+          value="{}"
+          mode={{ type: 'context', action: { actionType: 'read', id: 'photo-1' } }}
+          onValidate={jsonValidate}
+        />
+      </>,
+    );
+
+    await waitFor(() => expect(FakeWorker.instances).toHaveLength(1), { timeout: 3000 });
+    const worker = FakeWorker.instances[0];
+
+    await waitFor(
+      () => {
+        expect(worker.messagesOfType('validate-policy').length).toBeGreaterThanOrEqual(1);
+        expect(worker.messagesOfType('validate-schema').length).toBeGreaterThanOrEqual(1);
+        expect(worker.messagesOfType('validate-json').length).toBeGreaterThanOrEqual(1);
+      },
+      { timeout: 3000 },
+    );
+    await waitFor(
+      () => {
+        expect(policyValidate).toHaveBeenLastCalledWith([]);
+        expect(schemaValidate).toHaveBeenLastCalledWith([]);
+        expect(jsonValidate).toHaveBeenLastCalledWith([]);
+      },
+      { timeout: 3000 },
+    );
+
+    expect(workerFactory).toHaveBeenCalledTimes(1);
+    expect(FakeWorker.instances).toHaveLength(1);
+    expect(worker.messagesOfType('init')).toHaveLength(1);
+
+    // Unified protocol: distinct request types on the same worker. The
+    // editor-facing context actionType is forwarded as-is; the worker accepts
+    // both actionType and the legacy action.type and normalizes them.
+    const jsonRequest = worker.messagesOfType('validate-json')[0];
+    expect(jsonRequest.mode).toEqual({
+      type: 'context',
+      action: { actionType: 'read', id: 'photo-1' },
+    });
+    expect(jsonRequest.content).toBe('{}');
+    expect(jsonRequest.id).toBeTypeOf('number');
+
+    expect(fake.editors).toHaveLength(3);
+    expect(fake.editors.filter((e) => !e.disposed)).toHaveLength(3);
+  });
+
+  it('gives each CedarProvider its own shared worker', async () => {
+    const first = renderWithProvider(
+      <CedarPolicyEditor
+        value="permit(principal, action, resource);"
+        onValidate={vi.fn()}
+      />,
+    );
+    const second = renderWithProvider(
+      <CedarSchemaEditor value="entity User;" onValidate={vi.fn()} />,
+    );
+
+    await waitFor(
+      () => {
+        expect(FakeWorker.instances).toHaveLength(2);
+        expect(
+          FakeWorker.instances.filter(
+            (worker) => worker.messagesOfType('validate-policy').length > 0,
+          ),
+        ).toHaveLength(1);
+        expect(
+          FakeWorker.instances.filter(
+            (worker) => worker.messagesOfType('validate-schema').length > 0,
+          ),
+        ).toHaveLength(1);
+      },
+      { timeout: 3000 },
+    );
+
+    expect(first.workerFactory).toHaveBeenCalledTimes(1);
+    expect(second.workerFactory).toHaveBeenCalledTimes(1);
+    expect(first.fake.editors.filter((e) => !e.disposed)).toHaveLength(1);
+    expect(second.fake.editors.filter((e) => !e.disposed)).toHaveLength(1);
+  });
+
+  it('shares the provider worker between useCedar and editors', async () => {
+    const hookResult = vi.fn();
+
+    function Harness() {
+      const cedar = useCedar();
+      return (
+        <>
+          <span data-testid="hook-ready">{String(cedar.isReady)}</span>
+          <button
+            type="button"
+            onClick={() => {
+              void cedar
+                .validate('permit(principal, action, resource);')
+                .then((result) => hookResult(result));
+            }}
+          >
+            validate-through-hook
+          </button>
+          <CedarPolicyEditor value="permit(principal, action, resource);" />
+        </>
+      );
+    }
+
+    const { fake, getByTestId, getByText } = renderWithProvider(<Harness />);
+
+    await waitFor(() => expect(getByTestId('hook-ready').textContent).toBe('true'), {
+      timeout: 3000,
+    });
+    expect(FakeWorker.instances).toHaveLength(1);
+    const worker = FakeWorker.instances[0];
+
+    // The editor validation (after debounce) uses the hook's already-created worker.
+    await waitFor(
+      () => expect(worker.messagesOfType('validate-policy').length).toBeGreaterThanOrEqual(1),
+      { timeout: 3000 },
+    );
+
+    fireEvent.click(getByText('validate-through-hook'));
+
+    await waitFor(() =>
+      expect(hookResult).toHaveBeenCalledWith({ success: true, errors: [] }),
+    );
+    await waitFor(
+      () => expect(worker.messagesOfType('validate-policy').length).toBeGreaterThanOrEqual(2),
+      { timeout: 3000 },
+    );
+
+    // Still one worker and one live editor: hook and editor share both.
+    expect(FakeWorker.instances).toHaveLength(1);
+    expect(worker.terminated).toBe(false);
+    expect(fake.editors.filter((e) => !e.disposed)).toHaveLength(1);
+  });
+
+  it('syncs controlled value without echoing onChange and reports user edits', () => {
+    const onChange = vi.fn();
+    const { fake, rerender } = renderWithProvider(
+      <CedarPolicyEditor value="one" onChange={onChange} />,
+    );
     const editor = fake.editors[fake.editors.length - 1];
     expect(editor.getValue()).toBe('one');
 
@@ -257,10 +548,15 @@ describe('owned Monaco adapter', () => {
   });
 
   it('updates options and theme on the live editor', () => {
-    const { rerender } = render(
-      <CedarPolicyEditor value="permit(principal, action, resource);" theme="vs" options={{ readOnly: false }} />,
+    const { fake, rerender } = renderWithProvider(
+      <CedarPolicyEditor
+        value="permit(principal, action, resource);"
+        theme="vs"
+        options={{ readOnly: false }}
+      />,
     );
     const editor = fake.editors[fake.editors.length - 1];
+    expect(fake.monaco.editor.setTheme).toHaveBeenLastCalledWith('vs');
 
     rerender(
       <CedarPolicyEditor
@@ -276,6 +572,7 @@ describe('owned Monaco adapter', () => {
 
   it('settles when onValidate is an inline callback', async () => {
     let calls = 0;
+
     function Parent() {
       const [, setDiagnostics] = useState<CedarEditorDiagnostic[]>([]);
       return (
@@ -289,75 +586,168 @@ describe('owned Monaco adapter', () => {
       );
     }
 
-    render(<Parent />);
+    renderWithProvider(<Parent />);
+
     await waitFor(() => expect(calls).toBeGreaterThan(0), { timeout: 3000 });
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    await flush(450);
     const settled = calls;
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    await flush(450);
     expect(calls).toBe(settled);
   });
 
-  it('shows an error state and reports initialization failures', () => {
+  it('shows an error state and reports Monaco initialization failures', () => {
     const onError = vi.fn();
+    const fake = createFakeMonaco();
     fake.monaco.editor.create.mockImplementationOnce(() => {
       throw new Error('monaco init failed');
     });
+
+    const { getByRole } = renderWithProvider(
+      <CedarPolicyEditor
+        value="permit(principal, action, resource);"
+        onError={onError}
+      />,
+      { fake },
+    );
+
+    expect(getByRole('alert').textContent).toContain('Failed to load editor');
+    expect(onError).toHaveBeenCalledWith(
+      expect.objectContaining({ message: 'monaco init failed' }),
+    );
+    expect(errorSpy).toHaveBeenCalled();
+    expect(fake.models.every((model) => model.disposed)).toBe(true);
+    // No validation request has been scheduled/fired yet, so no worker is
+    // needed to render the error state.
+    expect(FakeWorker.instances).toHaveLength(0);
+    // This test intentionally triggers the adapter's error logging.
+    errorSpy.mockClear();
+  });
+
+  it('shows an error alert on the client without CedarProvider and never creates a worker', async () => {
+    const onError = vi.fn();
+    const onValidate = vi.fn();
 
     const { getByRole } = render(
       <CedarPolicyEditor
         value="permit(principal, action, resource);"
         onError={onError}
+        onValidate={onValidate}
       />,
     );
 
     expect(getByRole('alert').textContent).toContain('Failed to load editor');
-    expect(onError).toHaveBeenCalledWith(expect.objectContaining({ message: 'monaco init failed' }));
+    expect(onError).toHaveBeenCalledWith(
+      expect.objectContaining({
+        message: expect.stringContaining('CedarProvider is required'),
+      }),
+    );
     expect(errorSpy).toHaveBeenCalled();
-    expect(fake.models.every((model) => model.disposed)).toBe(true);
-    // This test intentionally triggers the adapter's error logging.
+
+    // Give the would-be 300ms debounce time to fire: without a provider there
+    // is no validation run and no worker fallback.
+    await flush(350);
+    expect(onValidate).not.toHaveBeenCalled();
+    expect(FakeWorker.instances).toHaveLength(0);
+
     errorSpy.mockClear();
+    warnSpy.mockClear();
   });
 
-  activityIt('recreates cleanly across React 19 Activity hide/show without leaking models', async () => {
-    function Harness() {
-      const [visible, setVisible] = useState(true);
-      const [value, setValue] = useState('initial');
-      return (
-        <>
-          <button onClick={() => setVisible((v) => !v)}>toggle</button>
-          <span data-testid="value">{value}</span>
-          {React.createElement(
-            Activity!,
-            { mode: visible ? 'visible' : 'hidden' },
-            <CedarPolicyEditor value={value} onChange={setValue} />,
-          )}
-        </>
-      );
-    }
+  it('fails open when the shared worker reports init failure', async () => {
+    const onValidate = vi.fn();
 
-    const { getByText, getByTestId } = render(
-      <StrictMode>
-        <Harness />
-      </StrictMode>,
+    const { queryByRole } = renderWithProvider(
+      <CedarPolicyEditor
+        value="permit(principal, action, resource);"
+        onValidate={onValidate}
+      />,
+      { workerConfig: { init: 'not-ready' } },
     );
 
-    // StrictMode leaves one live editor/model.
-    expect(fake.editors.filter((e) => !e.disposed)).toHaveLength(1);
-    expect(fake.models.filter((m) => !m.disposed)).toHaveLength(1);
+    await waitFor(() => expect(FakeWorker.instances).toHaveLength(1), { timeout: 3000 });
+    const worker = FakeWorker.instances[0];
+    await waitFor(() => expect(worker.terminated).toBe(true), { timeout: 2000 });
+    await waitFor(() => expect(onValidate).toHaveBeenLastCalledWith([]), { timeout: 2000 });
 
-    // User edit propagates to controlled state.
-    fake.editors[fake.editors.length - 1].simulateChange('edited');
-    await waitFor(() => expect(getByTestId('value').textContent).toBe('edited'));
-
-    fireEvent.click(getByText('toggle'));
-    await flush();
-    expect(fake.editors.filter((e) => !e.disposed)).toHaveLength(0);
-    expect(fake.models.filter((m) => !m.disposed)).toHaveLength(0);
-
-    fireEvent.click(getByText('toggle'));
-    await flush();
-    expect(fake.editors.filter((e) => !e.disposed)).toHaveLength(1);
-    expect(fake.models.filter((m) => !m.disposed)).toHaveLength(1);
-    expect(fake.editors[fake.editors.length - 1].getValue()).toBe('edited');
+    // A failed worker must not break the editor or surface an alert; validation
+    // simply fails open with no diagnostics.
+    expect(queryByRole('alert')).toBeNull();
+    expect(worker.messagesOfType('validate-policy')).toHaveLength(0);
   });
+
+  activityIt(
+    'recreates cleanly across React 19 Activity hide/show while keeping the shared worker',
+    async () => {
+      const validate = vi.fn();
+
+      function Harness() {
+        const [visible, setVisible] = useState(true);
+        const [value, setValue] = useState('initial');
+        return (
+          <>
+            <button type="button" onClick={() => setVisible((v) => !v)}>
+              toggle
+            </button>
+            <span data-testid="value">{value}</span>
+            {React.createElement(
+              Activity!,
+              { mode: visible ? 'visible' : 'hidden' },
+              <CedarPolicyEditor
+                value={value}
+                onChange={setValue}
+                onValidate={validate}
+              />,
+            )}
+          </>
+        );
+      }
+
+      const { fake, getByText, getByTestId } = renderWithProvider(<Harness />, {
+        strict: true,
+      });
+
+      // Wait for the first real validation so the shared worker exists.
+      await waitFor(() => expect(FakeWorker.instances).toHaveLength(1), { timeout: 3000 });
+      const worker = FakeWorker.instances[0];
+      await waitFor(
+        () => expect(worker.messagesOfType('validate-policy').length).toBeGreaterThanOrEqual(1),
+        { timeout: 3000 },
+      );
+
+      expect(fake.editors.filter((e) => !e.disposed)).toHaveLength(1);
+      expect(fake.models.filter((m) => !m.disposed)).toHaveLength(1);
+
+      // User edit propagates to controlled state.
+      fake.editors[fake.editors.length - 1].simulateChange('edited');
+      await waitFor(() => expect(getByTestId('value').textContent).toBe('edited'));
+
+      fireEvent.click(getByText('toggle'));
+      await waitFor(() => expect(fake.editors.filter((e) => !e.disposed)).toHaveLength(0), {
+        timeout: 2000,
+      });
+      expect(fake.models.filter((m) => !m.disposed)).toHaveLength(0);
+      // The shared worker belongs to the still-mounted Provider, so hiding the
+      // editor must not terminate it.
+      expect(worker.terminated).toBe(false);
+      expect(FakeWorker.instances).toHaveLength(1);
+
+      const callsBeforeShow = validate.mock.calls.length;
+
+      fireEvent.click(getByText('toggle'));
+      await waitFor(() => expect(fake.editors.filter((e) => !e.disposed)).toHaveLength(1), {
+        timeout: 2000,
+      });
+      expect(fake.models.filter((m) => !m.disposed)).toHaveLength(1);
+      expect(fake.editors[fake.editors.length - 1].getValue()).toBe('edited');
+      expect(worker.terminated).toBe(false);
+      expect(FakeWorker.instances).toHaveLength(1);
+
+      // Showing the Activity re-runs validation on the same shared worker.
+      await waitFor(
+        () => expect(validate.mock.calls.length).toBeGreaterThan(callsBeforeShow),
+        { timeout: 3000 },
+      );
+      expect(worker.messagesOfType('init')).toHaveLength(1);
+    },
+  );
 });

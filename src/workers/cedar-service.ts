@@ -1,0 +1,312 @@
+import type { CedarEditorDiagnostic, CedarJsonEditorMode, SchemaInput } from '../types';
+import type {
+  CedarWorkerRequest,
+  CedarWorkerResponse,
+  InitRequest,
+  InitResponse,
+  ValidateJsonResponse,
+  FormatPolicyResponse,
+  ValidatePolicyResponse,
+  ValidateSchemaResponse,
+} from './cedar.protocol';
+
+export interface CedarWorkerServiceOptions {
+  /** Creates the single shared Worker; called lazily on first connect/request. */
+  workerFactory: () => Worker;
+  /** Maximum time to wait for the worker init handshake before failing open. */
+  initTimeoutMs?: number;
+}
+
+export interface CedarServiceSnapshot {
+  isReady: boolean;
+  error: Error | null;
+  cedarVersion: string;
+}
+
+type InitState = 'idle' | 'initializing' | 'ready' | 'failed';
+type ReadyWaiter = (ready: boolean) => void;
+
+interface PendingRequest {
+  responseType: CedarWorkerResponse['type'];
+  onResponse: (message: CedarWorkerResponse) => void;
+  onFailOpen: () => void;
+}
+
+const DEFAULT_INIT_TIMEOUT_MS = 10_000;
+
+/**
+ * Owns the single shared Cedar worker/WASM instance used by a provider.
+ *
+ * One worker handles policy validation/formatting, schema validation, and JSON
+ * validation for every editor and `useCedar` hook below the provider. The
+ * worker is created lazily on the first connect/request; requests wait for the
+ * init-response handshake and fail open (empty diagnostics / null format) if
+ * initialization times out, reports `ready: false`, errors, or is disposed.
+ */
+export class CedarWorkerService {
+  private readonly workerFactory: () => Worker;
+  private readonly initTimeoutMs: number;
+
+  private worker: Worker | null = null;
+  private initState: InitState = 'idle';
+  private initTimer: ReturnType<typeof setTimeout> | null = null;
+  private readonly readyWaiters = new Set<ReadyWaiter>();
+  private readonly pending = new Map<number, PendingRequest>();
+  private readonly listeners = new Set<(snapshot: CedarServiceSnapshot) => void>();
+  private nextId = 0;
+  private disposed = false;
+
+  private isReady = false;
+  private error: Error | null = null;
+  private cedarVersion = '';
+  private snapshot: CedarServiceSnapshot = { isReady: false, error: null, cedarVersion: '' };
+
+  constructor(options: CedarWorkerServiceOptions) {
+    this.workerFactory = options.workerFactory;
+    this.initTimeoutMs = options.initTimeoutMs ?? DEFAULT_INIT_TIMEOUT_MS;
+  }
+
+  /** Stable snapshot for React's useSyncExternalStore. */
+  readonly getSnapshot = (): CedarServiceSnapshot => this.snapshot;
+
+  readonly subscribe = (listener: (snapshot: CedarServiceSnapshot) => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  };
+
+  /**
+   * Creates the shared worker if needed and resolves once it has initialized.
+   * Resolves false when the service is disposed or initialization failed.
+   */
+  connect(): Promise<boolean> {
+    if (this.disposed) return Promise.resolve(false);
+    if (this.initState === 'ready' && this.worker) return Promise.resolve(true);
+    if (this.initState === 'failed') return Promise.resolve(false);
+
+    return new Promise<boolean>((resolve) => {
+      this.readyWaiters.add(resolve);
+      if (this.initState === 'idle') this.startWorker();
+    });
+  }
+
+  async validatePolicy(content: string, schema?: SchemaInput): Promise<CedarEditorDiagnostic[]> {
+    return this.request<ValidatePolicyResponse, CedarEditorDiagnostic[]>(
+      (id) => ({ type: 'validate-policy', id, content, schema }),
+      'validate-policy-response',
+      (response) => response.diagnostics,
+      [],
+    );
+  }
+
+  async formatPolicy(content: string): Promise<string | null> {
+    return this.request<FormatPolicyResponse, string | null>(
+      (id) => ({ type: 'format-policy', id, content }),
+      'format-policy-response',
+      (response) => response.formatted,
+      null,
+    );
+  }
+
+  async validateSchema(content: string): Promise<CedarEditorDiagnostic[]> {
+    return this.request<ValidateSchemaResponse, CedarEditorDiagnostic[]>(
+      (id) => ({ type: 'validate-schema', id, content }),
+      'validate-schema-response',
+      (response) => response.diagnostics,
+      [],
+    );
+  }
+
+  async validateJson(
+    mode: CedarJsonEditorMode,
+    content: string,
+    schema?: SchemaInput,
+  ): Promise<CedarEditorDiagnostic[]> {
+    return this.request<ValidateJsonResponse, CedarEditorDiagnostic[]>(
+      (id) => ({ type: 'validate-json', id, mode, content, schema }),
+      'validate-json-response',
+      (response) => response.diagnostics,
+      [],
+    );
+  }
+
+  /** Terminates the shared worker and fails open any outstanding requests. */
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.clearInitTimer();
+    this.failOpen();
+    const worker = this.worker;
+    this.worker = null;
+    this.initState = 'failed';
+    this.isReady = false;
+    this.error = null;
+    this.cedarVersion = '';
+    this.notify();
+    if (worker) {
+      this.detachHandlers(worker);
+      worker.terminate();
+    }
+    this.listeners.clear();
+  }
+
+  private request<Response extends CedarWorkerResponse, Result>(
+    createMessage: (id: number) => CedarWorkerRequest,
+    responseType: Response['type'],
+    select: (response: Response) => Result,
+    fallback: Result,
+  ): Promise<Result> {
+    return this.connect().then((ready) => {
+      if (!ready) return fallback;
+      const worker = this.worker;
+      if (!worker || this.disposed) return fallback;
+
+      const id = ++this.nextId;
+      return new Promise<Result>((resolve) => {
+        this.pending.set(id, {
+          responseType,
+          onResponse: (message) => {
+            try {
+              resolve(select(message as Response));
+            } catch (error) {
+              console.error('[cedar-monaco-editor] Failed to read worker response:', error);
+              resolve(fallback);
+            }
+          },
+          onFailOpen: () => resolve(fallback),
+        });
+
+        try {
+          worker.postMessage(createMessage(id));
+        } catch (error) {
+          this.pending.delete(id);
+          console.error('[cedar-monaco-editor] Failed to post worker request:', error);
+          resolve(fallback);
+        }
+      });
+    });
+  }
+
+  private startWorker(): void {
+    let worker: Worker;
+    try {
+      worker = this.workerFactory();
+    } catch (error) {
+      this.fail(new Error(`Failed to create Cedar worker: ${String(error)}`), null);
+      return;
+    }
+
+    this.worker = worker;
+    this.initState = 'initializing';
+    this.isReady = false;
+    this.error = null;
+    this.cedarVersion = '';
+
+    worker.onmessage = (event: MessageEvent) => {
+      if (this.worker !== worker) return;
+      this.handleMessage(event.data as CedarWorkerResponse);
+    };
+    worker.onerror = (event) => {
+      if (this.worker !== worker) return;
+      console.error('[cedar-monaco-editor] Worker error:', event);
+      this.fail(new Error('Cedar worker error'), worker);
+    };
+
+    this.initTimer = setTimeout(() => {
+      if (this.worker !== worker || this.initState !== 'initializing') return;
+      this.initTimer = null;
+      console.warn(
+        `[cedar-monaco-editor] Worker did not respond to init within ${this.initTimeoutMs}ms; failing open.`,
+      );
+      this.fail(new Error('Cedar worker initialization timed out'), worker);
+    }, this.initTimeoutMs);
+
+    try {
+      const initMessage: InitRequest = { type: 'init' };
+      worker.postMessage(initMessage);
+    } catch (error) {
+      this.fail(new Error(`Failed to initialize Cedar worker: ${String(error)}`), worker);
+    }
+  }
+
+  private handleMessage(message: CedarWorkerResponse): void {
+    if (message.type === 'init-response') {
+      this.clearInitTimer();
+      const response = message as InitResponse;
+      if (response.ready === true) {
+        this.initState = 'ready';
+        this.isReady = true;
+        this.error = null;
+        this.cedarVersion = response.version ?? '';
+        this.flushReadyWaiters(true);
+        this.notify();
+        return;
+      }
+      this.fail(
+        new Error(response.error ?? 'Cedar worker failed to initialize'),
+        this.worker,
+      );
+      return;
+    }
+
+    if (typeof message.id !== 'number') return;
+    const entry = this.pending.get(message.id);
+    if (!entry || entry.responseType !== message.type) return;
+    this.pending.delete(message.id);
+    entry.onResponse(message);
+  }
+
+  private fail(error: Error, worker: Worker | null): void {
+    this.clearInitTimer();
+    this.initState = 'failed';
+    this.isReady = false;
+    this.error = error;
+    this.flushReadyWaiters(false);
+    this.flushPendingFailOpen();
+    if (worker && this.worker === worker) {
+      this.worker = null;
+      this.detachHandlers(worker);
+      worker.terminate();
+    }
+    this.notify();
+  }
+
+  private flushReadyWaiters(ready: boolean): void {
+    const waiters = Array.from(this.readyWaiters);
+    this.readyWaiters.clear();
+    for (const resolve of waiters) resolve(ready);
+  }
+
+  private failOpen(): void {
+    this.flushReadyWaiters(false);
+    this.flushPendingFailOpen();
+  }
+
+  private flushPendingFailOpen(): void {
+    const pending = Array.from(this.pending.values());
+    this.pending.clear();
+    for (const entry of pending) entry.onFailOpen();
+  }
+
+  private clearInitTimer(): void {
+    if (this.initTimer !== null) {
+      clearTimeout(this.initTimer);
+      this.initTimer = null;
+    }
+  }
+
+  private detachHandlers(worker: Worker): void {
+    worker.onmessage = null;
+    worker.onerror = null;
+  }
+
+  private notify(): void {
+    this.snapshot = {
+      isReady: this.isReady,
+      error: this.error,
+      cedarVersion: this.cedarVersion,
+    };
+    for (const listener of this.listeners) listener(this.snapshot);
+  }
+}

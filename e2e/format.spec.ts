@@ -2,7 +2,7 @@ import { test, expect } from './fixtures';
 import {
   expectMonacoReady,
   expectNoDiagnostics,
-  expectWorkerLoaded,
+  expectUnifiedCedarWorker,
   pasteEditorContent,
   readEditorText,
 } from './helpers';
@@ -57,7 +57,7 @@ test.describe('policy formatting', () => {
     // Formatting must not introduce diagnostics or error markers.
     await expectNoDiagnostics(page);
     await expect(page.locator('.monaco-editor .squiggly-error')).toHaveCount(0);
-    // The formatter runs in the Cedar policy worker.
-    await expectWorkerLoaded(pageWorkers, /\/cedar-policy\.worker/, 'Cedar policy worker');
+    // The formatter runs in the single shared Cedar worker.
+    await expectUnifiedCedarWorker(pageWorkers);
   });
 });

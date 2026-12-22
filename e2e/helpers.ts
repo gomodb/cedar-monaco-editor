@@ -99,3 +99,22 @@ export async function expectWorkerLoaded(
     })
     .toContainEqual(expect.stringMatching(pattern));
 }
+
+/** The single shared Cedar worker: policy/schema/JSON validation + formatting. */
+export const UNIFIED_CEDAR_WORKER_PATTERN = /\/cedar\.worker/;
+
+/** Per-editor Cedar workers from the previous architecture; must not load. */
+const LEGACY_CEDAR_WORKER_PATTERN = /\/(?:cedar-policy|cedar-schema|cedar-json)\.worker/;
+
+/**
+ * Asserts that the unified `cedar.worker` has started and that none of the
+ * old per-editor Cedar workers (`cedar-policy.worker`, `cedar-schema.worker`,
+ * `cedar-json.worker`) were requested.
+ */
+export async function expectUnifiedCedarWorker(workers: string[]): Promise<void> {
+  await expectWorkerLoaded(workers, UNIFIED_CEDAR_WORKER_PATTERN, 'unified Cedar worker');
+  expect(
+    workers.filter((url) => LEGACY_CEDAR_WORKER_PATTERN.test(url)),
+    'legacy per-editor Cedar workers must not load',
+  ).toEqual([]);
+}

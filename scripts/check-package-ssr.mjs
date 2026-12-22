@@ -29,7 +29,7 @@ const expectedExports = [
   'CedarJsonEditor',
   'CedarPolicyEditor',
   'CedarSchemaEditor',
-  'configureCedarEditors',
+  'CedarProvider',
   'registerCedarLanguages',
   'useCedar',
 ];

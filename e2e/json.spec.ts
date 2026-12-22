@@ -4,6 +4,7 @@ import {
   expectErrorDiagnostic,
   expectMonacoReady,
   expectNoDiagnostics,
+  expectUnifiedCedarWorker,
   expectWorkerLoaded,
   pasteEditorContent,
 } from './helpers';
@@ -14,7 +15,7 @@ const INVALID_JSON = '{ "broken": }';
 const JSON_PARSE_ERROR = /is not valid JSON|Unexpected token|Expected property name/i;
 
 test.describe('Cedar JSON editor', () => {
-  test('Entities tab reports a JSON parse error and loads the JSON worker', async ({ page, pageWorkers }) => {
+  test('Entities tab reports a Cedar JSON parse error with a single marker', async ({ page, pageWorkers }) => {
     await page.goto('/');
     await expectMonacoReady(page);
 
@@ -27,17 +28,22 @@ test.describe('Cedar JSON editor', () => {
     await pasteEditorContent(page, wrapper, INVALID_JSON);
 
     // The diagnostics panel is fed only by CedarJsonEditor's onValidate, i.e.
-    // the Cedar JSON worker — not by Monaco's built-in JSON language service.
+    // the shared Cedar worker. Monaco's built-in JSON diagnostics are disabled
+    // in examples/basic/src/monaco.ts, so a single marker/squiggle remains.
     await expect(page.locator('.diagnostics')).toContainText(JSON_PARSE_ERROR);
     await expect(page.locator('.diagnostics')).not.toContainText('Cedar wasm not initialized');
     await expectErrorDiagnostic(page);
+    await expect(
+      page.locator('.monaco-editor .squiggly-error'),
+      'only the Cedar worker marker should be rendered (Monaco JSON diagnostics are disabled)',
+    ).toHaveCount(1);
 
-    // Monaco's JSON language feature loads its own `json.worker`; the editor
-    // core and Cedar JSON validation load `editor.worker` / `cedar-json.worker`.
-    // Regexes match both dev (`.../json.worker.js?worker_file`) and production
-    // (`/assets/json.worker-<hash>.js`) URLs, without matching cedar-json.*.
-    await expectWorkerLoaded(pageWorkers, /\/json\.worker/, 'Monaco JSON worker');
+    // The editor core starts editor.worker; Monaco's JSON language feature
+    // still starts json.worker for its non-diagnostic features even though
+    // validation is disabled. JSON validation uses the single unified Cedar
+    // worker; none of the old per-editor Cedar workers may load.
     await expectWorkerLoaded(pageWorkers, /\/editor\.worker/, 'Monaco editor worker');
-    await expectWorkerLoaded(pageWorkers, /\/cedar-json\.worker/, 'Cedar JSON worker');
+    await expectWorkerLoaded(pageWorkers, /\/json\.worker/, 'Monaco JSON worker');
+    await expectUnifiedCedarWorker(pageWorkers);
   });
 });

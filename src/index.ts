@@ -1,14 +1,12 @@
+export { CedarProvider } from './provider';
 export { CedarPolicyEditor } from './components/CedarPolicyEditor';
 export { CedarSchemaEditor } from './components/CedarSchemaEditor';
 export { CedarJsonEditor } from './components/CedarJsonEditor';
 export { useCedar } from './hooks/useCedar';
 export { registerCedarLanguages } from './languages/register';
-export { configureCedarEditors } from './config';
-export type { CedarMonacoConfig, WorkerFactory } from './config';
-export type { MonacoApi } from './types';
-export type { CedarEditorDiagnostic } from './types';
-export type { SchemaInput } from './types';
+export type { CedarProviderProps, WorkerFactory } from './provider';
+export type { MonacoApi, CedarEditorDiagnostic, SchemaInput, CedarJsonEditorMode } from './types';
 export type { CedarPolicyEditorProps } from './components/CedarPolicyEditor';
 export type { CedarSchemaEditorProps } from './components/CedarSchemaEditor';
-export type { CedarJsonEditorProps, CedarJsonEditorMode } from './components/CedarJsonEditor';
+export type { CedarJsonEditorProps } from './components/CedarJsonEditor';
 export const VERSION = '0.5.0';

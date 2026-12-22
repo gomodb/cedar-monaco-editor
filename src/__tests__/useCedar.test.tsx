@@ -1,98 +1,365 @@
 // @vitest-environment jsdom
+import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, renderHook, waitFor } from '@testing-library/react';
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
+import { CedarProvider, useCedar } from '../index';
+import type { CedarEditorDiagnostic } from '../index';
+import type { CedarWorkerRequest, CedarWorkerResponse } from '../workers/cedar.protocol';
 
-const cedarMocks = vi.hoisted(() => ({
-  init: vi.fn(async () => {}),
-  getCedarVersion: vi.fn(() => '4.9.1'),
-  checkParsePolicySet: vi.fn(() => ({ type: 'success' })),
-  validate: vi.fn(() => ({ type: 'success', validationErrors: [] })),
-  formatPolicies: vi.fn(() => ({ type: 'success', formatted_policy: 'formatted' })),
-}));
+type InitMode = 'ready' | 'not-ready' | 'silent' | 'manual';
 
-vi.mock('@cedar-policy/cedar-wasm/web', () => ({
-  default: cedarMocks.init,
-  getCedarVersion: cedarMocks.getCedarVersion,
-  checkParsePolicySet: cedarMocks.checkParsePolicySet,
-  validate: cedarMocks.validate,
-  formatPolicies: cedarMocks.formatPolicies,
-}));
+interface FakeWorkerConfig {
+  init?: InitMode;
+  initError?: string;
+  version?: string;
+  policyDiagnostics?: CedarEditorDiagnostic[];
+  schemaDiagnostics?: CedarEditorDiagnostic[];
+  jsonDiagnostics?: CedarEditorDiagnostic[];
+  formatted?: string | null;
+  /** Leave validate-policy requests pending so a worker failure can be injected. */
+  holdValidateRequests?: boolean;
+}
 
-import { useCedar } from '../hooks/useCedar';
+function errorDiagnostic(message: string): CedarEditorDiagnostic {
+  return {
+    message,
+    severity: 'error',
+    startLineNumber: 1,
+    startColumn: 1,
+    endLineNumber: 1,
+    endColumn: 8,
+  };
+}
 
-describe('useCedar', () => {
+/** Unified-protocol shared Cedar worker stand-in used by the hook tests. */
+class FakeWorker {
+  static instances: FakeWorker[] = [];
+
+  readonly config: FakeWorkerConfig;
+  onmessage: ((event: MessageEvent) => void) | null = null;
+  onerror: ((event: ErrorEvent) => void) | null = null;
+  terminated = false;
+  readonly posted: CedarWorkerRequest[] = [];
+  readonly terminate = vi.fn(() => {
+    this.terminated = true;
+  });
+
+  readonly postMessage = vi.fn((message: CedarWorkerRequest) => {
+    this.posted.push(message);
+
+    switch (message.type) {
+      case 'init': {
+        const mode = this.config.init ?? 'ready';
+        if (mode === 'ready') queueMicrotask(() => this.respondInit(true));
+        else if (mode === 'not-ready') queueMicrotask(() => this.respondInit(false));
+        break;
+      }
+      case 'validate-policy': {
+        if (this.config.holdValidateRequests) break;
+        const diagnostics = this.config.policyDiagnostics ?? [];
+        queueMicrotask(() => {
+          this.emit({ type: 'validate-policy-response', id: message.id, diagnostics });
+        });
+        break;
+      }
+      case 'format-policy': {
+        const formatted =
+          this.config.formatted === undefined ? 'formatted policy' : this.config.formatted;
+        queueMicrotask(() => {
+          this.emit({ type: 'format-policy-response', id: message.id, formatted });
+        });
+        break;
+      }
+      case 'validate-schema': {
+        const diagnostics = this.config.schemaDiagnostics ?? [];
+        queueMicrotask(() => {
+          this.emit({ type: 'validate-schema-response', id: message.id, diagnostics });
+        });
+        break;
+      }
+      case 'validate-json': {
+        const diagnostics = this.config.jsonDiagnostics ?? [];
+        queueMicrotask(() => {
+          this.emit({ type: 'validate-json-response', id: message.id, diagnostics });
+        });
+        break;
+      }
+    }
+  });
+
+  constructor(config: FakeWorkerConfig = {}) {
+    this.config = config;
+    FakeWorker.instances.push(this);
+  }
+
+  respondInit(ready = true, version = this.config.version ?? '4.16.0'): void {
+    const response: CedarWorkerResponse = ready
+      ? { type: 'init-response', ready: true, version }
+      : {
+          type: 'init-response',
+          ready: false,
+          version: '',
+          ...(this.config.initError ? { error: this.config.initError } : {}),
+        };
+    this.emit(response);
+  }
+
+  messagesOfType<T extends CedarWorkerRequest['type']>(
+    type: T,
+  ): Array<Extract<CedarWorkerRequest, { type: T }>> {
+    return this.posted.filter(
+      (message): message is Extract<CedarWorkerRequest, { type: T }> => message.type === type,
+    );
+  }
+
+  private emit(message: CedarWorkerResponse): void {
+    if (!this.terminated) this.onmessage?.({ data: message } as MessageEvent);
+  }
+}
+
+function createMinimalMonaco() {
+  const registered = new Set<string>();
+  return {
+    languages: {
+      getLanguages: vi.fn(() => [...registered].map((id) => ({ id }))),
+      register: vi.fn(({ id }: { id: string }) => {
+        registered.add(id);
+      }),
+      setMonarchTokensProvider: vi.fn(),
+      setLanguageConfiguration: vi.fn(),
+      registerDocumentFormattingEditProvider: vi.fn(),
+    },
+    editor: {
+      create: vi.fn(),
+      createModel: vi.fn(),
+      setTheme: vi.fn(),
+      setModelLanguage: vi.fn(),
+      setModelMarkers: vi.fn(),
+    },
+  };
+}
+
+function renderUseCedar(config: FakeWorkerConfig, initTimeoutMs?: number) {
+  const monaco = createMinimalMonaco();
+  const workerFactory = vi.fn(() => new FakeWorker(config) as unknown as Worker);
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <CedarProvider
+      monaco={monaco as never}
+      workerFactory={workerFactory}
+      initTimeoutMs={initTimeoutMs}
+    >
+      {children}
+    </CedarProvider>
+  );
+  const rendered = renderHook(() => useCedar(), { wrapper });
+  return { ...rendered, workerFactory, monaco };
+}
+
+let errorSpy: ReturnType<typeof vi.spyOn>;
+let warnSpy: ReturnType<typeof vi.spyOn>;
+
+describe('useCedar (worker-backed, provider-scoped)', () => {
   beforeEach(() => {
-    vi.clearAllMocks();
+    cleanup();
+    FakeWorker.instances = [];
+    errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
   });
 
   afterEach(() => {
     cleanup();
+    expect(errorSpy).not.toHaveBeenCalled();
+    expect(warnSpy).not.toHaveBeenCalled();
+    errorSpy.mockRestore();
+    warnSpy.mockRestore();
   });
 
-  it('initializes the /web WASM entry before exposing the hook', async () => {
-    const { result } = renderHook(() => useCedar());
+  it('connects to the provider worker and exposes isReady, cedarVersion, and error', async () => {
+    const { result } = renderUseCedar({ init: 'manual' });
+
+    await waitFor(() => expect(FakeWorker.instances).toHaveLength(1));
+    const worker = FakeWorker.instances[0];
+    expect(worker.messagesOfType('init')).toHaveLength(1);
 
     expect(result.current.isReady).toBe(false);
-    await waitFor(() => expect(result.current.isReady).toBe(true));
-
-    expect(cedarMocks.init).toHaveBeenCalledTimes(1);
-    expect(result.current.cedarVersion).toBe('4.9.1');
     expect(result.current.error).toBeNull();
-  });
+    expect(result.current.cedarVersion).toBe('');
 
-  it('reports WASM initialization failures without an unhandled rejection', async () => {
-    cedarMocks.init.mockRejectedValueOnce(new Error('wasm init failed'));
+    act(() => {
+      worker.respondInit(true, '4.16.0');
+    });
 
-    const { result } = renderHook(() => useCedar());
-
-    await waitFor(() => expect(result.current.error?.message).toBe('wasm init failed'));
-    expect(result.current.isReady).toBe(false);
-  });
-
-  it('validates, formats, and parses through the initialized WebAssembly module', async () => {
-    const { result } = renderHook(() => useCedar());
     await waitFor(() => expect(result.current.isReady).toBe(true));
+    expect(result.current.cedarVersion).toBe('4.16.0');
+    expect(result.current.error).toBeNull();
+    expect(FakeWorker.instances).toHaveLength(1);
+  });
 
-    expect(result.current.validate('permit(principal, action, resource);')).toEqual({
-      success: true,
-      errors: [],
-    });
-    expect(result.current.validate('permit(principal, action, resource);', '{}')).toEqual({
-      success: true,
-      errors: [],
-    });
-    expect(cedarMocks.validate).toHaveBeenCalledWith({
+  it('runs validate, format, and parse asynchronously through the unified worker protocol', async () => {
+    const config: FakeWorkerConfig = {
+      formatted: 'permit(\n  principal,\n  action,\n  resource\n);',
+    };
+    const { result } = renderUseCedar(config);
+
+    await waitFor(() => expect(result.current.isReady).toBe(true), { timeout: 2000 });
+    const worker = FakeWorker.instances[0];
+    expect(worker.messagesOfType('init')).toHaveLength(1);
+
+    // All three methods are Promise-returning even after the worker is ready.
+    const validation = result.current.validate('permit(principal, action, resource);');
+    expect(validation).toBeInstanceOf(Promise);
+    await expect(validation).resolves.toEqual({ success: true, errors: [] });
+
+    const withSchema = result.current.validate(
+      'permit(principal, action, resource);',
+      '{}',
+    );
+    expect(withSchema).toBeInstanceOf(Promise);
+    await expect(withSchema).resolves.toEqual({ success: true, errors: [] });
+
+    const policyRequests = worker.messagesOfType('validate-policy');
+    const schemaRequest = policyRequests[policyRequests.length - 1];
+    expect(schemaRequest).toMatchObject({
+      type: 'validate-policy',
+      content: 'permit(principal, action, resource);',
       schema: '{}',
-      policies: { staticPolicies: 'permit(principal, action, resource);' },
+    });
+    expect(schemaRequest.id).toBeTypeOf('number');
+
+    // Concurrent format + parse requests correlate by id on the shared worker.
+    const [formatResult, parseResult] = await Promise.all([
+      result.current.format('permit(principal,action,resource);'),
+      result.current.parse('permit(principal, action, resource);'),
+    ]);
+    expect(formatResult).toEqual({
+      success: true,
+      formatted: 'permit(\n  principal,\n  action,\n  resource\n);',
+    });
+    expect(parseResult).toEqual({ success: true, errors: [] });
+
+    const formatRequests = worker.messagesOfType('format-policy');
+    expect(formatRequests).toHaveLength(1);
+    expect(formatRequests[0].content).toBe('permit(principal,action,resource);');
+
+    const allPolicyRequests = worker.messagesOfType('validate-policy');
+    const parseRequest = allPolicyRequests[allPolicyRequests.length - 1];
+    expect(parseRequest.content).toBe('permit(principal, action, resource);');
+    expect(parseRequest.schema).toBeUndefined();
+
+    // Diagnostics are reduced to error message strings for validate and parse.
+    config.policyDiagnostics = [
+      errorDiagnostic('unexpected token'),
+      errorDiagnostic('missing semicolon'),
+    ];
+    await expect(result.current.validate('bad', '{}')).resolves.toEqual({
+      success: false,
+      errors: ['unexpected token', 'missing semicolon'],
+    });
+    await expect(result.current.parse('bad')).resolves.toEqual({
+      success: false,
+      errors: ['unexpected token', 'missing semicolon'],
     });
 
-    expect(result.current.format('permit(principal, action, resource);')).toEqual({
-      success: true,
-      formatted: 'formatted',
-    });
-    expect(result.current.parse('permit(principal, action, resource);')).toEqual({
-      success: true,
-      errors: [],
+    // Formatting failures (formatted: null) fail open with the original policy.
+    config.formatted = null;
+    await expect(result.current.format('bad')).resolves.toEqual({
+      success: false,
+      formatted: 'bad',
     });
   });
 
-  it('reports parse and validation failures from the WASM module', async () => {
-    const { result } = renderHook(() => useCedar());
-    await waitFor(() => expect(result.current.isReady).toBe(true));
+  it('surfaces worker init failure and fails open with the error message', async () => {
+    const config: FakeWorkerConfig = { init: 'not-ready', initError: 'wasm init failed' };
+    const { result } = renderUseCedar(config);
 
-    cedarMocks.checkParsePolicySet.mockReturnValueOnce({
-      type: 'failure',
-      errors: [{ message: 'bad policy' }],
-    } as never);
-    expect(result.current.parse('bad')).toEqual({ success: false, errors: ['bad policy'] });
-
-    cedarMocks.validate.mockReturnValueOnce({
-      type: 'success',
-      validationErrors: [{ error: { message: 'validation failed' } }],
-    } as never);
-    expect(result.current.validate('bad', '{}')).toEqual({
-      success: false,
-      errors: ['validation failed'],
+    await waitFor(() => expect(result.current.error?.message).toBe('wasm init failed'), {
+      timeout: 2000,
     });
+    expect(result.current.isReady).toBe(false);
+    expect(result.current.cedarVersion).toBe('');
+
+    const worker = FakeWorker.instances[0];
+    expect(worker.terminated).toBe(true);
+    expect(worker.messagesOfType('init')).toHaveLength(1);
+
+    await expect(result.current.validate('permit(principal, action, resource);')).resolves.toEqual({
+      success: false,
+      errors: ['wasm init failed'],
+    });
+    await expect(result.current.parse('bad')).resolves.toEqual({
+      success: false,
+      errors: ['wasm init failed'],
+    });
+    await expect(result.current.format('bad')).resolves.toEqual({
+      success: false,
+      formatted: 'bad',
+    });
+
+    // Failed init fails open: no validation/format requests are ever posted.
+    expect(worker.messagesOfType('validate-policy')).toHaveLength(0);
+    expect(worker.messagesOfType('format-policy')).toHaveLength(0);
+  });
+
+  it('reports a worker failure during a request instead of a false success', async () => {
+    const { result } = renderUseCedar({ holdValidateRequests: true });
+    await waitFor(() => expect(result.current.isReady).toBe(true), { timeout: 2000 });
+
+    const worker = FakeWorker.instances[0];
+    const validation = result.current.validate('permit(principal, action, resource);');
+    await waitFor(() => expect(worker.messagesOfType('validate-policy')).toHaveLength(1));
+
+    act(() => {
+      worker.onerror?.({ type: 'error' } as ErrorEvent);
+    });
+
+    await expect(validation).resolves.toEqual({
+      success: false,
+      errors: ['Cedar worker error'],
+    });
+    expect(result.current.isReady).toBe(false);
+    expect(result.current.error?.message).toBe('Cedar worker error');
+
+    // This test intentionally triggers the service's worker-error log.
+    errorSpy.mockClear();
+  });
+
+  it('times out a silent worker, exposes the timeout error, and fails open', async () => {
+    const config: FakeWorkerConfig = { init: 'silent' };
+    const { result } = renderUseCedar(config, 30);
+
+    await waitFor(
+      () => expect(result.current.error?.message).toBe('Cedar worker initialization timed out'),
+      { timeout: 2000 },
+    );
+    expect(result.current.isReady).toBe(false);
+    expect(result.current.cedarVersion).toBe('');
+
+    const worker = FakeWorker.instances[0];
+    expect(worker.terminated).toBe(true);
+    expect(warnSpy).toHaveBeenCalledWith(
+      expect.stringContaining('did not respond to init within 30ms'),
+    );
+
+    await expect(result.current.validate('permit(principal, action, resource);')).resolves.toEqual({
+      success: false,
+      errors: ['Cedar worker initialization timed out'],
+    });
+    await expect(result.current.format('permit(principal, action, resource);')).resolves.toEqual({
+      success: false,
+      formatted: 'permit(principal, action, resource);',
+    });
+
+    expect(worker.messagesOfType('validate-policy')).toHaveLength(0);
+    expect(worker.messagesOfType('format-policy')).toHaveLength(0);
+
+    // This test intentionally triggers the timeout warning.
+    warnSpy.mockClear();
+  });
+
+  it('throws a clear error when used outside CedarProvider', () => {
+    expect(() => renderHook(() => useCedar())).toThrow(/CedarProvider is required/);
+    // React logs the render error it rethrows; clear it for the shared assertion.
+    errorSpy.mockClear();
+    warnSpy.mockClear();
   });
 });

@@ -1,15 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef } from 'react';
 import type { editor } from 'monaco-editor';
 import { MonacoEditor } from './MonacoEditor';
-import { useJsonWorker } from './useJsonWorker';
-import { getConfig } from '../config';
-import type { CedarEditorDiagnostic, MonacoApi, SchemaInput } from '../types';
+import { useDebouncedValidation } from './useDebouncedValidation';
+import { useOptionalCedarRuntime } from '../provider';
+import type { CedarEditorDiagnostic, CedarJsonEditorMode, MonacoApi, SchemaInput } from '../types';
 
-export type CedarJsonEditorMode =
-  | { type: 'json' }
-  | { type: 'schema' }
-  | { type: 'entities' }
-  | { type: 'context'; action: { actionType: string; id: string } };
+export type { CedarJsonEditorMode } from '../types';
 
 export interface CedarJsonEditorProps {
   value: string;
@@ -36,7 +32,13 @@ export const CedarJsonEditor: React.FC<CedarJsonEditorProps> = ({
   height = '400px',
   options,
 }) => {
-  const { validate } = useJsonWorker(() => getConfig().jsonWorkerFactory!());
+  const runtime = useOptionalCedarRuntime();
+  const validateImmediate = useCallback(
+    (validateMode: CedarJsonEditorMode, content: string, schema?: SchemaInput): Promise<CedarEditorDiagnostic[]> =>
+      runtime ? runtime.service.validateJson(validateMode, content, schema) : Promise.resolve([]),
+    [runtime],
+  );
+  const validate = useDebouncedValidation(validateImmediate);
   const editorRef = useRef<editor.IStandaloneCodeEditor | null>(null);
   const monacoRef = useRef<MonacoApi | null>(null);
   const valueRef = useRef(value);
@@ -72,7 +74,10 @@ export const CedarJsonEditor: React.FC<CedarJsonEditorProps> = ({
 
   const validateMode = useMemo(() => {
     if (mode.type === 'context') {
-      return { type: 'context' as const, action: { type: actionType!, id: actionId! } };
+      return {
+        type: 'context' as const,
+        action: { actionType: actionType!, id: actionId! },
+      };
     }
     return { type: mode.type } as const;
   }, [mode.type, actionType, actionId]);
@@ -81,15 +86,15 @@ export const CedarJsonEditor: React.FC<CedarJsonEditorProps> = ({
   const schemaValue = typeof schema === 'string' ? schema : (schema?.value || '');
 
   const runValidation = useCallback((content: string) => {
+    if (!runtime) return;
     validate(validateMode, content, schema).then(setMarkers);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [validateMode, schemaKey, schemaValue, validate, setMarkers]);
+  }, [runtime, validateMode, schemaKey, schemaValue, validate, setMarkers]);
 
   const handleMount = useCallback((ed: editor.IStandaloneCodeEditor, monaco: MonacoApi) => {
     editorRef.current = ed;
     monacoRef.current = monaco;
-    runValidation(ed.getValue());
-  }, [runValidation]);
+  }, []);
 
   useEffect(() => () => {
     editorRef.current = null;
@@ -108,6 +113,7 @@ export const CedarJsonEditor: React.FC<CedarJsonEditorProps> = ({
 
   return (
     <MonacoEditor
+      monaco={runtime?.monaco ?? null}
       height={height}
       language="json"
       theme={theme}

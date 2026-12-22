@@ -14,6 +14,12 @@ export interface MonacoApi {
 
 export type SchemaInput = string | { type: 'cedarJson'; value: string } | { type: 'cedarFormat'; value: string };
 
+export type CedarJsonEditorMode =
+  | { type: 'json' }
+  | { type: 'schema' }
+  | { type: 'entities' }
+  | { type: 'context'; action: { actionType: string; id: string } };
+
 export interface CedarEditorDiagnostic {
   message: string;
   severity: 'error' | 'warning' | 'info';

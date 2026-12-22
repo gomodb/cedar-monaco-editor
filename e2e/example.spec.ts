@@ -5,6 +5,7 @@ import {
   expectErrorDiagnostic,
   expectMonacoReady,
   expectNoDiagnostics,
+  expectUnifiedCedarWorker,
   replaceEditorContent,
 } from './helpers';
 
@@ -62,7 +63,7 @@ test.describe('example main page', () => {
     }
   });
 
-  test('editing the policy to invalid content reports an error diagnostic', async ({ page }) => {
+  test('editing the policy to invalid content reports an error diagnostic', async ({ page, pageWorkers }) => {
     await page.goto('/');
     const wrapper = await expectMonacoReady(page);
     await expectNoDiagnostics(page);
@@ -72,6 +73,8 @@ test.describe('example main page', () => {
     // Real Cedar worker diagnostics: both the panel and Monaco markers update.
     await expect(page.locator('.diagnostics')).toContainText('failed to parse policies');
     await expectErrorDiagnostic(page);
+    // Policy validation runs in the single unified Cedar worker.
+    await expectUnifiedCedarWorker(pageWorkers);
   });
 
   test('invalid policy content and diagnostics survive a tab round trip', async ({ page }) => {

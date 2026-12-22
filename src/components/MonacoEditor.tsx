@@ -1,11 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type { IDisposable, editor } from 'monaco-editor';
-import { getConfig } from '../config';
-import { registerCedarLanguages } from '../languages/register';
 import { ensureCedarFormatProviderRegistered } from '../languages/format-provider';
+import { registerCedarLanguages } from '../languages/register';
 import type { MonacoApi } from '../types';
 
 export interface MonacoEditorProps {
+  /** Monaco instance from the active CedarProvider; null means no provider. */
+  monaco: MonacoApi | null;
   value: string;
   language: string;
   theme?: string;
@@ -18,34 +19,6 @@ export interface MonacoEditorProps {
 
 type Status = 'loading' | 'ready' | 'error';
 
-let monacoPromise: Promise<MonacoApi> | null = null;
-
-function prepareMonaco(monaco: MonacoApi): MonacoApi {
-  registerCedarLanguages(monaco);
-  ensureCedarFormatProviderRegistered(monaco);
-  return monaco;
-}
-
-function loadMonaco(): Promise<MonacoApi> {
-  if (!monacoPromise) {
-    // Load only the editor core, editor features, and the JSON language
-    // feature used by CedarJsonEditor. Importing the `monaco-editor` root
-    // entry pulls in every language definition plus the CSS/HTML/TypeScript
-    // language services and workers.
-    monacoPromise = Promise.all([
-      import('monaco-editor/editor'),
-      import('monaco-editor/features/register.all'),
-      import('monaco-editor/languages/features/json/register'),
-    ])
-      .then(([mod]) => prepareMonaco(((mod as { default?: MonacoApi }).default ?? mod) as MonacoApi))
-      .catch((error) => {
-        monacoPromise = null;
-        throw error;
-      });
-  }
-  return monacoPromise;
-}
-
 /**
  * Internal thin adapter around monaco-editor.
  *
@@ -55,6 +28,7 @@ function loadMonaco(): Promise<MonacoApi> {
  * <Activity> hide/show reconnects safe, and avoids leaking models.
  */
 export const MonacoEditor: React.FC<MonacoEditorProps> = ({
+  monaco: monacoProp,
   value,
   language,
   theme = 'vs',
@@ -130,19 +104,24 @@ export const MonacoEditor: React.FC<MonacoEditorProps> = ({
       setStatus('ready');
     };
 
-    const configured = getConfig().monaco;
-    if (configured) {
-      // Avoid an unnecessary microtask and make initial mount timing predictable.
-      try {
-        createEditor(prepareMonaco(configured));
-      } catch (error) {
-        fail(error);
-      }
-    } else {
-      setStatus('loading');
-      loadMonaco()
-        .then(createEditor)
-        .catch(fail);
+    if (!monacoProp) {
+      fail(
+        new Error(
+          'CedarProvider is required: wrap your app in <CedarProvider monaco={...} workerFactory={...}> before rendering Cedar editors.',
+        ),
+      );
+      return;
+    }
+
+    // Register Cedar languages and the formatting provider in an effect before
+    // creating the model. Idempotent across editors and safe for SSR (effects
+    // do not run on the server).
+    try {
+      registerCedarLanguages(monacoProp);
+      ensureCedarFormatProviderRegistered(monacoProp);
+      createEditor(monacoProp);
+    } catch (error) {
+      fail(error);
     }
 
     return () => {

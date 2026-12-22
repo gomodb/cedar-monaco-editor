@@ -1,11 +1,11 @@
 import { test, expect } from '../fixtures';
-import { EDITOR_WRAPPER, expectMonacoReady } from '../helpers';
+import { EDITOR_WRAPPER, expectMonacoReady, expectUnifiedCedarWorker } from '../helpers';
 
 const INVALID_POLICY_SNIPPET = 'App::Action::"write"';
 const ACTIVITY_DIAGNOSTIC = /unrecognized action/;
 
 test.describe('production Activity demo', () => {
-  test('hide disposes Monaco; show recreates it and restores bundled-worker diagnostics', async ({ page }) => {
+  test('hide disposes Monaco; show recreates it and restores bundled-worker diagnostics', async ({ page, pageWorkers }) => {
     await page.goto('/activity.html');
     await expect(page.getByRole('heading', { name: /Activity Demo/ })).toBeVisible();
 
@@ -62,5 +62,9 @@ test.describe('production Activity demo', () => {
       return (editor as unknown as { __e2eInjected?: boolean } | null)?.__e2eInjected === true;
     });
     expect(injectedSurvived, 'Monaco DOM should be recreated on show, not reattached').toBe(false);
+
+    // The production bundle runs only the unified Cedar worker, not the old
+    // per-editor cedar-policy/cedar-schema/cedar-json workers.
+    await expectUnifiedCedarWorker(pageWorkers);
   });
 });

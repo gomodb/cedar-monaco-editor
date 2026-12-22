@@ -19,7 +19,7 @@ import { fileURLToPath } from 'node:url';
 
 const distDir = fileURLToPath(new URL('../examples/basic/dist/', import.meta.url));
 const assetsDir = join(distDir, 'assets');
-const requiredWorkers = ['editor', 'json', 'cedar-policy', 'cedar-schema', 'cedar-json'];
+const requiredWorkers = ['editor', 'json', 'cedar'];
 const forbiddenWorkers = ['ts', 'css', 'html'];
 const MAX_RAW_BYTES = 12 * 1024 * 1024;
 const MAX_GZIP_BYTES = 3.2 * 1024 * 1024;
