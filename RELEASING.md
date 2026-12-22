@@ -12,10 +12,10 @@ This repository is a community fork of [`cedar-policy/cedar-monaco-editor`](http
 - **Minimum tooling:** pnpm 12.30.1 or newer (`packageManager: pnpm@12.30.1`, `engines.pnpm: >=12.30.1`) and Node 24 in CI. The repository previously used npm; npm lockfiles were removed in favor of the single `pnpm-lock.yaml`.
 - Authentication uses [npm trusted publishing](https://docs.npmjs.com/trusted-publishers): the `@gomodb/cedar-monaco-editor` package on npmjs.com must be configured to trust this repository's `.github/workflows/publish.yml` workflow via GitHub's OIDC. No `NPM_TOKEN` secret is used or supported.
   - Trusted publisher settings: **GitHub Actions**, organization `gomodb`, repository `cedar-monaco-editor`, workflow `publish.yml`.
-  - Trusted publishing is performed by pnpm 12.30.1+; the earlier npm CLI >= 11.5.1 requirement is no longer needed. CI uses Node 24 via `pnpm/setup@v1` (which installs Node 24 and pnpm and caches the pnpm store).
+  - Trusted publishing is performed by pnpm 12.30.1+; the earlier npm CLI >= 11.5.1 requirement is no longer needed. CI uses Node 24 via `pnpm/setup@v3` (which installs Node 24 and pnpm and caches the pnpm store).
 - `publishConfig` in `package.json` pins `access: public`, `registry: https://registry.npmjs.org/`, and `provenance: true`, so every workflow publish is public and carries an [npm provenance attestation](https://docs.npmjs.com/generating-provenance-statements) linking the tarball back to the exact workflow run that built it.
 - The workflow triggers on GitHub Release `published` events only — pushing a tag alone does not publish. A job-level guard (`github.repository == 'gomodb/cedar-monaco-editor'`) prevents forks from publishing, and the job has a 15-minute timeout.
-- Workflow steps: `actions/checkout@v7`, `pnpm/setup@v1` (installs Node 24 and pnpm, caches the pnpm store keyed on `pnpm-lock.yaml`), `pnpm install --frozen-lockfile`, `pnpm test`, `pnpm lint`, `pnpm build`, `pnpm check:package`, and `pnpm publish --no-git-checks`.
+- Workflow steps: `actions/checkout@v7`, `pnpm/setup@v3` (installs Node 24 and pnpm, caches the pnpm store keyed on `pnpm-lock.yaml`), `pnpm install --frozen-lockfile`, `pnpm test`, `pnpm lint`, `pnpm build`, `pnpm check:package`, and `pnpm publish --no-git-checks`.
 - The package `files` list includes `dist`, `README.md`, `LICENSE`, and `NOTICE`. A built tarball from `pnpm pack` currently contains 24 files.
 
 ## First publish bootstrap
