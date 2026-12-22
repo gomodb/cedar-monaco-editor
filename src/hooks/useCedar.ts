@@ -5,6 +5,7 @@ type CedarWasmModule = typeof import('@cedar-policy/cedar-wasm/web');
 export function useCedar() {
   const [isReady, setIsReady] = useState(false);
   const [cedarVersion, setCedarVersion] = useState('');
+  const [error, setError] = useState<Error | null>(null);
   const wasmRef = useRef<CedarWasmModule | null>(null);
 
   useEffect(() => {
@@ -14,8 +15,12 @@ export function useCedar() {
       await mod.default();
       if (cancelled) return;
       wasmRef.current = mod;
+      setError(null);
       setCedarVersion(mod.getCedarVersion());
       setIsReady(true);
+    }).catch((reason: unknown) => {
+      if (cancelled) return;
+      setError(reason instanceof Error ? reason : new Error(String(reason)));
     });
     return () => { cancelled = true; };
   }, []);
@@ -50,5 +55,5 @@ export function useCedar() {
     return { success: false, errors: result.errors.map((e) => e.message) };
   }, []);
 
-  return { validate, format, parse, cedarVersion, isReady };
+  return { validate, format, parse, cedarVersion, isReady, error };
 }

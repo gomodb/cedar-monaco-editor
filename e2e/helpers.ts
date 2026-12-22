@@ -47,3 +47,55 @@ export async function expectErrorDiagnostic(page: Page): Promise<void> {
   await expect(page.locator('.diagnostics .error').first()).toBeVisible();
   await expect(page.locator('.monaco-editor .squiggly-error').first()).toBeVisible();
 }
+
+/**
+ * Monaco's rendered `.view-lines` text uses non-breaking spaces for layout
+ * whitespace; normalize them so assertions can compare regular text.
+ */
+export function normalizeMonacoText(text: string): string {
+  return text.replace(/\u00a0/g, ' ');
+}
+
+/** Reads the visible Monaco content with whitespace normalized. */
+export async function readEditorText(wrapper: Locator): Promise<string> {
+  return normalizeMonacoText(await wrapper.locator('.monaco-editor .view-lines').innerText());
+}
+
+/**
+ * Replaces the whole editor content via the clipboard (Ctrl/Cmd+A, Ctrl/Cmd+V).
+ *
+ * Typing JSON or policy text key-by-key lets Monaco's auto-closing brackets and
+ * quotes race with the synthetic keystrokes (e.g. `{ "broken": }` can end up as
+ * `{ "broken": }}`), so special-character content is pasted verbatim instead.
+ * Requires Chromium, whose clipboard API is exposed to Playwright.
+ */
+export async function pasteEditorContent(page: Page, wrapper: Locator, content: string): Promise<void> {
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.evaluate(async (text) => {
+    await navigator.clipboard.writeText(text);
+  }, content);
+  await wrapper.locator('.monaco-editor .view-lines').click();
+  await page.keyboard.press('ControlOrMeta+A');
+  await page.keyboard.press('ControlOrMeta+V');
+  await expect
+    .poll(async () => readEditorText(wrapper), {
+      message: 'pasted editor content should match exactly',
+    })
+    .toBe(content);
+}
+
+/**
+ * Waits until a worker whose URL matches `pattern` has been started by the
+ * page. `workers` is the live array from the `pageWorkers` fixture.
+ */
+export async function expectWorkerLoaded(
+  workers: string[],
+  pattern: RegExp,
+  description: string,
+): Promise<void> {
+  await expect
+    .poll(() => workers, {
+      message: `${description} should start (expected a worker URL matching ${pattern})`,
+    })
+    .toContainEqual(expect.stringMatching(pattern));
+}

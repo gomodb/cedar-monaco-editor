@@ -138,8 +138,10 @@ The tree-shaken `monaco-editor/editor` namespace, the full `monaco-editor` names
 ### Utility Hook
 
 ```tsx
-const { validate, format, parse, cedarVersion } = useCedar();
+const { validate, format, parse, cedarVersion, isReady, error } = useCedar();
 ```
+
+`useCedar` exposes `isReady`, `cedarVersion`, and `error` (`Error | null`). WASM initialization failures are caught and surfaced through `error` instead of as unhandled rejections; `error` resets to `null` once initialization succeeds.
 
 ---
 
@@ -147,7 +149,7 @@ const { validate, format, parse, cedarVersion } = useCedar();
 
 | Package | Version | Purpose |
 |---|---|---|
-| `@cedar-policy/cedar-wasm` | ^4.9.0 | Cedar validation, formatting, parsing (WASM); peer dependency |
+| `@cedar-policy/cedar-wasm` | ^4.16.0 | Cedar validation, formatting, parsing (WASM); peer dependency, with explicit root devDependency and example dependency |
 | `monaco-editor` | ^0.58.0 | Code editor; peer dependency used through tree-shakeable subpath exports and by consumers for `MonacoEnvironment` |
 | `vite` (root + example) | ^8.4.5 | Library, worker, and example builds with Rolldown |
 | `@vitejs/plugin-react` (example) | ^6.3.1 | React plugin for the example app |
@@ -155,9 +157,11 @@ const { validate, format, parse, cedarVersion } = useCedar();
 | `vitest`, `@testing-library/react`, `@testing-library/dom`, `jsdom` | Vitest ^5.1.2 / Testing Library ^16 / jsdom ^31 | Unit and component tests |
 | `@playwright/test` | ^1.66.1 | Dev and production browser E2E tests against the example app |
 
-Peer dependencies: `react ^18.2.0 || ^19.0.0`, `react-dom ^18.2.0 || ^19.0.0`, `monaco-editor ^0.58.0`, `@cedar-policy/cedar-wasm ^4.9.0`. There is no third-party React Monaco wrapper dependency (`@monaco-editor/react` / `@monaco-editor/loader`), and the package has no other runtime dependencies. The `vscode-languageserver*` dependencies were removed together with the unused LSP layer; workers use the custom protocol in `src/workers/*.protocol.ts`. The Vite 8 upgrade also removed `vite-plugin-wasm` and `vite-plugin-top-level-await`; WASM is loaded through `/web` with an explicit initializer.
+Peer dependencies: `react ^18.2.0 || ^19.0.0`, `react-dom ^18.2.0 || ^19.0.0`, `monaco-editor ^0.58.0`, `@cedar-policy/cedar-wasm ^4.16.0`. There is no third-party React Monaco wrapper dependency (`@monaco-editor/react` / `@monaco-editor/loader`), and the package has no other runtime dependencies. The `vscode-languageserver*` dependencies were removed together with the unused LSP layer; workers use the custom protocol in `src/workers/*.protocol.ts`. The Vite 8 upgrade also removed `vite-plugin-wasm` and `vite-plugin-top-level-await`; WASM is loaded through `/web` with an explicit initializer.
 
-Version 0.5.0 bumps `monaco-editor` to `^0.58.0` and consumes it through tree-shakeable subpath exports (`monaco-editor/editor`, `monaco-editor/features/register.all`, `monaco-editor/languages/features/json/register`, plus the editor/JSON worker entries) instead of the root `monaco-editor` entry. See decision 6 below.
+`@cedar-policy/cedar-wasm` 4.16.0 fixes GHSA-c33x-vcv4-vg3g; the peer/runtime minimum is `^4.16.0` and `npm audit --omit=dev` reports 0 vulnerabilities.
+
+Version 0.5.0 bumps `monaco-editor` to `^0.58.0` (consumed through tree-shakeable subpath exports: `monaco-editor/editor`, `monaco-editor/features/register.all`, `monaco-editor/languages/features/json/register`, plus the editor/JSON worker entries) and `@cedar-policy/cedar-wasm` to `^4.16.0`. See decision 6 below.
 
 Node for repository tooling: Vite 8.4.5 requires `^20.19.0 || >=22.12.0`, and Vitest 5.1.2 requires `^22.12.0 || ^24.0.0 || >=26.0.0`. CI and the current development environment use Node 24. The package itself declares no `engines` constraint.
 
@@ -195,9 +199,9 @@ cedar-monaco-editor/
 │   ├── hooks/
 │   │   └── useCedar.ts               # React hook for direct WASM usage (cedar-wasm/web + await init)
 │   └── __tests__/                    # Vitest unit/component tests (API, SSR, adapter, worker client)
-├── e2e/                              # Playwright tests: example + Activity demo; production/ for built output
+├── e2e/                              # Playwright tests: example, Activity, format, JSON workers, fallback; production/ for built output
 ├── examples/
-│   └── basic/                        # Vite 8 example app (multi-page build: index.html + activity.html)
+│   └── basic/                        # Vite 8 example app (multi-page build: index.html + activity.html + fallback.html)
 ├── package.json
 ├── tsconfig.json                     # rootDir: "src"
 ├── tsconfig.build.json               # Declaration emit config (excludes src/__tests__)
@@ -207,7 +211,8 @@ cedar-monaco-editor/
 ├── playwright.config.ts              # Dev E2E config (Vite dev server, port 5199)
 ├── playwright.prod.config.ts         # Production E2E config (vite preview, port 5200)
 ├── scripts/
-│   └── check-example-bundle.mjs      # Example bundle guard (required workers; rejects ts/css/html)
+│   ├── check-example-bundle.mjs      # Example bundle guard (required workers, no ts/css/html, size budget)
+│   └── check-package-ssr.mjs         # Built ESM/CJS exports + SSR render check
 ├── README.md
 ├── LICENSE                           # Apache-2.0 (matching cedar-policy)
 ├── PLAN.md                           # This file
@@ -247,7 +252,7 @@ Each editor type gets its own Web Worker to avoid cross-contamination and simpli
 
 ### 5. Vite 8 (Rolldown) build and explicit `/web` WASM loading
 
-The library, workers, and example are built with Vite 8.4.5 (Rolldown). The Vite 8 configs use `rolldownOptions` (in place of `rollupOptions`) and `import.meta.dirname` (in place of `__dirname`). The library build externalizes `react`, `react-dom`, `react/jsx-runtime`, `monaco-editor` plus the three tree-shakeable Monaco subpaths (`monaco-editor/editor`, `monaco-editor/features/register.all`, `monaco-editor/languages/features/json/register`), and both Cedar WASM entries (`@cedar-policy/cedar-wasm` and `@cedar-policy/cedar-wasm/web`); the worker build externalizes both Cedar WASM entries and emits `dist/workers/*.js`. The example build has two Rolldown inputs (`index.html` and `activity.html`) and uses only `@vitejs/plugin-react` as a Vite plugin; `vite-plugin-wasm`, `vite-plugin-top-level-await`, and `worker.plugins` were removed.
+The library, workers, and example are built with Vite 8.4.5 (Rolldown). The Vite 8 configs use `rolldownOptions` (in place of `rollupOptions`) and `import.meta.dirname` (in place of `__dirname`). The library build externalizes `react`, `react-dom`, `react/jsx-runtime`, `monaco-editor` plus the three tree-shakeable Monaco subpaths (`monaco-editor/editor`, `monaco-editor/features/register.all`, `monaco-editor/languages/features/json/register`), and both Cedar WASM entries (`@cedar-policy/cedar-wasm` and `@cedar-policy/cedar-wasm/web`); the worker build externalizes both Cedar WASM entries and emits `dist/workers/*.js`. The example build has three Rolldown inputs (`index.html`, `activity.html`, and `fallback.html`) and uses only `@vitejs/plugin-react` as a Vite plugin; `vite-plugin-wasm`, `vite-plugin-top-level-await`, and `worker.plugins` were removed.
 
 The package loads `@cedar-policy/cedar-wasm/web` and awaits its default initializer (`await mod.default()`) in each worker and in `useCedar`. The `/web` entry is required for production builds: the default `@cedar-policy/cedar-wasm` ESM entry initializes WASM through import side effects, but its `sideEffects` field only lists `./snippets/*`, so Vite 8/Rolldown can tree-shake the default entry out of a production bundle. Importing `/web` and awaiting initialization explicitly keeps Cedar WASM reachable and initialized before any Cedar API is called or a worker reports `ready: true`.
 
@@ -266,21 +271,23 @@ Version 0.5.0 bumps `monaco-editor` to `^0.58.0` and imports only the Monaco pie
 - `configureCedarEditors({ monaco })` accepts the exported, narrower `MonacoApi` (`editor` + `languages`), structurally satisfied by the tree-shaken namespace, the full namespace, or a custom subset.
 - The root Vite config externalizes `monaco-editor` plus the three tree-shakeable subpaths; the worker build externalizes both Cedar WASM entries. The Vitest `monaco-editor` alias was removed because 0.58 exposes ESM entries through `exports`.
 - The example's `optimizeDeps.include` lists the same three Monaco subpaths. Listing root `monaco-editor` there pre-bundles every language definition in dev, while omitting the subpaths on a cold start can trigger a dev-server re-optimization. Importing individual editor features instead of `features/register.all` did not reduce total bundle size while the JSON feature is present (JSON mode pulls in many editor contributions) and made features such as command palette/format fragile, so the all-features entry is intentional.
-- `npm run check:bundle` (`scripts/check-example-bundle.mjs`) inspects `examples/basic/dist/assets` after the example build, requires the `editor`, `json`, `cedar-policy`, `cedar-schema`, and `cedar-json` worker bundles, and rejects unexpected `ts`/`css`/`html` (or any other) workers. CI runs it on both React matrix legs.
+- `npm run check:bundle` (`scripts/check-example-bundle.mjs`) inspects `examples/basic/dist` after the example build, reports total file count/raw/gzip size, requires the `editor`, `json`, `cedar-policy`, `cedar-schema`, and `cedar-json` worker bundles, rejects unexpected `ts`/`css`/`html` (or any other) workers, and enforces a 12 MiB raw / 3.2 MiB gzip budget. CI runs it on both React matrix legs.
 
 Measured example production bundle (`examples/basic/dist`):
 
 | Configuration | Files | Raw | Gzip |
 |---|---|---|---|
-| `monaco-editor` 0.52.2 baseline | 99 | 8.69 MiB | 2.61 MiB |
-| `monaco-editor` 0.58, root entry | 104 | 18.17 MiB | 4.74 MiB |
-| `monaco-editor` 0.58, tree-shaken | 15 | 9.25 MiB | 2.71 MiB |
+| `monaco-editor` 0.52.2 baseline (two-page example) | 99 | 8.69 MiB | 2.61 MiB |
+| `monaco-editor` 0.58, root entry (two-page example) | 104 | 18.17 MiB | 4.74 MiB |
+| `monaco-editor` 0.58, tree-shaken (current three-page example) | 27 | 9.46 MiB | 2.81 MiB |
 
-Initial editor assets are about 1.09 MiB gzip versus about 0.89 MiB with 0.52.2 (+198 KiB / +22%): Monaco 0.58's editor core, CSS, and codicon font grew. Tree-shaking removes unused language services/workers from the deployed output; it does not make the first editor load smaller than 0.52.2.
+The 0.52.2 and 0.58 root-entry rows were measured on the earlier two-page example (`index.html` + `activity.html`); the current tree-shaken build adds the fallback demo page. Initial editor assets on the main example page are about 1.07 MiB gzip versus about 0.89 MiB with 0.52.2 (+190 KiB / +21%): the three-page fallback entry preload plus Monaco 0.58's editor core, CSS, and codicon font growth. Tree-shaking removes unused language services/workers from the deployed output; it does not make the first editor load smaller than 0.52.2.
 
-Importing the root entry pulls in every language definition plus the TypeScript, CSS, and HTML services and workers. The tree-shaken build keeps the example near the 0.52 baseline; a runtime check of the example observed 4 workers loaded (editor, json, cedar-json, cedar-policy) and no ts/css/html workers.
+Importing the root entry pulls in every language definition plus the TypeScript, CSS, and HTML services and workers. The tree-shaken build keeps the example near the 0.52 baseline. E2E verifies the worker set: the JSON flow loads `editor.worker`, `json.worker`, and `cedar-json.worker`; the format test confirms the Cedar policy worker; and the fallback page loads `editor.worker` and `cedar-policy.worker` with no `ts`/`css`/`html` workers (asserted in both dev and production).
 
-Vite may report `INEFFECTIVE_DYNAMIC_IMPORT` for the fallback's three Monaco entries when the app also imports them statically (the example does). The fallback is only used when `monaco` is omitted, and the emitted tree-shaken bundle is unchanged.
+Deferring `monaco-editor/languages/features/json/register` was evaluated and not adopted. Monaco 0.58 already lazy-loads `jsonMode` and `json.worker` when the JSON tab opens; additionally lazy-registering the JSON feature saved only ~0.3–0.7 KiB initially and nothing in the deployed total, and it required blocking editor creation because late registration does not work. The static JSON register plus `features/register.all` setup is retained.
+
+Vite may report `INEFFECTIVE_DYNAMIC_IMPORT` for the fallback's three Monaco entries when the app also imports them statically (the example does). The fallback is only used when `monaco` is omitted, and the emitted tree-shaken bundle is unchanged. The committed fallback demo (`examples/basic/fallback.html`) never imports or passes Monaco, so dev and production E2E exercise the fallback loader directly.
 
 ### 7. TypeScript 7.1.2
 
@@ -295,11 +302,12 @@ Root and example use TypeScript 7.1.2. `tsconfig.json` sets `rootDir: "src"`; wi
 
 ### 9. Testing and CI coverage
 
-- **Unit/component tests (`npm test`)**: Vitest 5.1.2 covers public exports, SSR placeholders, the owned Monaco adapter (StrictMode, controlled value, options/theme, inline `onValidate`, React 19 `<Activity>`, loading/error states), and the shared worker client (init handshake, reconnect/cleanup, stale workers, 10-second init timeout).
-- **Bundle guard (`npm run check:bundle`)**: `scripts/check-example-bundle.mjs` inspects `examples/basic/dist/assets` after the example build, requires the `editor`, `json`, `cedar-policy`, `cedar-schema`, and `cedar-json` workers, and rejects unexpected `ts`/`css`/`html` (or other) workers. CI runs it on both React matrix legs.
-- **Dev E2E (`npm run test:e2e`)**: `playwright.config.ts` runs `e2e/` (ignoring `e2e/production/`) in Chromium against a Vite dev server from `examples/basic` on `127.0.0.1:5199` serving both `/` and `/activity.html`. The example production build is not required for this suite. The Activity demo hides/shows the policy editor inside `<Activity>`; hiding runs effect cleanups (disposing Monaco and terminating the Cedar worker), showing recreates the editor and reconnects the worker, and the invalid policy and its validation errors survive the round trip. On React 18 the demo falls back to unmounting while hidden. Locally, bundled Chromium is used by default; `PLAYWRIGHT_CHANNEL=chrome` selects a system Chrome.
-- **Production E2E (`npm run test:e2e:prod`)**: `playwright.prod.config.ts` runs `e2e/production/` against `vite preview` of `examples/basic/dist` on `127.0.0.1:5200`; the example must be built first. It covers the example and Activity production flows and requires real Cedar diagnostics (not a "Cedar wasm not initialized" fallback), so it guards Rolldown tree-shaking, `/web` initialization, and worker bundling in the built output.
-- **CI**: GitHub Actions runs `npm test`, `npm run build`, the example's `typecheck` and `build`, and `npm run check:bundle` against React 18.3.1 and React 19.x (Node 24). On the React 19.x leg only, after the package and example builds, CI installs Playwright's bundled Chromium (`npx playwright install --with-deps chromium`, cached) and runs `npm run test:e2e` and `npm run test:e2e:prod`.
+- **Unit/component tests (`npm test`, 35 tests)**: Vitest 5.1.2 covers public exports, SSR placeholders, the owned Monaco adapter (StrictMode, controlled value, options/theme, inline `onValidate`, React 19 `<Activity>`, loading/error states), `useCedar` (including WASM initialization failures surfaced through `error`), and the shared worker client (init handshake, reconnect/cleanup, stale workers, 10-second init timeout).
+- **Package artifact check (`npm run check:package`)**: `scripts/check-package-ssr.mjs` imports the built ESM entry and requires the CommonJS bundle, verifies the public exports and `VERSION` match `package.json`, and server-renders each editor placeholder. CI runs it after the package build on both React matrix legs.
+- **Bundle guard (`npm run check:bundle`)**: `scripts/check-example-bundle.mjs` inspects `examples/basic/dist` after the example build, reports total file count/raw/gzip size, requires the `editor`, `json`, `cedar-policy`, `cedar-schema`, and `cedar-json` workers, rejects unexpected `ts`/`css`/`html` (or other) workers, and enforces a 12 MiB raw / 3.2 MiB gzip budget. CI runs it on both React matrix legs.
+- **Dev E2E (`npm run test:e2e`, 8 tests)**: `playwright.config.ts` runs `e2e/` (ignoring `e2e/production/`) in Chromium against a Vite dev server from `examples/basic` on `127.0.0.1:5199` serving `/`, `/activity.html`, and `/fallback.html`. The example production build is not required for this suite. Coverage includes real Monaco rendering, Cedar worker diagnostics, editing invalid policy content, tab switching and both sample schema modes, Format Document (`Shift+Alt+F`) policy formatting, JSON-editor diagnostics with `editor.worker`/`json.worker`/`cedar-json.worker`, the React 19 `<Activity>` demo, and the fallback demo page (tree-shaken fallback loader, `editor.worker` + `cedar-policy.worker`, no `ts`/`css`/`html` workers). The Activity demo hides/shows the policy editor inside `<Activity>`; hiding runs effect cleanups (disposing Monaco and terminating the Cedar worker), showing recreates the editor and reconnects the worker, and the invalid policy and its validation errors survive the round trip. On React 18 the demo falls back to unmounting while hidden. Locally, bundled Chromium is used by default; `PLAYWRIGHT_CHANNEL=chrome` selects a system Chrome.
+- **Production E2E (`npm run test:e2e:prod`, 3 tests)**: `playwright.prod.config.ts` runs `e2e/production/` against `vite preview` of `examples/basic/dist` on `127.0.0.1:5200`; the example must be built first. It covers the production example, Activity hide/show, and fallback-demo flows; requires real Cedar diagnostics (not a "Cedar wasm not initialized" fallback); and verifies the built fallback loads bundled `editor.worker`/`cedar-policy.worker` with no `ts`/`css`/`html` workers. This guards Rolldown tree-shaking, `/web` initialization, and worker bundling in the built output.
+- **CI**: GitHub Actions runs `npm test`, `npm run build`, `npm run check:package`, the example's `typecheck` and `build`, and `npm run check:bundle` against React 18.3.1 and React 19.x (Node 24). On the React 19.x leg only, after the package and example builds, CI installs Playwright's bundled Chromium (`npx playwright install --with-deps chromium`, cached) and runs `npm run test:e2e` and `npm run test:e2e:prod`.
 
 ---
 
@@ -309,10 +317,12 @@ Root and example use TypeScript 7.1.2. `tsconfig.json` sets `rootDir: "src"`; wi
 |---|---|---|
 | WASM loading in CSP-restricted envs | Blocks usage in some apps | Document CSP requirements, offer `initSync` fallback |
 | Worker bundling across bundlers | Consumer build issues | Provide `?worker` examples for Vite and worker guidance for Webpack 5 |
-| Bundle size / Monaco root-entry regression | Large bundles and unused TS/CSS/HTML language workers | Use `monaco-editor` 0.58 tree-shakeable entries (measured example: 15 files / 9.25 MiB raw / 2.71 MiB gzip vs 104 files / 18.17 MiB / 4.74 MiB for the root entry); `npm run check:bundle` guards the example build in CI |
+| Bundle size / Monaco root-entry regression | Large bundles and unused TS/CSS/HTML language workers | Use `monaco-editor` 0.58 tree-shakeable entries (current three-page example: 27 files / 9.46 MiB raw / 2.81 MiB gzip vs the earlier root-entry measurement of 104 files / 18.17 MiB / 4.74 MiB); `npm run check:bundle` guards workers and enforces a 12 MiB raw / 3.2 MiB gzip budget in CI |
 | Cedar WASM API changes | Breaking updates | Pin to specific cedar-wasm version, test in CI |
+| Cedar WASM security advisories | Vulnerable runtime dependency | Peer/runtime minimum `@cedar-policy/cedar-wasm` ^4.16.0 fixes GHSA-c33x-vcv4-vg3g; root devDependency and example dependency pin ^4.16.0; `npm audit --omit=dev` reports 0 vulnerabilities |
 | React 19 StrictMode / `<Activity>` lifecycle | Editor/model leaks or lost worker connections | Owned adapter owns model + editor disposal per mount; unit tests + dev/production Playwright Activity demos cover remounts; CI matrix covers React 18.3.1 and 19.x |
 | Duplicate Monaco/React copies with local `file:` links | Editor/worker mismatch or duplicate React | `resolve.dedupe` documented and set in `examples/basic` |
+| Fallback loader regressions when `monaco` is omitted | Consumers relying on the default loader get a broken or oversized bundle | Committed `fallback.html` demo; dev and production E2E exercise the fallback with `editor.worker`/`cedar-policy.worker` and assert no TS/CSS/HTML workers |
 | Worker never acknowledges init | Validation/formatting hangs | Shared worker client fails open after 10 seconds and terminates the worker |
 | Vite 8/Rolldown tree-shakes Cedar WASM initialization in production | Workers return "Cedar wasm not initialized" in built apps | Load `@cedar-policy/cedar-wasm/web` and `await mod.default()`; production E2E asserts real Cedar diagnostics from the bundled worker |
 | Vite 5 consumers pre-bundle `/web` incorrectly | Vite 5 dev/production build issues | `optimizeDeps.exclude` for both Cedar WASM entries (dev E2E 5/5 on Vite 5, before the Monaco 0.58 upgrade); Vite 8 needs no exclude |
@@ -335,5 +345,5 @@ Root and example use TypeScript 7.1.2. `tsconfig.json` sets `rootDir: "src"`; wi
 | 6. Monaco ↔ Worker bridge | 1 day | Worker factory pattern + shared request/response client |
 | 7. React components | 1.5 days | 3 components + shared utilities |
 | 8. Build & packaging | 1 day | Vite 8/Rolldown library + worker builds, `/web` WASM initialization, Monaco 0.58 tree-shaken entries, declaration emit |
-| 9. Tests & docs | 1.5 days | Unit tests, dev + production Playwright E2E, bundle guard, example app, README |
+| 9. Tests & docs | 1.5 days | Unit tests, package SSR check, dev + production Playwright E2E (format/JSON/fallback), bundle guard, example app, README |
 | **Total** | **~10 days** | Single experienced engineer |

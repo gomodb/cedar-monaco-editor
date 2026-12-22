@@ -37,6 +37,16 @@ describe('useCedar', () => {
 
     expect(cedarMocks.init).toHaveBeenCalledTimes(1);
     expect(result.current.cedarVersion).toBe('4.9.1');
+    expect(result.current.error).toBeNull();
+  });
+
+  it('reports WASM initialization failures without an unhandled rejection', async () => {
+    cedarMocks.init.mockRejectedValueOnce(new Error('wasm init failed'));
+
+    const { result } = renderHook(() => useCedar());
+
+    await waitFor(() => expect(result.current.error?.message).toBe('wasm init failed'));
+    expect(result.current.isReady).toBe(false);
   });
 
   it('validates, formats, and parses through the initialized WebAssembly module', async () => {

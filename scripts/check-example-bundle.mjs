@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Guard the example's production bundle against regressing to Monaco's root
- * entry point.
+ * entry point or growing past the agreed budget.
  *
  * The example intentionally imports `monaco-editor/editor` plus the editor and
  * JSON features only. Importing `monaco-editor` (or letting the library's
@@ -12,17 +12,28 @@
  *   (cd examples/basic && npm run build)
  *   npm run check:bundle
  */
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { gzipSync } from 'node:zlib';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const assetsDir = fileURLToPath(new URL('../examples/basic/dist/assets/', import.meta.url));
+const distDir = fileURLToPath(new URL('../examples/basic/dist/', import.meta.url));
+const assetsDir = join(distDir, 'assets');
 const requiredWorkers = ['editor', 'json', 'cedar-policy', 'cedar-schema', 'cedar-json'];
 const forbiddenWorkers = ['ts', 'css', 'html'];
+const MAX_RAW_BYTES = 12 * 1024 * 1024;
+const MAX_GZIP_BYTES = 3.2 * 1024 * 1024;
 
 if (!existsSync(assetsDir)) {
   console.error('Example build not found. Run `npm run build` in examples/basic first.');
   process.exit(1);
+}
+
+function listFiles(dir) {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(dir, entry.name);
+    return entry.isDirectory() ? listFiles(path) : [path];
+  });
 }
 
 const files = readdirSync(assetsDir);
@@ -35,7 +46,10 @@ const unexpected = workerFiles.filter((file) => {
   return forbiddenWorkers.includes(name) || !requiredWorkers.includes(name);
 });
 
+let failed = false;
+
 if (missing.length > 0 || unexpected.length > 0) {
+  failed = true;
   if (missing.length > 0) {
     console.error(`Missing expected Monaco/Cedar worker bundles: ${missing.join(', ')}`);
   }
@@ -44,9 +58,29 @@ if (missing.length > 0 || unexpected.length > 0) {
   }
   console.error('Expected only the editor, json, and Cedar workers.');
   console.error('Check that the example imports `monaco-editor/editor` and features instead of the root `monaco-editor` entry.');
-  process.exit(1);
 }
 
+const allFiles = listFiles(distDir);
+let rawBytes = 0;
+let gzipBytes = 0;
+for (const path of allFiles) {
+  rawBytes += statSync(path).size;
+  gzipBytes += gzipSync(readFileSync(path)).length;
+}
+
+const mib = (bytes) => `${(bytes / 1024 / 1024).toFixed(2)} MiB`;
+console.log(`Example bundle: ${allFiles.length} files, ${mib(rawBytes)} raw, ${mib(gzipBytes)} gzip.`);
+
+if (rawBytes > MAX_RAW_BYTES || gzipBytes > MAX_GZIP_BYTES) {
+  failed = true;
+  console.error(
+    `Bundle budget exceeded: raw ${mib(rawBytes)} (max ${mib(MAX_RAW_BYTES)}), gzip ${mib(gzipBytes)} (max ${mib(MAX_GZIP_BYTES)}).`,
+  );
+  console.error('Check for new Monaco language features, workers, or large dependencies.');
+}
+
+if (failed) process.exit(1);
+
 console.log(
-  `Example bundle OK: expected workers present (${requiredWorkers.join(', ')}); no ts/css/html workers.`,
+  `Example bundle OK: expected workers present (${requiredWorkers.join(', ')}); no ts/css/html workers; within budget.`,
 );

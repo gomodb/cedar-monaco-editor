@@ -54,8 +54,12 @@ export function collectPageDiagnostics(page: Page): PageDiagnostics {
  * `pageDiagnostics` is an auto fixture: every test in this suite records page
  * errors and unexpected console errors and asserts they are empty after the
  * test body finishes. Tests do not need to opt in.
+ *
+ * `pageWorkers` records the URL of every Web Worker the page starts after the
+ * fixture is set up (i.e. from the first navigation onward). Tests that care
+ * about Monaco/Cedar worker loading request it as `pageWorkers`.
  */
-export const test = base.extend<{ pageDiagnostics: PageDiagnostics }>({
+export const test = base.extend<{ pageDiagnostics: PageDiagnostics; pageWorkers: string[] }>({
   pageDiagnostics: [
     async ({ page }, use, testInfo) => {
       const diagnostics = collectPageDiagnostics(page);
@@ -73,6 +77,14 @@ export const test = base.extend<{ pageDiagnostics: PageDiagnostics }>({
     },
     { auto: true },
   ],
+  pageWorkers: async ({ page }, use) => {
+    const workers: string[] = [];
+    // Attach before the test navigates so lazily started workers are captured.
+    page.on('worker', (worker) => {
+      workers.push(worker.url());
+    });
+    await use(workers);
+  },
 });
 
 export { expect };
