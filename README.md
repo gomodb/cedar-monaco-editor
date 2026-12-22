@@ -13,6 +13,7 @@ React components for editing [Cedar](https://www.cedarpolicy.com/) policies, sch
 - **useCedar hook** — Programmatic access to Cedar WASM for validation, formatting, and parsing
 - **Language registration** — Cedar and Cedar schema monarch tokenizers for Monaco
 - **Web Worker architecture** — Validation, formatting, and JSON diagnostics run off the main thread in dedicated workers over a small request/response message protocol
+- **Production-safe WASM** — workers and `useCedar` load `@cedar-policy/cedar-wasm/web` and await its initializer explicitly, so Vite 8/Rolldown production tree-shaking cannot drop Cedar WASM initialization
 - **React 18 & 19** — Supports React 18.2+ and 19.x; the owned Monaco adapter handles StrictMode double-mounts and React 19 `<Activity>` hide/show reconnects without leaking editors or models
 - **SSR-safe** — Components render a sized placeholder on the server and initialize Monaco only in the browser
 - **Loading and error feedback** — Shows a loading placeholder while Monaco initializes and an error state plus optional `onError` callback if initialization fails
@@ -34,7 +35,12 @@ The following peer dependencies are required. `react` and `react-dom` are normal
 
 `@monaco-editor/react` and `@monaco-editor/loader` are **not** dependencies or peer dependencies of this package — do not install them for this package. See [Migrating from `@monaco-editor/react`](#migrating-from-monaco-editorreact) if you are upgrading.
 
-`monaco-editor` and `@cedar-policy/cedar-wasm` are peer dependencies so your bundler can deduplicate them and so you control their versions. The Cedar WASM module is not bundled into this package; see [Bundler Configuration](#bundler-configuration) for the required WASM setup.
+`monaco-editor` and `@cedar-policy/cedar-wasm` are peer dependencies so your bundler can deduplicate them and so you control their versions. The Cedar WASM module is not bundled into this package; see [Bundler Configuration](#bundler-configuration) for Vite/Webpack and WASM loading notes.
+
+## Requirements
+
+- **Runtime**: React 18.2+ or 19.x, `monaco-editor` ^0.52.0, and `@cedar-policy/cedar-wasm` ^4.9.0 (peer dependencies), plus a bundler that supports Web Workers and WebAssembly assets. The example and E2E suite use Vite 8.4.5; see [Bundler Configuration](#bundler-configuration) for Vite 5 compatibility.
+- **Repository toolchain**: Vite 8.4.5 (root + example), Vitest 5.1.2, TypeScript 7.1.2 (root + example), and `@vitejs/plugin-react` 6.3.1 (example). Node `^22.12.0 || ^24.0.0 || >=26.0.0` is required by Vitest 5.1.2; Vite 8.4.5 alone supports `^20.19.0 || >=22.12.0`. CI and the current development environment use Node 24. The package itself declares no Node `engines` constraint, so consumers only need a Node version supported by their own build tooling.
 
 ## Setup
 
@@ -116,7 +122,7 @@ This package ships both ESM (`.js`) and CommonJS (`.cjs`) builds, resolved autom
 - `import { CedarPolicyEditor } from '@cedar-policy/cedar-monaco-editor'` — ESM
 - `const { CedarPolicyEditor } = require('@cedar-policy/cedar-monaco-editor')` — CommonJS
 
-Note: `@cedar-policy/cedar-wasm` itself is ESM-only and uses top-level await. The `useCedar` hook and the workers load it via dynamic `import()`, which works in both ESM and CommonJS consumer code at runtime, but your bundler must support WebAssembly and top-level await (see [Bundler Configuration](#bundler-configuration)).
+Note: `@cedar-policy/cedar-wasm` is ESM-only and ships multiple entry points. The `useCedar` hook and the Cedar workers dynamically import `@cedar-policy/cedar-wasm/web` and await its default initializer (`await mod.default()`) before using any Cedar API. That dynamic import works in both ESM and CommonJS consumer code at runtime, and the package does not rely on top-level await; your bundler must support WebAssembly assets (see [Bundler Configuration](#bundler-configuration)).
 
 ## API Reference
 
@@ -239,6 +245,8 @@ Hook providing direct access to Cedar WASM operations.
 const { validate, format, parse, cedarVersion, isReady } = useCedar();
 ```
 
+`useCedar` dynamically imports `@cedar-policy/cedar-wasm/web` and awaits its default initializer; `isReady` becomes `true` only after WASM initialization completes.
+
 | Return | Type | Description |
 | --- | --- | --- |
 | `isReady` | `boolean` | `true` once the WASM module has loaded |
@@ -272,17 +280,17 @@ registerCedarLanguages(monaco);
 
 ## Bundler Configuration
 
+The example app and browser E2E suite are built and tested with Vite 8.4.5 (Rolldown). Vite 8 resolves the explicit `@cedar-policy/cedar-wasm/web` entry used by this package and handles the `.wasm` asset natively, so `vite-plugin-wasm`, `vite-plugin-top-level-await`, and `worker.plugins` are no longer needed.
+
 ### Vite
 
 ```ts
 // vite.config.ts
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
-import wasm from 'vite-plugin-wasm';
-import topLevelAwait from 'vite-plugin-top-level-await';
 
 export default defineConfig({
-  plugins: [react(), wasm(), topLevelAwait()],
+  plugins: [react()],
   resolve: {
     // Deduplicate when consuming the package through a local file: link
     // (for example the repo's examples/basic app); harmless otherwise.
@@ -293,35 +301,40 @@ export default defineConfig({
   },
   worker: {
     format: 'es',
-    // The Cedar workers import @cedar-policy/cedar-wasm (WASM + top-level await).
-    plugins: () => [wasm(), topLevelAwait()],
   },
 });
 ```
 
-The `resolve.dedupe` entry matters when the package is linked locally with `file:` in a monorepo or workspace (as `examples/basic` is with `file:../../`): the app and the repository root can each provide `monaco-editor` and React, and Vite would otherwise bundle two copies. Deduplicating `monaco-editor`, `react`, and `react-dom` makes the app and the package share one instance.
+Notes:
+
+- The repository's Vite 8 configs use `rolldownOptions` (Vite 8's replacement for `rollupOptions`) and `import.meta.dirname` (replacing `__dirname`).
+- The library and worker builds externalize both `@cedar-policy/cedar-wasm` and `@cedar-policy/cedar-wasm/web`, so your app's Vite build resolves and bundles one copy of the WASM entry.
+- The `resolve.dedupe` entry matters when the package is linked locally with `file:` in a monorepo or workspace (as `examples/basic` is with `file:../../`): the app and the repository root can each provide `monaco-editor` and React, and Vite would otherwise bundle two copies. Deduplicating `monaco-editor`, `react`, and `react-dom` makes the app and the package share one instance.
+
+### Cedar WASM loading
+
+The package loads `@cedar-policy/cedar-wasm/web` and awaits its default initializer (`await mod.default()`) in each worker and in `useCedar`; you do not need to import the `/web` entry yourself. The `/web` entry is required for Vite 8/Rolldown production builds: the default `@cedar-policy/cedar-wasm` ESM entry initializes WASM through import side effects, but its `sideEffects` field only lists `./snippets/*`, so Rolldown can tree-shake the default entry out of a production bundle. Importing `/web` and awaiting initialization explicitly keeps Cedar WASM reachable and initialized. The production E2E suite (`npm run test:e2e:prod`) asserts that diagnostics come from real Cedar WASM (not a "Cedar wasm not initialized" fallback).
+
+### Vite 5 compatibility
+
+Vite 8 is the tested toolchain. The explicit `/web` loading also works with Vite 5 when both Cedar WASM entry points are excluded from dependency pre-bundling:
+
+```ts
+// vite.config.ts (Vite 5)
+export default defineConfig({
+  // ...
+  optimizeDeps: {
+    include: ['monaco-editor'],
+    exclude: ['@cedar-policy/cedar-wasm', '@cedar-policy/cedar-wasm/web'],
+  },
+});
+```
+
+This Vite 5 configuration passed the dev browser E2E suite (5/5). Vite 8 needs no `optimizeDeps.exclude` entries.
 
 ### Webpack 5
 
-```js
-// webpack.config.js
-module.exports = {
-  experiments: {
-    asyncWebAssembly: true,
-    topLevelAwait: true,
-  },
-  module: {
-    rules: [
-      {
-        test: /\.wasm$/,
-        type: 'webassembly/async',
-      },
-    ],
-  },
-};
-```
-
-The config above covers the WASM requirements. You must also serve Monaco's editor and JSON workers and the Cedar workers using your bundler's worker support, and pass the corresponding Cedar factories to `configureCedarEditors` (see [Setup](#setup)).
+Webpack 5 is not exercised by the repository's example or E2E suite; Vite 8 is the tested bundler. The package imports `@cedar-policy/cedar-wasm/web` at runtime and resolves its `.wasm` asset through `new URL(..., import.meta.url)`, so it no longer relies on top-level await or Vite's WASM plugins. If you use Webpack 5, make sure it emits the `.wasm` asset, bundles the Cedar worker entries with Webpack's worker support, and passes those workers to `configureCedarEditors`. Verify the production bundle in your app, especially WASM initialization and worker creation.
 
 ## Migrating from `@monaco-editor/react`
 
@@ -351,43 +364,63 @@ npm run typecheck
 npm run dev
 ```
 
+The example also has a multi-page production build (`index.html` and `activity.html`) and a preview script; the production E2E suite runs against this output:
+
+```bash
+npm run build
+npm run preview
+```
+
 ## Testing
+
+The repository is developed and tested on Node 24 (CI). Vitest 5.1.2 requires Node `^22.12.0 || ^24.0.0 || >=26.0.0`; Vite 8.4.5 alone supports `^20.19.0 || >=22.12.0`. Use a Node version supported by Vitest when running this repo's tests (see [Requirements](#requirements)).
 
 ```bash
 npm test            # Vitest unit/component tests
-npm run typecheck   # TypeScript check
-npm run build       # ESM/CJS bundles, workers, and declarations
+npm run typecheck   # TypeScript 7 check
+npm run build       # Vite 8 library/worker builds + declarations
 ```
 
-`npm run build` emits ESM and CommonJS bundles and the Cedar workers, and generates TypeScript declarations using `tsconfig.build.json`. That config excludes `src/__tests__`, so test declarations are not published in `dist`.
+`npm run build` emits ESM and CommonJS bundles and the Cedar workers with Vite 8, and generates TypeScript declarations using `tsconfig.build.json`. That config extends `tsconfig.json` (which sets `rootDir: "src"`) and excludes `src/__tests__`, so test declarations are not published in `dist`.
 
-Browser E2E tests use Playwright and live in [`e2e/`](./e2e). They cover the example app in Chromium (real Monaco rendering, Cedar worker diagnostics, editing invalid policy content, tab switching, and both sample schema modes) and the React 19 `<Activity>` demo page. The Activity demo at `examples/basic/activity.html` hides and shows the policy editor inside React 19 `<Activity>`; hiding runs effect cleanups (disposing the Monaco editor and terminating the Cedar worker), showing recreates the editor and reconnects the worker, and the invalid policy and its validation errors survive the round trip. On React 18, where `<Activity>` is not available, the demo falls back to unmounting the editor while hidden.
+### Browser E2E
 
-Make sure the library is built and the example dependencies are installed (see [Example](#example)), and install Chromium for Playwright if you have not already:
+Playwright tests live in [`e2e/`](./e2e) and run in Chromium. Both suites start their own server through Playwright:
+
+- **Dev suite (`npm run test:e2e`)** — `playwright.config.ts` runs the example's Vite dev server on `127.0.0.1:5199` and ignores `e2e/production/`. It covers real Monaco rendering, Cedar worker diagnostics, editing invalid policy content, tab switching and both sample schema modes, plus the React 19 `<Activity>` demo.
+- **Production suite (`npm run test:e2e:prod`)** — `playwright.prod.config.ts` runs `e2e/production/` against `vite preview` of `examples/basic/dist` on `127.0.0.1:5200`. It requires the example production build. It covers the key production example and Activity flows and asserts that diagnostics come from real Cedar WASM (not a "Cedar wasm not initialized" fallback), guarding Rolldown tree-shaking, `/web` initialization, and worker bundling.
+
+The Activity demo at `examples/basic/activity.html` hides and shows the policy editor inside React 19 `<Activity>`; hiding runs effect cleanups (disposing the Monaco editor and terminating the Cedar worker), showing recreates the editor and reconnects the worker, and the invalid policy and its validation errors survive the round trip. On React 18, where `<Activity>` is not available, the demo falls back to unmounting the editor while hidden.
+
+Make sure the library is built and the example dependencies are installed (see [Example](#example)), and install Chromium for Playwright if you have not already. The production suite additionally needs the example production build:
 
 ```bash
 npm ci
 npm run build
 (cd examples/basic && npm ci)
 npx playwright install chromium   # or run with PLAYWRIGHT_CHANNEL=chrome to use system Chrome
-npm run test:e2e
+
+npm run test:e2e                  # dev suite (no example production build needed)
+
+(cd examples/basic && npm run build)
+npm run test:e2e:prod             # production suite (preview build)
 ```
 
-Playwright starts the example's Vite dev server automatically, so you do not need to run `npm run dev` yourself and the example production build is not required for E2E. See `playwright.config.ts` for the browser and server setup. CI runs unit tests, the package build, and the example `typecheck`/`build` on React 18.3.1 and React 19.x. On the React 19.x leg only, CI installs bundled Chromium and runs the Playwright E2E suite after the package and example builds.
+See `playwright.config.ts` and `playwright.prod.config.ts` for the browser and server setup. CI runs unit tests, the package build, and the example `typecheck`/`build` on React 18.3.1 and React 19.x. On the React 19.x leg only, CI installs bundled Chromium and runs both `npm run test:e2e` and `npm run test:e2e:prod` after the package and example builds.
 
 ## Contributing
 
-Contributions are welcome! Please:
+Contributions are welcome! Node `^22.12.0 || ^24.0.0 || >=26.0.0` is required for the Vitest 5 test suite; CI uses Node 24 (see [Requirements](#requirements)). Please:
 
 1. Fork the repository
 2. Create a feature branch
 3. Make your changes
 4. Run `npm run typecheck`, `npm test`, and `npm run build` to verify
 5. If you touched the example, run `npm run typecheck` and `npm run build` in `examples/basic`
-6. Run `npm run test:e2e` if you touched the example, workers, or React 19 `<Activity>` behavior (see [Testing](#testing))
+6. Run `npm run test:e2e` if you touched the example, workers, WASM loading, or React 19 `<Activity>` behavior; also build the example and run `npm run test:e2e:prod` if you touched WASM loading, build configuration, or bundling (see [Testing](#testing))
 7. Submit a pull request
 
-CI runs the test, build, and example checks against React 18.3.1 and React 19.x, with browser E2E on the React 19.x leg.
+CI runs the test, build, and example checks against React 18.3.1 and React 19.x. On the React 19.x leg it also runs the dev and production Playwright E2E suites in Chromium.
 
 ## License
 

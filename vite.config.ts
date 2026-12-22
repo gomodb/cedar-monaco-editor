@@ -1,23 +1,24 @@
 import { defineConfig } from 'vite';
-import wasm from 'vite-plugin-wasm';
-import topLevelAwait from 'vite-plugin-top-level-await';
 import { resolve } from 'path';
 
 export default defineConfig({
-  plugins: [wasm(), topLevelAwait()],
   build: {
+    // Keep the published library compatible with the same ES2020 baseline as
+    // the TypeScript output; Vite 8's default browser target is newer.
+    target: 'es2020',
     lib: {
-      entry: resolve(__dirname, 'src/index.ts'),
+      entry: resolve(import.meta.dirname, 'src/index.ts'),
       formats: ['es', 'cjs'],
       fileName: (format) => `cedar-monaco-editor.${format === 'es' ? 'js' : 'cjs'}`,
     },
-    rollupOptions: {
+    rolldownOptions: {
       external: [
         'react',
         'react-dom',
         'react/jsx-runtime',
         'monaco-editor',
         '@cedar-policy/cedar-wasm',
+        '@cedar-policy/cedar-wasm/web',
       ],
     },
   },

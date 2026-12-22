@@ -5,7 +5,7 @@ import type {
   SchemaValidateResponse,
 } from './cedar-schema.protocol';
 
-type CedarWasm = typeof import('@cedar-policy/cedar-wasm');
+type CedarWasm = typeof import('@cedar-policy/cedar-wasm/web');
 
 const ctx = self as unknown as { onmessage: ((event: MessageEvent) => void) | null; postMessage(msg: unknown): void };
 
@@ -52,7 +52,9 @@ ctx.onmessage = async (event: MessageEvent<CedarSchemaWorkerMessage>) => {
   const msg = event.data;
   if (msg.type === 'init') {
     try {
-      cedarWasm = await import('@cedar-policy/cedar-wasm');
+      const cedar = await import('@cedar-policy/cedar-wasm/web');
+      await cedar.default();
+      cedarWasm = cedar;
       ctx.postMessage({ type: 'init-response', ready: true });
     } catch {
       ctx.postMessage({ type: 'init-response', ready: false });

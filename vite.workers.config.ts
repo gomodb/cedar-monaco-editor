@@ -1,20 +1,18 @@
 import { defineConfig } from 'vite';
-import wasm from 'vite-plugin-wasm';
-import topLevelAwait from 'vite-plugin-top-level-await';
 import { resolve } from 'path';
 
 export default defineConfig({
-  plugins: [wasm(), topLevelAwait()],
   build: {
     emptyOutDir: false,
     outDir: 'dist/workers',
-    rollupOptions: {
+    target: 'es2020',
+    rolldownOptions: {
       input: {
-        'cedar-policy.worker': resolve(__dirname, 'src/workers/cedar-policy.worker.ts'),
-        'cedar-schema.worker': resolve(__dirname, 'src/workers/cedar-schema.worker.ts'),
-        'cedar-json.worker':   resolve(__dirname, 'src/workers/cedar-json.worker.ts'),
+        'cedar-policy.worker': resolve(import.meta.dirname, 'src/workers/cedar-policy.worker.ts'),
+        'cedar-schema.worker': resolve(import.meta.dirname, 'src/workers/cedar-schema.worker.ts'),
+        'cedar-json.worker':   resolve(import.meta.dirname, 'src/workers/cedar-json.worker.ts'),
       },
-      external: ['@cedar-policy/cedar-wasm'],
+      external: ['@cedar-policy/cedar-wasm', '@cedar-policy/cedar-wasm/web'],
       output: { entryFileNames: '[name].js', format: 'es' },
     },
   },

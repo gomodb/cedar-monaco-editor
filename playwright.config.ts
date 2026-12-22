@@ -17,6 +17,9 @@ const BASE_URL = `http://127.0.0.1:${PORT}`;
  */
 export default defineConfig({
   testDir: './e2e',
+  // Production-build specs live under e2e/production and are run by
+  // playwright.prod.config.ts (`npm run test:e2e:prod`) against `vite preview`.
+  testIgnore: ['production/**'],
   outputDir: 'test-results',
   timeout: 90_000,
   expect: {

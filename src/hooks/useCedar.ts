@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 
-type CedarWasmModule = typeof import('@cedar-policy/cedar-wasm');
+type CedarWasmModule = typeof import('@cedar-policy/cedar-wasm/web');
 
 export function useCedar() {
   const [isReady, setIsReady] = useState(false);
@@ -9,7 +9,9 @@ export function useCedar() {
 
   useEffect(() => {
     let cancelled = false;
-    import('@cedar-policy/cedar-wasm').then((mod) => {
+    import('@cedar-policy/cedar-wasm/web').then(async (mod) => {
+      if (cancelled) return;
+      await mod.default();
       if (cancelled) return;
       wasmRef.current = mod;
       setCedarVersion(mod.getCedarVersion());

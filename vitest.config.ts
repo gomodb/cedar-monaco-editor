@@ -9,7 +9,7 @@ export default defineConfig({
   resolve: {
     alias: {
       // monaco-editor@0.52 has no `main`/`exports`; give Vitest an explicit ESM entry.
-      'monaco-editor': resolve(__dirname, 'node_modules/monaco-editor/esm/vs/editor/editor.main.js'),
+      'monaco-editor': resolve(import.meta.dirname, 'node_modules/monaco-editor/esm/vs/editor/editor.main.js'),
     },
   },
 });

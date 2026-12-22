@@ -83,3 +83,9 @@ jobs:
       - name: Run browser E2E tests
         if: matrix.react == '19.x'
         run: npm run test:e2e
+      # Production-build E2E runs against `vite preview` of the example build
+      # above (port 5200). It guards bundled Cedar WASM initialization and
+      # worker/tree-shaking behavior that only shows up in production output.
+      - name: Run production browser E2E tests
+        if: matrix.react == '19.x'
+        run: npm run test:e2e:prod

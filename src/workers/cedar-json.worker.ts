@@ -1,7 +1,7 @@
 import type { CedarEditorDiagnostic, SchemaInput } from '../types';
 import type { CedarJsonWorkerMessage, ValidateRequest, ValidateResponse } from './cedar-json.protocol';
 
-type CedarWasm = typeof import('@cedar-policy/cedar-wasm');
+type CedarWasm = typeof import('@cedar-policy/cedar-wasm/web');
 type Schema = import('@cedar-policy/cedar-wasm').Schema;
 
 // Worker global scope — postMessage and onmessage are available globally
@@ -147,7 +147,9 @@ ctx.onmessage = async (event: MessageEvent<CedarJsonWorkerMessage>) => {
 
   if (msg.type === 'init') {
     try {
-      cedarWasm = await import('@cedar-policy/cedar-wasm');
+      const cedar = await import('@cedar-policy/cedar-wasm/web');
+      await cedar.default();
+      cedarWasm = cedar;
       ctx.postMessage({ type: 'init-response', ready: true });
     } catch {
       ctx.postMessage({ type: 'init-response', ready: false });
