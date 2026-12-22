@@ -9,8 +9,8 @@
  * and HTML language workers and all language definitions.
  *
  * Run the example build first:
- *   (cd examples/basic && npm run build)
- *   npm run check:bundle
+ *   (cd examples/basic && pnpm build)
+ *   pnpm check:bundle
  */
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
@@ -25,7 +25,7 @@ const MAX_RAW_BYTES = 12 * 1024 * 1024;
 const MAX_GZIP_BYTES = 3.2 * 1024 * 1024;
 
 if (!existsSync(assetsDir)) {
-  console.error('Example build not found. Run `npm run build` in examples/basic first.');
+  console.error('Example build not found. Run `pnpm build` in examples/basic first.');
   process.exit(1);
 }
 

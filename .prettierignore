@@ -10,8 +10,7 @@ test-results-prod
 *.tgz
 
 # Generated / package-manager files
-package-lock.json
-examples/basic/package-lock.json
+pnpm-lock.yaml
 .vscode
 
 # Documentation and non-code assets are maintained by hand

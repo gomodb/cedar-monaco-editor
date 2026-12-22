@@ -14,7 +14,7 @@
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "monaco-editor": "^0.58.0",
-    "@gomodb/cedar-monaco-editor": "file:../../"
+    "@gomodb/cedar-monaco-editor": "workspace:*"
   },
   "devDependencies": {
     "@types/react": "^19.3.4",

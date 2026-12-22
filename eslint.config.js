@@ -42,7 +42,7 @@ export default defineConfig([
         'error',
         { argsIgnorePattern: '^_', varsIgnorePattern: '^_', ignoreRestSiblings: true },
       ],
-      // 文件与函数的体积护栏：超阈值产生 warning；`npm run lint` 以
+      // 文件与函数的体积护栏：超阈值产生 warning；`pnpm lint` 以
       // --max-warnings 0 运行，因此新增 warning 会在 CI 中阻断合并。
       'max-lines': ['warn', { max: 400, skipBlankLines: true, skipComments: true }],
       'max-lines-per-function': ['warn', { max: 300, skipBlankLines: true, skipComments: true }],

@@ -18,52 +18,47 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: pnpm/setup@v1
         with:
-          node-version: '24.x'
-          cache: 'npm'
-          cache-dependency-path: |
-            package-lock.json
-            examples/basic/package-lock.json
-      - name: Install root dependencies
-        run: npm ci
+          runtime: node@24
+          cache: true
+          install: false
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile
       - name: Run tests
-        run: npm test
+        run: pnpm test
       - name: Lint
-        run: npm run lint
+        run: pnpm lint
       - name: Build package
-        run: npm run build
+        run: pnpm build
       - name: Check built package ESM SSR
-        run: npm run check:package
-      - name: Install example dependencies
-        working-directory: examples/basic
-        run: npm ci
+        run: pnpm check:package
       # The example consumes the local package from dist, so the root build
       # above must complete before these steps.
       - name: Typecheck example
         working-directory: examples/basic
-        run: npm run typecheck
+        run: pnpm typecheck
       - name: Build example
         working-directory: examples/basic
-        run: npm run build
+        run: pnpm build
       # Guard against importing the Monaco root entry, which would emit the
       # unused TS/CSS/HTML language workers and defeat tree-shaking.
       - name: Check example bundle uses tree-shaken Monaco workers
-        run: npm run check:bundle
+        run: pnpm check:bundle
       # Browser E2E runs against the example Vite dev server (port 5199).
       # The root build above supplies the local package that the example imports.
       - name: Cache Playwright browsers
         uses: actions/cache@v4
         with:
           path: ~/.cache/ms-playwright
-          key: ${{ runner.os }}-playwright-${{ hashFiles('package-lock.json') }}
+          key: ${{ runner.os }}-playwright-${{ hashFiles('pnpm-lock.yaml') }}
       - name: Install Playwright Chromium
-        run: npx playwright install --with-deps chromium
+        run: pnpm exec playwright install --with-deps chromium
       - name: Run browser E2E tests
-        run: npm run test:e2e
+        run: pnpm test:e2e
       # Production-build E2E runs against `vite preview` of the example build
       # above (port 5200). It guards bundled Cedar WASM initialization and
       # worker/tree-shaking behavior that only shows up in production output.
       - name: Run production browser E2E tests
-        run: npm run test:e2e:prod
+        run: pnpm test:e2e:prod

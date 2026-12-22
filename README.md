@@ -21,16 +21,18 @@ React components for editing [Cedar](https://www.cedarpolicy.com/) policies, sch
 - **React 19.2+** — Requires React 19.2 or newer (React 18 support removed); the Activity demo uses React 19.2's formal `<Activity>` support directly, and the owned Monaco adapter handles StrictMode double-mounts and `<Activity>` hide/show reconnects without leaking editors or models
 - **SSR-safe** — components render a sized loading placeholder on the server; neither Monaco editors nor workers are created during SSR
 - **Loading and error feedback** — shows a loading placeholder while an editor initializes and an error state plus optional `onError` callback when it cannot initialize
-- **Code quality** — ESLint 10 flat config with React Doctor's recommended rules (566 rules), React hooks rules, import sorting, and Prettier integration, plus Prettier 3; `npm run lint` (including Prettier diagnostics) runs in CI
+- **Code quality** — ESLint 10 flat config with React Doctor's recommended rules (566 rules), React hooks rules, import sorting, and Prettier integration, plus Prettier 3; `pnpm lint` (including Prettier diagnostics) runs in CI
 - **React Compiler compatible** — source components and hooks compile cleanly under the Oxc React Compiler; the compiler itself is not enabled in the build or CI
 
 ## Installation
 
 ```bash
-npm install @gomodb/cedar-monaco-editor monaco-editor @cedar-policy/cedar-wasm
+pnpm add @gomodb/cedar-monaco-editor monaco-editor @cedar-policy/cedar-wasm
 ```
 
 This installs the fork `@gomodb/cedar-monaco-editor`. The Cedar WASM peer dependency remains the upstream `@cedar-policy/cedar-wasm` package.
+
+With npm, the equivalent is `npm install @gomodb/cedar-monaco-editor monaco-editor @cedar-policy/cedar-wasm`. This repository itself is developed with pnpm (see [Requirements](#requirements)).
 
 The following peer dependencies are required. `react` and `react-dom` are normally already installed in your app.
 
@@ -41,7 +43,7 @@ The following peer dependencies are required. `react` and `react-dom` are normal
 | `monaco-editor` | `^0.58.0` |
 | `@cedar-policy/cedar-wasm` | `^4.16.0` |
 
-`@cedar-policy/cedar-wasm` ^4.16.0 is the minimum supported version: 4.16.0 fixes GHSA-c33x-vcv4-vg3g. With this range, `npm audit --omit=dev` reports 0 vulnerabilities.
+`@cedar-policy/cedar-wasm` ^4.16.0 is the minimum supported version: 4.16.0 fixes GHSA-c33x-vcv4-vg3g. With this range, `pnpm audit --prod --registry https://registry.npmjs.org/` reports 0 vulnerabilities. Because `monaco-editor` 0.58.0 pins `dompurify` 3.4.17, the workspace overrides it to the patched 3.5.x line in `pnpm-workspace.yaml`; the published library does not bundle Monaco or dompurify.
 
 `@monaco-editor/react` and `@monaco-editor/loader` are **not** dependencies or peer dependencies of this package — do not install them for this package. See [Migrating from `@monaco-editor/react`](#migrating-from-monaco-editorreact) if you are upgrading.
 
@@ -52,9 +54,11 @@ The following peer dependencies are required. `react` and `react-dom` are normal
 This fork is API-compatible with the upstream 0.5.0 line and publishes under the `@gomodb` npm scope. To switch from [`@cedar-policy/cedar-monaco-editor`](https://www.npmjs.com/package/@cedar-policy/cedar-monaco-editor):
 
 ```bash
-npm uninstall @cedar-policy/cedar-monaco-editor
-npm install @gomodb/cedar-monaco-editor monaco-editor @cedar-policy/cedar-wasm
+pnpm remove @cedar-policy/cedar-monaco-editor
+pnpm add @gomodb/cedar-monaco-editor monaco-editor @cedar-policy/cedar-wasm
 ```
+
+With npm, use `npm uninstall @cedar-policy/cedar-monaco-editor` and `npm install @gomodb/cedar-monaco-editor monaco-editor @cedar-policy/cedar-wasm` instead.
 
 Then update imports and worker subpaths from the upstream package name to the fork:
 
@@ -66,7 +70,8 @@ Keep `@cedar-policy/cedar-wasm` unchanged — it is a separate upstream package 
 ## Requirements
 
 - **Runtime**: React 19.2+ (`react`/`react-dom` `^19.2.0`; minimum 19.2.0 verified, dev/CI use 19.3.1), `monaco-editor` ^0.58.0, and `@cedar-policy/cedar-wasm` ^4.16.0 (peer dependencies); the package is ESM-only (see [Module Formats](#module-formats)); plus a bundler that supports Web Workers and WebAssembly assets. The example and E2E suite use Vite 8.4.5; see [Bundler Configuration](#bundler-configuration) for Vite 5 compatibility.
-- **Repository toolchain**: Vite 8.4.5 (root + example), Vitest 5.1.2, TypeScript 6.0.3 (`~6.0.3`, root + example), ESLint 10.17.0 (flat config) with typescript-eslint 8.77.0 and eslint-plugin-react-doctor 0.9.23, Prettier 3.10.3, and `@vitejs/plugin-react` 6.3.1 (example). TypeScript is pinned to `~6.0.3` because typescript-eslint 8.77 supports `<6.1`; TypeScript 7 would require a dual-compiler setup and is a future follow-up. Node `^22.12.0 || ^24.0.0 || >=26.0.0` is required by Vitest 5.1.2; Vite 8.4.5 alone supports `^20.19.0 || >=22.12.0`. CI and the current development environment use Node 24. The package itself declares no Node `engines` constraint, so consumers only need a Node version supported by their own build tooling.
+- **Package manager**: pnpm 12.30.1 or newer, enforced by `packageManager` (`pnpm@12.30.1`) and `engines.pnpm` (`>=12.30.1`). Root and `examples/basic` form one pnpm workspace with a single `pnpm-lock.yaml`; the example depends on the package via `workspace:*`. The Node requirement is unchanged.
+- **Repository toolchain**: Vite 8.4.5 (root + example), Vitest 5.1.2, TypeScript 6.0.3 (`~6.0.3`, root + example), ESLint 10.17.0 (flat config) with typescript-eslint 8.77.0 and eslint-plugin-react-doctor 0.9.23, Prettier 3.10.3, and `@vitejs/plugin-react` 6.3.1 (example). TypeScript is pinned to `~6.0.3` because typescript-eslint 8.77 supports `<6.1`; TypeScript 7 would require a dual-compiler setup and is a future follow-up. Node `^22.12.0 || ^24.0.0 || >=26.0.0` is required by Vitest 5.1.2; Vite 8.4.5 alone supports `^20.19.0 || >=22.12.0`. CI and the current development environment use Node 24. The package declares no Node `engines` constraint, so npm consumers only need a Node version supported by their own build tooling; pnpm users should use pnpm 12.30.1+ as required by `engines.pnpm`.
 
 ## Setup
 
@@ -370,8 +375,8 @@ import react from '@vitejs/plugin-react';
 export default defineConfig({
   plugins: [react()],
   resolve: {
-    // Deduplicate when consuming the package through a local file: link
-    // (for example the repo's examples/basic app); harmless otherwise.
+    // Deduplicate when consuming the package through a workspace link or a
+    // local file: alias (for example the repo's examples/basic app).
     dedupe: ['monaco-editor', 'react', 'react-dom'],
   },
   optimizeDeps: {
@@ -393,7 +398,7 @@ Notes:
 - The repository's Vite 8 configs use `rolldownOptions` (Vite 8's replacement for `rollupOptions`) and `import.meta.dirname` (replacing `__dirname`).
 - The library build externalizes `monaco-editor` and its tree-shakeable subpaths; the library and worker builds externalize `@cedar-policy/cedar-wasm` and `@cedar-policy/cedar-wasm/web`, so your app's Vite build resolves and bundles one copy of each.
 - Keep `optimizeDeps.include` in sync with the tree-shakeable Monaco imports. Listing the root `monaco-editor` entry there pre-bundles every language definition; the three subpaths above pre-bundle only what the example uses.
-- The `resolve.dedupe` entry matters when the package is linked locally with `file:` in a monorepo or workspace (as `examples/basic` is with `file:../../`): the app and the repository root can each provide `monaco-editor` and React, and Vite would otherwise bundle two copies. Deduplicating `monaco-editor`, `react`, and `react-dom` makes the app and the package share one instance.
+- The `resolve.dedupe` entry matters when the package is consumed through a workspace link (`workspace:*`, as `examples/basic` uses) or a local `file:` alias: the app and the repository root can each provide `monaco-editor` and React, and Vite would otherwise bundle two copies. Deduplicating `monaco-editor`, `react`, and `react-dom` makes the app and the package share one instance.
 
 ### Monaco 0.58 bundle profile
 
@@ -409,7 +414,7 @@ Measured on the example production build (`examples/basic/dist`):
 
 Historical note: an earlier 0.5.0 build that temporarily included a third fallback demo page and per-editor Cedar workers measured 27 files / 9.46 MiB raw / 2.81 MiB gzip, with initial editor assets around 1.07 MiB gzip versus about 0.89 MiB for 0.52.2 (fallback-entry preload plus Monaco 0.58 growth). That fallback page and the per-editor workers were removed in the `CedarProvider`/unified-worker architecture; the current example is back to two pages (`index.html` + `activity.html`) with one shared `cedar.worker`, and its production HTML preloads only the Monaco chunk and CSS (no fallback entry).
 
-`npm run check:bundle` inspects `examples/basic/dist` after the example build: it reports the total file count, raw size, and gzip size; requires the `editor`, `json`, and `cedar` worker bundles; rejects unexpected `ts`, `css`, or `html` workers (or any other unexpected worker); and enforces a budget of 12 MiB raw / 3.2 MiB gzip. CI runs it on the React 19 leg after the example build.
+`pnpm check:bundle` inspects `examples/basic/dist` after the example build: it reports the total file count, raw size, and gzip size; requires the `editor`, `json`, and `cedar` worker bundles; rejects unexpected `ts`, `css`, or `html` workers (or any other unexpected worker); and enforces a budget of 12 MiB raw / 3.2 MiB gzip. CI runs it on the React 19 leg after the example build.
 
 Importing individual editor features instead of `monaco-editor/features/register.all` did not reduce total bundle size while the JSON language feature is installed (the JSON mode pulls in many editor contributions anyway) and makes command palette/format behavior fragile. The all-features entry is the intended setup; the large savings come from omitting the other language definitions and their workers.
 
@@ -417,7 +422,7 @@ Deferring `monaco-editor/languages/features/json/register` was evaluated and not
 
 ### Cedar WASM loading
 
-The shared Cedar worker loads `@cedar-policy/cedar-wasm/web` and awaits its default initializer (`await mod.default()`); you do not need to import the `/web` entry yourself, and neither editors nor `useCedar` load WASM on the main thread. The `/web` entry is required for Vite 8/Rolldown production builds: the default `@cedar-policy/cedar-wasm` ESM entry initializes WASM through import side effects, but its `sideEffects` field only lists `./snippets/*`, so Rolldown can tree-shake the default entry out of a production bundle. Importing `/web` and awaiting initialization explicitly keeps Cedar WASM reachable and initialized before the worker reports `ready: true`. The production E2E suite (`npm run test:e2e:prod`) asserts that diagnostics come from real Cedar WASM (not a "Cedar wasm not initialized" fallback).
+The shared Cedar worker loads `@cedar-policy/cedar-wasm/web` and awaits its default initializer (`await mod.default()`); you do not need to import the `/web` entry yourself, and neither editors nor `useCedar` load WASM on the main thread. The `/web` entry is required for Vite 8/Rolldown production builds: the default `@cedar-policy/cedar-wasm` ESM entry initializes WASM through import side effects, but its `sideEffects` field only lists `./snippets/*`, so Rolldown can tree-shake the default entry out of a production bundle. Importing `/web` and awaiting initialization explicitly keeps Cedar WASM reachable and initialized before the worker reports `ready: true`. The production E2E suite (`pnpm test:e2e:prod`) asserts that diagnostics come from real Cedar WASM (not a "Cedar wasm not initialized" fallback).
 
 ### Vite 5 compatibility
 
@@ -463,7 +468,7 @@ Version 0.5.0 is a breaking release: it requires React 19.2+, is ESM-only, moves
 
 Version 0.4.0 replaced the `@monaco-editor/react` wrapper with a self-owned thin adapter around `monaco-editor` and added React 19 support; 0.5.0 moved to `CedarProvider` and a shared Cedar worker.
 
-1. **Remove the wrapper.** Run `npm uninstall @monaco-editor/react` (and remove `@monaco-editor/loader` too if you installed it directly). Neither package is a dependency or peer dependency anymore. Keep `monaco-editor` and `@cedar-policy/cedar-wasm` installed.
+1. **Remove the wrapper.** Run `pnpm remove @monaco-editor/react` (or `npm uninstall @monaco-editor/react`) and remove `@monaco-editor/loader` too if you installed it directly. Neither package is a dependency or peer dependency anymore. Keep `monaco-editor` and `@cedar-policy/cedar-wasm` installed.
 2. **Delete `loader.config(...)` calls.** The package no longer uses `@monaco-editor/loader`. You always pass your local Monaco instance to [`CedarProvider`](#cedarprovider); the editor adapter registers the Cedar languages and formatter before creating its first model.
 3. **Configure local Monaco workers.** `@monaco-editor/react` could load Monaco from a CDN automatically. That no longer happens: Monaco is always your local `monaco-editor` dependency. Configure `self.MonacoEnvironment` for Monaco's editor and JSON workers as shown in [Setup](#setup).
 4. **Wrap your app in `CedarProvider`.** Bundle the single `cedar.worker` and provide `monaco` + `workerFactory` at your app root; validation and formatting for all editors and `useCedar` share that worker. See [Setup](#setup).
@@ -471,92 +476,89 @@ Version 0.4.0 replaced the `@monaco-editor/react` wrapper with a self-owned thin
 
 ## Example
 
-A full working example is in [`examples/basic`](./examples/basic). It owns its Monaco setup in [`examples/basic/src/monaco.ts`](./examples/basic/src/monaco.ts) (tree-shakeable `monaco-editor/editor` + features + JSON feature, `jsonDefaults` validation disabled, Monaco editor/JSON workers, and one bundled `cedar.worker`), wraps the app in `<CedarProvider>` in `main.tsx` and `activity.tsx`, and runs with React 19.2+ and StrictMode. It also includes a React 19.2 `<Activity>` demo at `examples/basic/activity.html` (served at `/activity.html`) that imports `<Activity>` directly from React. Both pages are included in the example's two-page production build alongside `index.html`. Because the example consumes the package through a local `file:../../` link, its `vite.config.ts` sets `resolve.dedupe: ['monaco-editor', 'react', 'react-dom']` so the app and the package share one copy of Monaco and React (see [Bundler Configuration](#bundler-configuration)).
+A full working example is in [`examples/basic`](./examples/basic). It owns its Monaco setup in [`examples/basic/src/monaco.ts`](./examples/basic/src/monaco.ts) (tree-shakeable `monaco-editor/editor` + features + JSON feature, `jsonDefaults` validation disabled, Monaco editor/JSON workers, and one bundled `cedar.worker`), wraps the app in `<CedarProvider>` in `main.tsx` and `activity.tsx`, and runs with React 19.2+ and StrictMode. It also includes a React 19.2 `<Activity>` demo at `examples/basic/activity.html` (served at `/activity.html`) that imports `<Activity>` directly from React. Both pages are included in the example's two-page production build alongside `index.html`. The example is a workspace package (`examples/basic`) that depends on this package via `workspace:*`; its `vite.config.ts` sets `resolve.dedupe: ['monaco-editor', 'react', 'react-dom']` so the app and the package share one copy of Monaco and React (see [Bundler Configuration](#bundler-configuration)).
 
-The example consumes the local package build, so build the library first:
+The example consumes the local package build, so build the library first. `pnpm install` at the repository root installs both the root package and the example workspace:
 
 ```bash
 # From the repository root
-npm ci
-npm run build
+pnpm install
+pnpm build
 
 # Then run the example
-cd examples/basic
-npm ci
-npm run typecheck
-npm run dev
+pnpm --dir examples/basic typecheck
+pnpm --dir examples/basic dev
 ```
 
 The example also has a production build (`index.html` + `activity.html`) and a preview script; the production E2E suite runs against this output:
 
 ```bash
-npm run build
-npm run preview
+pnpm --dir examples/basic build
+pnpm --dir examples/basic preview
 ```
 
-After building, run `npm run check:bundle` from the repository root to validate the emitted worker set and bundle-size budget (see [Testing](#testing)).
+After building, run `pnpm check:bundle` from the repository root to validate the emitted worker set and bundle-size budget (see [Testing](#testing)).
 
 ## Testing
 
-The repository is developed and tested on Node 24 (CI). Vitest 5.1.2 requires Node `^22.12.0 || ^24.0.0 || >=26.0.0`; Vite 8.4.5 alone supports `^20.19.0 || >=22.12.0`. Use a Node version supported by Vitest when running this repo's tests (see [Requirements](#requirements)).
+The repository is developed and tested on Node 24 (CI) with pnpm 12.30.1+. Vitest 5.1.2 requires Node `^22.12.0 || ^24.0.0 || >=26.0.0`; Vite 8.4.5 alone supports `^20.19.0 || >=22.12.0`. Run `pnpm install` once at the repository root; the workspace install includes `examples/basic` (see [Requirements](#requirements)).
 
 ```bash
-npm test               # Vitest unit/component tests (33 tests)
-npm run typecheck      # TypeScript 6 check (tsc 6.0.3)
-npm run lint           # ESLint 10 flat config, zero warnings
-npm run lint:fix       # ESLint autofix
-npm run format:check   # Prettier check
-npm run format         # Prettier write
-npm run build          # Vite 8 library/worker builds + declarations
-npm run check:package  # built ESM exports + SSR render
+pnpm test               # Vitest unit/component tests (33 tests)
+pnpm typecheck          # TypeScript 6 check (tsc 6.0.3)
+pnpm lint               # ESLint 10 flat config, zero warnings
+pnpm lint:fix           # ESLint autofix
+pnpm format:check       # Prettier check
+pnpm format             # Prettier write
+pnpm build              # Vite 8 library/worker builds + declarations
+pnpm check:package      # built ESM exports + SSR render
 ```
 
-`npm run build` emits the ESM library bundle and the single Cedar worker (`dist/workers/cedar.worker.js`) with Vite 8, and generates TypeScript declarations using `tsconfig.build.json`. That config extends `tsconfig.json` (which sets `rootDir: "src"`) and excludes `src/__tests__`, so test declarations are not published in `dist`.
+`pnpm build` emits the ESM library bundle and the single Cedar worker (`dist/workers/cedar.worker.js`) with Vite 8, and generates TypeScript declarations using `tsconfig.build.json`. That config extends `tsconfig.json` (which sets `rootDir: "src"`) and excludes `src/__tests__`, so test declarations are not published in `dist`.
 
-The current release build is a single ESM library bundle of about 20 kB (5.72 kB gzip) plus one Cedar worker of about 5.7 kB, alongside the TypeScript declarations.
+The current release build is a single ESM library bundle of about 20 kB (5.72 kB gzip) plus one Cedar worker of about 5.7 kB, alongside the TypeScript declarations. `pnpm pack` produces a 24-file tarball containing `dist`, `README.md`, `LICENSE`, and `NOTICE`.
 
-`npm run check:package` imports the built ESM entry, asserts the package is ESM-only (no `dist/cedar-monaco-editor.cjs` and no `require` export), checks the public exports (`CedarProvider`, editors, `useCedar`, `registerCedarLanguages`, `VERSION`), verifies `VERSION` matches `package.json`, and server-renders each editor placeholder. CI runs the `Check built package ESM SSR` step after the package build on the React 19 leg.
+`pnpm check:package` imports the built ESM entry, asserts the package is ESM-only (no `dist/cedar-monaco-editor.cjs` and no `require` export), checks the public exports (`CedarProvider`, editors, `useCedar`, `registerCedarLanguages`, `VERSION`), verifies `VERSION` matches `package.json`, and server-renders each editor placeholder. CI runs the `Check built package ESM SSR` step after the package build on the React 19 leg.
 
-After building the example, `npm run check:bundle` validates the tree-shaken Monaco output: it inspects `examples/basic/dist`, reports total file count/raw/gzip size, requires the `editor`, `json`, and `cedar` workers, rejects unexpected `ts`, `css`, `html`, or other workers, and enforces a 12 MiB raw / 3.2 MiB gzip budget. CI runs it on the React 19 leg after the example build.
+After building the example (`pnpm --dir examples/basic build`), `pnpm check:bundle` validates the tree-shaken Monaco output: it inspects `examples/basic/dist`, reports total file count/raw/gzip size, requires the `editor`, `json`, and `cedar` workers, rejects unexpected `ts`, `css`, `html`, or other workers, and enforces a 12 MiB raw / 3.2 MiB gzip budget. CI runs it on the React 19 leg after the example build.
 
 ### Linting and formatting
 
-The repository uses ESLint 10's flat config (`eslint.config.js`, adapted from `cuiyu/web` with TanStack-specific rules omitted) and Prettier 3. `npm run lint` runs `eslint . --max-warnings 0`; `npm run lint:fix` applies ESLint autofixes; `npm run format` rewrites files with Prettier and `npm run format:check` verifies formatting without writing.
+The repository uses ESLint 10's flat config (`eslint.config.js`, adapted from `cuiyu/web` with TanStack-specific rules omitted) and Prettier 3. `pnpm lint` runs `eslint . --max-warnings 0`; `pnpm lint:fix` applies ESLint autofixes; `pnpm format` rewrites files with Prettier and `pnpm format:check` verifies formatting without writing.
 
-- Linting combines `@eslint/js` recommended, `typescript-eslint` recommended, `eslint-plugin-react-hooks` flat recommended, `simple-import-sort` for imports/exports, and `eslint-plugin-react-doctor`'s `recommended` config (566 rules). React Doctor is enabled globally in `eslint.config.js` and ordered before Prettier so formatting resolves last. No type-aware ESLint rules are enabled; `npm run typecheck` (`tsc --noEmit`) owns type checking.
+- Linting combines `@eslint/js` recommended, `typescript-eslint` recommended, `eslint-plugin-react-hooks` flat recommended, `simple-import-sort` for imports/exports, and `eslint-plugin-react-doctor`'s `recommended` config (566 rules). React Doctor is enabled globally in `eslint.config.js` and ordered before Prettier so formatting resolves last. No type-aware ESLint rules are enabled; `pnpm typecheck` (`tsc --noEmit`) owns type checking.
 - `eslint-plugin-react-doctor` is pinned to exactly `0.9.23` as a devDependency; it is not shipped in the published package. Its license is Modified MIT (it adds prior-written-permission requirements for using the code as AI training/fine-tuning/evaluation data and for selling or offering a substantially derived hosted/managed service); this was reviewed and accepted for dev-only lint usage.
 - `eslint-plugin-react-refresh` is scoped to `examples/basic/src/**`; the library entry exports components, hooks, constants, and types and is not a Fast Refresh boundary.
-- `max-lines` (400) and `max-lines-per-function` (300) are warnings for production source only (tests and E2E are exempt). Because `lint` runs with `--max-warnings 0`, any new warning fails CI. Underscore-prefixed unused parameters/variables are allowed.
+- `max-lines` (400) and `max-lines-per-function` (300) are warnings for production source only (tests and E2E are exempt). Because `pnpm lint` runs with `--max-warnings 0`, any new warning fails CI. Underscore-prefixed unused parameters/variables are allowed.
 - Prettier uses `.prettierrc`: single quotes, semicolons, trailing commas (`all`), a 100-column print width, and always-parenthesized arrow parameters. `.prettierignore` excludes dependencies/build output, lockfiles, documentation (`*.md`), HTML, YAML, and `.vscode`.
-- Formatting violations are also reported through `eslint-plugin-prettier` during `npm run lint`, so CI's Lint step enforces them; `npm run format:check` is a fast standalone local check.
+- Formatting violations are also reported through `eslint-plugin-prettier` during `pnpm lint`, so CI's Lint step enforces them; `pnpm format:check` is a fast standalone local check.
 - React Doctor findings fixed in the example/tests: stable diagnostic keys in `examples/basic/src/App.tsx` and `examples/basic/src/activity.tsx` (array-index keys removed), and an `async`/`await` click handler in the adapter test replacing a floating `.then`.
 - `react-you-might-not-need-an-effect` was evaluated but is **not** introduced: it reported 5 false-positive errors in `MonacoEditor` (`no-adjust-state-on-prop-change`, `no-external-store-subscription`, `no-event-handler`) and overlaps effect rules already enforced by React Doctor. It is deferred and not part of v1.
 
 ### Browser E2E
 
-Playwright tests live in [`e2e/`](./e2e) and run in Chromium. Both suites start their own server through Playwright:
+Playwright tests live in [`e2e/`](./e2e) and run in Chromium. Both suites start their own server through Playwright using the workspace pnpm scripts (`pnpm run dev` for the dev suite and `pnpm run preview` for the production suite):
 
-- **Dev suite (`npm run test:e2e`, 7 tests)** — `playwright.config.ts` runs the example's Vite dev server on `127.0.0.1:5199` serving `/` and `/activity.html`, and ignores `e2e/production/`. It covers the example main page (4 tests: real Monaco rendering, Policy/Schema/Entities/Context tabs on both sample pages, invalid-policy diagnostics, and invalid content/diagnostics surviving a tab round trip), the React 19.2 `<Activity>` demo, Format Document (`Shift+Alt+F`) policy formatting, and the JSON editor's Cedar diagnostic. Worker assertions verify the unified `/cedar.worker` and that the removed per-editor `cedar-policy`/`cedar-schema`/`cedar-json` workers never load. The JSON test asserts a single `.squiggly-error` marker (Monaco JSON diagnostics are disabled in `examples/basic/src/monaco.ts`) and that `editor.worker` + `json.worker` still load for Monaco while validation uses `cedar.worker`.
-- **Production suite (`npm run test:e2e:prod`, 2 tests)** — `playwright.prod.config.ts` runs `e2e/production/` against `vite preview` of `examples/basic/dist` on `127.0.0.1:5200`. It requires the example production build and covers the production main page (real bundled-worker Cedar diagnostics) and the production React 19.2 Activity hide/show flow; both assert the unified bundled `cedar.worker` and no legacy Cedar workers.
+- **Dev suite (`pnpm test:e2e`, 7 tests)** — `playwright.config.ts` runs the example's Vite dev server on `127.0.0.1:5199` serving `/` and `/activity.html`, and ignores `e2e/production/`. It covers the example main page (4 tests: real Monaco rendering, Policy/Schema/Entities/Context tabs on both sample pages, invalid-policy diagnostics, and invalid content/diagnostics surviving a tab round trip), the React 19.2 `<Activity>` demo, Format Document (`Shift+Alt+F`) policy formatting, and the JSON editor's Cedar diagnostic. Worker assertions verify the unified `/cedar.worker` and that the removed per-editor `cedar-policy`/`cedar-schema`/`cedar-json` workers never load. The JSON test asserts a single `.squiggly-error` marker (Monaco JSON diagnostics are disabled in `examples/basic/src/monaco.ts`) and that `editor.worker` + `json.worker` still load for Monaco while validation uses `cedar.worker`.
+- **Production suite (`pnpm test:e2e:prod`, 2 tests)** — `playwright.prod.config.ts` runs `e2e/production/` against `vite preview` of `examples/basic/dist` on `127.0.0.1:5200`. It requires the example production build and covers the production main page (real bundled-worker Cedar diagnostics) and the production React 19.2 Activity hide/show flow; both assert the unified bundled `cedar.worker` and no legacy Cedar workers.
 
 The Activity demo at `examples/basic/activity.html` hides and shows the policy editor inside React 19.2's `<Activity>` (imported directly from `react`; there is no availability probing or React 18 fallback). Hiding runs editor effect cleanups (disposing the Monaco editor/model) while the provider-owned shared Cedar worker remains available; showing recreates the editor and recomputes diagnostics from the same worker. The invalid policy and its validation errors survive the round trip. Activity unit and E2E tests run unconditionally; nothing is skipped.
 
-Make sure the library is built and the example dependencies are installed (see [Example](#example)), and install Chromium for Playwright if you have not already. The production suite additionally needs the example production build:
+Make sure the workspace is installed and the library is built (see [Example](#example)), and install Chromium for Playwright if you have not already. The production suite additionally needs the example production build:
 
 ```bash
-npm ci
-npm run build
-(cd examples/basic && npm ci)
-npx playwright install chromium   # or run with PLAYWRIGHT_CHANNEL=chrome to use system Chrome
+pnpm install --frozen-lockfile
+pnpm build
+pnpm exec playwright install --with-deps chromium   # or run with PLAYWRIGHT_CHANNEL=chrome to use system Chrome
 
-npm run test:e2e                  # dev suite (no example production build needed)
+pnpm test:e2e                     # dev suite (no example production build needed)
 
-(cd examples/basic && npm run build)
-npm run check:bundle              # validate emitted workers + bundle budget
-npm run test:e2e:prod             # production suite (preview build)
+pnpm --dir examples/basic build
+pnpm check:bundle                 # validate emitted workers + bundle budget
+pnpm test:e2e:prod                # production suite (preview build)
 ```
 
-See `playwright.config.ts` and `playwright.prod.config.ts` for the browser and server setup. CI runs a single React 19 leg (currently React 19.3.1, Node 24): unit tests (all 33 tests, no skips), `npm run lint` (after tests), the package build, `npm run check:package`, the example `typecheck`/`build`, and `npm run check:bundle`, then installs bundled Chromium and runs both `npm run test:e2e` and `npm run test:e2e:prod` after the package and example builds. Current React 19.3.1 `check:bundle` is 13 files / 9.44 MiB raw / 2.80 MiB gzip. The minimum supported React 19.2.0 was also verified with the same checks: lint, 33 unit tests, typecheck, build, `check:package`, example typecheck/build, `check:bundle` (13 files / 9.42 MiB raw / 2.79 MiB gzip), dev E2E 7, and production E2E 2.
+See `playwright.config.ts` and `playwright.prod.config.ts` for the browser and server setup. CI runs a single React 19 leg (currently React 19.3.1, Node 24) using `actions/checkout@v7`, `pnpm/setup@v1` (installs Node 24 and pnpm, caches the pnpm store), and `pnpm install --frozen-lockfile` (the workspace install covers `examples/basic`): unit tests (all 33 tests, no skips), `pnpm lint` (after tests), `pnpm build`, `pnpm check:package`, `pnpm --dir examples/basic typecheck`, `pnpm --dir examples/basic build`, and `pnpm check:bundle`, then installs bundled Chromium (`pnpm exec playwright install --with-deps chromium`) and runs both `pnpm test:e2e` and `pnpm test:e2e:prod` after the package and example builds. Current React 19.3.1 `check:bundle` is 13 files / 9.44 MiB raw / 2.80 MiB gzip. The minimum supported React 19.2.0 was also verified with the same checks: lint, 33 unit tests, typecheck, build, `check:package`, example typecheck/build, `check:bundle` (13 files / 9.42 MiB raw / 2.79 MiB gzip), dev E2E 7, and production E2E 2.
 
 ## React Compiler compatibility
 
@@ -570,17 +572,17 @@ An audit with `oxc-transform-react` 0.156.0 (`reportDiagnostics`) reproduced thr
 
 ## Contributing
 
-Contributions are welcome! Node `^22.12.0 || ^24.0.0 || >=26.0.0` is required for the Vitest 5 test suite; CI uses Node 24 (see [Requirements](#requirements)). Please:
+Contributions are welcome! Node `^22.12.0 || ^24.0.0 || >=26.0.0` and pnpm 12.30.1+ are required; CI uses Node 24 and pnpm 12.30.1 (see [Requirements](#requirements)). Run `pnpm install` at the repository root — the workspace install includes `examples/basic`. Please:
 
 1. Fork [gomodb/cedar-monaco-editor](https://github.com/gomodb/cedar-monaco-editor)
 2. Create a feature branch
 3. Make your changes
-4. Run `npm run typecheck`, `npm run lint`, `npm run format:check`, `npm test`, `npm run build`, and `npm run check:package` to verify (use `npm run lint:fix`/`npm run format` to auto-fix locally)
-5. If you touched the example, run `npm run typecheck` and `npm run build` in `examples/basic`, then `npm run check:bundle` from the repository root; root `lint`/`format:check` also cover the example sources
-6. Run `npm run test:e2e` if you touched the example, the provider, the Cedar worker/service, Monaco imports, or React 19.2 `<Activity>` behavior; also build the example and run `npm run test:e2e:prod` if you touched the worker/WASM loading, build configuration, Monaco imports, or bundling (see [Testing](#testing))
+4. Run `pnpm typecheck`, `pnpm lint`, `pnpm format:check`, `pnpm test`, `pnpm build`, and `pnpm check:package` to verify (use `pnpm lint:fix`/`pnpm format` to auto-fix locally)
+5. If you touched the example, run `pnpm --dir examples/basic typecheck` and `pnpm --dir examples/basic build`, then `pnpm check:bundle` from the repository root; root `lint`/`format:check` also cover the example sources
+6. Run `pnpm test:e2e` if you touched the example, the provider, the Cedar worker/service, Monaco imports, or React 19.2 `<Activity>` behavior; also build the example and run `pnpm test:e2e:prod` if you touched the worker/WASM loading, build configuration, Monaco imports, or bundling (see [Testing](#testing))
 7. Submit a pull request
 
-CI runs the test, lint, build, package SSR, example, and bundle checks on a single React 19 leg (currently React 19.3.1; minimum React 19.2.0 verified) and then runs the dev and production Playwright E2E suites in Chromium.
+CI runs `pnpm install --frozen-lockfile` and then the test, lint, build, package SSR, example, and bundle checks on a single React 19 leg (currently React 19.3.1; minimum React 19.2.0 verified), followed by the dev and production Playwright E2E suites in Chromium.
 
 ## License
 

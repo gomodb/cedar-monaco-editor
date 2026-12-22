@@ -2,61 +2,107 @@
 
 This package is published as [`@gomodb/cedar-monaco-editor`](https://www.npmjs.com/package/@gomodb/cedar-monaco-editor) from the [gomodb/cedar-monaco-editor](https://github.com/gomodb/cedar-monaco-editor) repository. Publishing runs automatically when a GitHub Release is published.
 
+The repository is a pnpm workspace: the root package and `examples/basic` share one `pnpm-lock.yaml`, and the example depends on the package via `workspace:*`. Releases are built and published from the workspace root; `pnpm install --frozen-lockfile` installs both the root and the example.
+
 This repository is a community fork of [`cedar-policy/cedar-monaco-editor`](https://github.com/cedar-policy/cedar-monaco-editor); see [NOTICE](./NOTICE) and [README.md](./README.md) for attribution and fork details. The release process below applies only to this fork's `@gomodb` package, not to the upstream package.
 
 ## How publishing is wired up
 
 - The package is published under the `@gomodb` npm org as `@gomodb/cedar-monaco-editor`.
+- **Minimum tooling:** pnpm 12.30.1 or newer (`packageManager: pnpm@12.30.1`, `engines.pnpm: >=12.30.1`) and Node 24 in CI. The repository previously used npm; npm lockfiles were removed in favor of the single `pnpm-lock.yaml`.
 - Authentication uses [npm trusted publishing](https://docs.npmjs.com/trusted-publishers): the `@gomodb/cedar-monaco-editor` package on npmjs.com must be configured to trust this repository's `.github/workflows/publish.yml` workflow via GitHub's OIDC. No `NPM_TOKEN` secret is used or supported.
   - Trusted publisher settings: **GitHub Actions**, organization `gomodb`, repository `cedar-monaco-editor`, workflow `publish.yml`.
-- Trusted publishing requires **npm CLI >= 11.5.1 on Node >= 22.14**. The workflow uses Node 24; verify `npm --version` locally before any manual command.
-- `publishConfig` in `package.json` pins `access: public` and `provenance: true`, so every workflow publish is public and carries an [npm provenance attestation](https://docs.npmjs.com/generating-provenance-statements) linking the tarball back to the exact workflow run that built it.
+  - Trusted publishing is performed by pnpm 12.30.1+; the earlier npm CLI >= 11.5.1 requirement is no longer needed. CI uses Node 24 via `pnpm/setup@v1` (which installs Node 24 and pnpm and caches the pnpm store).
+- `publishConfig` in `package.json` pins `access: public`, `registry: https://registry.npmjs.org/`, and `provenance: true`, so every workflow publish is public and carries an [npm provenance attestation](https://docs.npmjs.com/generating-provenance-statements) linking the tarball back to the exact workflow run that built it.
 - The workflow triggers on GitHub Release `published` events only — pushing a tag alone does not publish. A job-level guard (`github.repository == 'gomodb/cedar-monaco-editor'`) prevents forks from publishing, and the job has a 15-minute timeout.
-- The publish job runs `npm ci`, `npm test`, `npm run lint`, `npm run build`, `npm run check:package`, and then `npm publish`. The package `files` list includes `dist`, `README.md`, `LICENSE`, and `NOTICE`.
+- Workflow steps: `actions/checkout@v7`, `pnpm/setup@v1` (installs Node 24 and pnpm, caches the pnpm store keyed on `pnpm-lock.yaml`), `pnpm install --frozen-lockfile`, `pnpm test`, `pnpm lint`, `pnpm build`, `pnpm check:package`, and `pnpm publish --no-git-checks`.
+- The package `files` list includes `dist`, `README.md`, `LICENSE`, and `NOTICE`. A built tarball from `pnpm pack` currently contains 24 files.
 
 ## First publish bootstrap
 
-`@gomodb/cedar-monaco-editor` is a new package, and npm trusted publishing cannot authenticate a first publish until the package exists on npmjs.com and a trusted publisher is configured. Prefer a pending trusted publisher if your npm account/org exposes it:
+`@gomodb/cedar-monaco-editor` is a new package. npm currently does not support configuring a trusted publisher for a package that has never been published, so **one manual bootstrap publish is required**. See npm documentation issue [#1926](https://github.com/npm/documentation/issues/1926) for the current limitation.
 
-1. On npmjs.com, add a pending trusted publisher for `@gomodb/cedar-monaco-editor` with **GitHub Actions**, org `gomodb`, repo `cedar-monaco-editor`, workflow `publish.yml`.
-2. Publish the first release through the GitHub Release workflow so it uses OIDC and provenance from the start.
+Because this repository publishes from a GitHub Release workflow, the cleanest path is to create the package record with a placeholder, then let the workflow publish the real `0.5.0`:
 
-If a pending trusted publisher is not available, use a one-time manual bootstrap publish:
+1. Bootstrap the package with a placeholder in a temporary worktree/copy (see [Creating a placeholder](#creating-a-placeholder)), so the real version remains unclaimed.
+2. Verify the package exists (`pnpm view @gomodb/cedar-monaco-editor versions dist-tags`), then configure the trusted publisher on npmjs.com: **GitHub Actions**, organization `gomodb`, repository `cedar-monaco-editor`, workflow `publish.yml`, no environment unless you add one to the workflow. Allow `npm publish` (not stage-only).
+3. A newly created trusted-publisher configuration must complete a successful publish within **2 days** or it expires. Within that window, publish the real `0.5.0` through the GitHub Release workflow (`v0.5.0` tag, target `main`); it will use OIDC/provenance.
+4. Verify the npm page/provenance, `pnpm view @gomodb/cedar-monaco-editor version dist-tags`, and that the tarball includes `dist`, `NOTICE`, `LICENSE`, and `README.md`. Optionally deprecate the placeholder.
 
-1. In a clean checkout at the release commit, verify the build: `npm ci`, `npm test`, `npm run lint`, `npm run build`, and `npm run check:package`.
-2. Log in to npm with a granular token that can publish `@gomodb/cedar-monaco-editor` (npm CLI >= 11.5.1, Node >= 22.14), then publish **once** with provenance disabled:
+### Creating a placeholder
+
+In a temporary worktree or copy, so the real version remains unclaimed:
+
+1. Set the version to `0.0.0-bootstrap.0` in `package.json` and `VERSION` in `src/index.ts`, then run `pnpm install --lockfile-only`, `pnpm build`, and `pnpm check:package`.
+2. Log in to npm with an account that can publish to the `@gomodb` scope (`pnpm login` / `pnpm whoami` / `pnpm org ls gomodb`), and publish **once** under the `bootstrap` dist-tag with provenance disabled:
 
    ```bash
-   npm publish --provenance=false
+   pnpm publish --tag bootstrap --access public --no-provenance --otp=<code>
    ```
 
-   `publishConfig` still applies `access: public`. A manual publish from a workstation cannot produce a GitHub OIDC provenance attestation, so provenance is expected to be absent on this first version only.
+   `pnpm` prompts for the one-time password if `--otp` is omitted. `publishConfig.registry` points at `https://registry.npmjs.org/`. `--tag bootstrap` keeps this placeholder off the `latest` dist-tag, and a manual publish cannot produce a GitHub OIDC provenance attestation.
+3. Discard the temporary version changes; do not commit them.
 
-3. Verify the package page and tarball at https://www.npmjs.com/package/@gomodb/cedar-monaco-editor (the tarball must include `NOTICE`, `LICENSE`, `README.md`, and `dist`).
+### Alternative: publish the first real version manually
+
+If a placeholder is undesirable, you can publish the real version once, then publish the next version through CI:
+
+1. In a clean checkout at the release commit, verify the workspace build:
+
+   ```bash
+   pnpm install --frozen-lockfile
+   pnpm test
+   pnpm lint
+   pnpm build
+   pnpm check:package
+   ```
+
+2. Log in to npm with a granular token that can publish `@gomodb/cedar-monaco-editor`, then publish **once** with provenance disabled. `pnpm` prompts for the one-time password, or pass `--otp=<code>`:
+
+   ```bash
+   pnpm publish --access public --no-provenance --otp=<code>
+   ```
+
+   `publishConfig.registry` points at `https://registry.npmjs.org/`, and `--access public` is applied explicitly. A manual publish from a workstation cannot produce a GitHub OIDC provenance attestation, so this first version has no provenance.
+
+3. Verify the package exists and the tarball includes the expected files:
+
+   ```bash
+   pnpm view @gomodb/cedar-monaco-editor version dist-tags
+   pnpm pack --dry-run
+   ```
+
+   The published tarball must include `NOTICE`, `LICENSE`, `README.md`, and `dist`.
+
 4. Configure the trusted publisher on npmjs.com: **GitHub Actions**, organization `gomodb`, repository `cedar-monaco-editor`, workflow `publish.yml`.
 5. Revoke/delete the bootstrap token and remove any CI secret holding it, so later releases rely only on OIDC trusted publishing. Restrict any remaining account/org token access appropriately.
-6. Subsequent releases must go through the GitHub Release workflow.
+6. Because the manually published version already exists on npm, **do not create a GitHub Release for that version** — the workflow would try to publish it again and fail. Publish the next version (for example `0.5.1`) through the GitHub Release workflow within the 2-day configuration window to validate trusted publishing. Bump `version` in `package.json` and `VERSION` in `src/index.ts`, and refresh lockfile metadata with `pnpm install --lockfile-only` if needed.
 
 ## Cutting a release
 
-1. On a branch, bump `version` in `package.json` to the new semver (for example, `0.5.1`) **and** update `VERSION` in `src/index.ts` to match. Refresh lockfile metadata if needed (`npm install --package-lock-only`). Commit as `chore: release vX.Y.Z`.
-2. Open a PR to `main`. CI must pass (tests, lint, build, `check:package`, example checks, bundle guard, and E2E). Merge.
+1. On a branch, bump `version` in `package.json` to the new semver (for example, `0.5.1`) **and** update `VERSION` in `src/index.ts` to match. Refresh lockfile metadata if needed with `pnpm install --lockfile-only`. Commit as `chore: release vX.Y.Z`.
+2. Open a PR to `main`. CI (using `pnpm install --frozen-lockfile`) must pass: tests, lint, build, `check:package`, example checks, bundle guard, and E2E. Merge.
 3. On GitHub, go to **Releases → Draft a new release**:
    - **Tag**: `vX.Y.Z` (matching the `package.json` version, create on publish)
    - **Target**: `main`
    - **Title**: `vX.Y.Z`
    - **Notes**: use "Generate release notes" and edit as needed
 4. Click **Publish release**.
-5. The `Publish Package to npmjs` workflow runs automatically: install, test, lint, build, `check:package`, and `npm publish` via trusted publishing. The `gomodb/cedar-monaco-editor` guard and provenance settings are enforced by the workflow/`publishConfig`.
+5. The `Publish Package to npmjs` workflow runs automatically: workspace install, test, lint, build, `check:package`, and `pnpm publish --no-git-checks` via trusted publishing. The `gomodb/cedar-monaco-editor` guard, registry, access, and provenance settings are enforced by the workflow and `publishConfig`.
 6. Verify the release:
-   - `npm view @gomodb/cedar-monaco-editor version dist-tags` reports the expected version.
+
+   ```bash
+   pnpm view @gomodb/cedar-monaco-editor version dist-tags
+   ```
+
+   - The expected version and `latest` dist-tag are reported.
    - The npm page and provenance attestation are present at https://www.npmjs.com/package/@gomodb/cedar-monaco-editor.
    - `NOTICE`, `LICENSE`, `README.md`, and `dist` are present in the published tarball.
 
 ## Tag convention
 
-Tags are `v`-prefixed semver: `v0.5.0`, `v0.5.1`, `v1.0.0-beta.1`, etc. The tag name is informational only — the version that gets published is whatever is in `package.json` at the commit the release points to. `check:package` fails if `VERSION` in the built ESM entry does not match `package.json`.
+Tags are `v`-prefixed semver: `v0.5.0`, `v0.5.1`, `v1.0.0-beta.1`, etc. The tag name is informational only — the version that gets published is whatever is in `package.json` at the commit the release points to. `pnpm check:package` fails if `VERSION` in the built ESM entry does not match `package.json`.
 
 ## Rolling back
 
-Published versions cannot be overwritten. To fix a bad release, bump the patch version and publish again. Use `npm deprecate @gomodb/cedar-monaco-editor@X.Y.Z "reason"` to mark the bad version as deprecated, and direct users to the replacement version. If a trusted-publisher or token issue prevents publishing, fix the npm access/trusted-publisher configuration first and re-run the release workflow; do not commit tokens or secrets.
+Published versions cannot be overwritten. To fix a bad release, bump the patch version and publish again through the release workflow. Use `pnpm deprecate @gomodb/cedar-monaco-editor@X.Y.Z "reason"` to mark the bad version as deprecated, and direct users to the replacement version. If a trusted-publisher or token issue prevents publishing, fix the npm access/trusted-publisher configuration first and re-run the release workflow; do not commit tokens or secrets.

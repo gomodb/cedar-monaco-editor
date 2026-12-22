@@ -7,18 +7,18 @@ const BASE_URL = `http://127.0.0.1:${PORT}`;
  * Real-browser E2E coverage for the example app.
  *
  * Prerequisites (the webServer runs Vite in dev mode from examples/basic):
- *   npm ci && npm run build        # root dist consumed by the example
- *   (cd examples/basic && npm ci)  # example dev dependencies
+ *   pnpm install && pnpm build                    # root dist consumed by the example
+ *   (cd examples/basic && pnpm typecheck)         # workspace example
  *
  * Locally, bundled Chromium is used by default. If bundled browsers are not
  * installed, point at a system Chrome with PLAYWRIGHT_CHANNEL=chrome.
- * CI installs bundled Chromium (`npx playwright install --with-deps chromium`)
+ * CI installs bundled Chromium (`pnpm exec playwright install --with-deps chromium`)
  * and runs these tests only on the React 19.x matrix leg.
  */
 export default defineConfig({
   testDir: './e2e',
   // Production-build specs live under e2e/production and are run by
-  // playwright.prod.config.ts (`npm run test:e2e:prod`) against `vite preview`.
+  // playwright.prod.config.ts (`pnpm test:e2e:prod`) against `vite preview`.
   testIgnore: ['production/**'],
   outputDir: 'test-results',
   timeout: 90_000,
@@ -51,7 +51,7 @@ export default defineConfig({
   webServer: {
     // Serves both the main example (`/`) and the Activity demo
     // (`/activity.html`) from a single Vite dev server.
-    command: `npm run dev -- --host 127.0.0.1 --port ${PORT} --strictPort`,
+    command: `pnpm run dev --host 127.0.0.1 --port ${PORT} --strictPort`,
     // Relative to this config file, as documented by Playwright.
     cwd: 'examples/basic',
     url: BASE_URL,

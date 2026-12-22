@@ -6,8 +6,8 @@
  * starting a browser.
  *
  * Run the package build first:
- *   npm run build
- *   npm run check:package
+ *   pnpm build
+ *   pnpm check:package
  */
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';

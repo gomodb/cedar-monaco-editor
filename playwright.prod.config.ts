@@ -13,8 +13,8 @@ const BASE_URL = `http://127.0.0.1:${PORT}`;
  * show up.
  *
  * The example must be built before running this config; it is not built here:
- *   npm ci && npm run build               # root dist consumed by the example
- *   (cd examples/basic && npm ci && npm run build)
+ *   pnpm install && pnpm build                        # root dist consumed by the example
+ *   (cd examples/basic && pnpm build)                 # workspace example
  *
  * Locally, bundled Chromium is used by default. If bundled browsers are not
  * installed, point at a system Chrome with PLAYWRIGHT_CHANNEL=chrome.
@@ -54,7 +54,7 @@ export default defineConfig({
   webServer: {
     // Serves the production build of the main example (`/`) and the Activity
     // demo (`/activity.html`) from one `vite preview` process.
-    command: `npm run preview -- --host 127.0.0.1 --port ${PORT} --strictPort`,
+    command: `pnpm run preview --host 127.0.0.1 --port ${PORT} --strictPort`,
     // Relative to this config file, as documented by Playwright.
     cwd: 'examples/basic',
     url: BASE_URL,
