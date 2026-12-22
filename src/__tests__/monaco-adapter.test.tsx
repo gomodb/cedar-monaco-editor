@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import * as React from 'react';
-import { StrictMode, useState } from 'react';
+import { Activity, StrictMode, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { CedarEditorDiagnostic } from '../index';
@@ -280,14 +280,6 @@ function renderWithProvider(ui: React.ReactNode, options: ProviderRenderOptions 
 }
 
 const flush = (ms = 30) => new Promise((resolve) => setTimeout(resolve, ms));
-
-// React 18 has no Activity export; compile-time type stays compatible with both.
-const Activity = (
-  React as unknown as {
-    Activity?: React.ExoticComponent<{ mode: 'visible' | 'hidden'; children?: React.ReactNode }>;
-  }
-).Activity;
-const activityIt = Activity ? it : it.skip;
 
 let errorSpy: ReturnType<typeof vi.spyOn>;
 let warnSpy: ReturnType<typeof vi.spyOn>;
@@ -653,74 +645,69 @@ describe('owned Monaco adapter with CedarProvider + shared Cedar worker', () => 
     expect(worker.messagesOfType('validate-policy')).toHaveLength(0);
   });
 
-  activityIt(
-    'recreates cleanly across React 19 Activity hide/show while keeping the shared worker',
-    async () => {
-      const validate = vi.fn();
+  it('recreates cleanly across React 19 Activity hide/show while keeping the shared worker', async () => {
+    const validate = vi.fn();
 
-      function Harness() {
-        const [visible, setVisible] = useState(true);
-        const [value, setValue] = useState('initial');
-        return (
-          <>
-            <button type="button" onClick={() => setVisible((v) => !v)}>
-              toggle
-            </button>
-            <span data-testid="value">{value}</span>
-            {React.createElement(
-              Activity!,
-              { mode: visible ? 'visible' : 'hidden' },
-              <CedarPolicyEditor value={value} onChange={setValue} onValidate={validate} />,
-            )}
-          </>
-        );
-      }
-
-      const { fake, getByText, getByTestId } = renderWithProvider(<Harness />, {
-        strict: true,
-      });
-
-      // Wait for the first real validation so the shared worker exists.
-      await waitFor(() => expect(FakeWorker.instances).toHaveLength(1), { timeout: 3000 });
-      const worker = FakeWorker.instances[0];
-      await waitFor(
-        () => expect(worker.messagesOfType('validate-policy').length).toBeGreaterThanOrEqual(1),
-        { timeout: 3000 },
+    function Harness() {
+      const [visible, setVisible] = useState(true);
+      const [value, setValue] = useState('initial');
+      return (
+        <>
+          <button type="button" onClick={() => setVisible((v) => !v)}>
+            toggle
+          </button>
+          <span data-testid="value">{value}</span>
+          <Activity mode={visible ? 'visible' : 'hidden'}>
+            <CedarPolicyEditor value={value} onChange={setValue} onValidate={validate} />
+          </Activity>
+        </>
       );
+    }
 
-      expect(fake.editors.filter((e) => !e.disposed)).toHaveLength(1);
-      expect(fake.models.filter((m) => !m.disposed)).toHaveLength(1);
+    const { fake, getByText, getByTestId } = renderWithProvider(<Harness />, {
+      strict: true,
+    });
 
-      // User edit propagates to controlled state.
-      fake.editors[fake.editors.length - 1].simulateChange('edited');
-      await waitFor(() => expect(getByTestId('value').textContent).toBe('edited'));
+    // Wait for the first real validation so the shared worker exists.
+    await waitFor(() => expect(FakeWorker.instances).toHaveLength(1), { timeout: 3000 });
+    const worker = FakeWorker.instances[0];
+    await waitFor(
+      () => expect(worker.messagesOfType('validate-policy').length).toBeGreaterThanOrEqual(1),
+      { timeout: 3000 },
+    );
 
-      fireEvent.click(getByText('toggle'));
-      await waitFor(() => expect(fake.editors.filter((e) => !e.disposed)).toHaveLength(0), {
-        timeout: 2000,
-      });
-      expect(fake.models.filter((m) => !m.disposed)).toHaveLength(0);
-      // The shared worker belongs to the still-mounted Provider, so hiding the
-      // editor must not terminate it.
-      expect(worker.terminated).toBe(false);
-      expect(FakeWorker.instances).toHaveLength(1);
+    expect(fake.editors.filter((e) => !e.disposed)).toHaveLength(1);
+    expect(fake.models.filter((m) => !m.disposed)).toHaveLength(1);
 
-      const callsBeforeShow = validate.mock.calls.length;
+    // User edit propagates to controlled state.
+    fake.editors[fake.editors.length - 1].simulateChange('edited');
+    await waitFor(() => expect(getByTestId('value').textContent).toBe('edited'));
 
-      fireEvent.click(getByText('toggle'));
-      await waitFor(() => expect(fake.editors.filter((e) => !e.disposed)).toHaveLength(1), {
-        timeout: 2000,
-      });
-      expect(fake.models.filter((m) => !m.disposed)).toHaveLength(1);
-      expect(fake.editors[fake.editors.length - 1].getValue()).toBe('edited');
-      expect(worker.terminated).toBe(false);
-      expect(FakeWorker.instances).toHaveLength(1);
+    fireEvent.click(getByText('toggle'));
+    await waitFor(() => expect(fake.editors.filter((e) => !e.disposed)).toHaveLength(0), {
+      timeout: 2000,
+    });
+    expect(fake.models.filter((m) => !m.disposed)).toHaveLength(0);
+    // The shared worker belongs to the still-mounted Provider, so hiding the
+    // editor must not terminate it.
+    expect(worker.terminated).toBe(false);
+    expect(FakeWorker.instances).toHaveLength(1);
 
-      // Showing the Activity re-runs validation on the same shared worker.
-      await waitFor(() => expect(validate.mock.calls.length).toBeGreaterThan(callsBeforeShow), {
-        timeout: 3000,
-      });
-      expect(worker.messagesOfType('init')).toHaveLength(1);
-    },
-  );
+    const callsBeforeShow = validate.mock.calls.length;
+
+    fireEvent.click(getByText('toggle'));
+    await waitFor(() => expect(fake.editors.filter((e) => !e.disposed)).toHaveLength(1), {
+      timeout: 2000,
+    });
+    expect(fake.models.filter((m) => !m.disposed)).toHaveLength(1);
+    expect(fake.editors[fake.editors.length - 1].getValue()).toBe('edited');
+    expect(worker.terminated).toBe(false);
+    expect(FakeWorker.instances).toHaveLength(1);
+
+    // Showing the Activity re-runs validation on the same shared worker.
+    await waitFor(() => expect(validate.mock.calls.length).toBeGreaterThan(callsBeforeShow), {
+      timeout: 3000,
+    });
+    expect(worker.messagesOfType('init')).toHaveLength(1);
+  });
 });

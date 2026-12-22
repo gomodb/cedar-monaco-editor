@@ -14,17 +14,9 @@ concurrency:
 
 jobs:
   build-and-test:
-    name: React ${{ matrix.react }}
+    name: React 19
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - react: '18.3.1'
-            react-types: '18'
-          - react: '19.x'
-            react-types: '19'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -36,15 +28,6 @@ jobs:
             examples/basic/package-lock.json
       - name: Install root dependencies
         run: npm ci
-      # Root devDependencies track React 19; --no-save swaps in the matrix
-      # version without changing package.json or the lockfile.
-      - name: Use React ${{ matrix.react }} (root)
-        run: >-
-          npm install --no-save
-          react@${{ matrix.react }}
-          react-dom@${{ matrix.react }}
-          @types/react@${{ matrix.react-types }}
-          @types/react-dom@${{ matrix.react-types }}
       - name: Run tests
         run: npm test
       - name: Lint
@@ -56,14 +39,6 @@ jobs:
       - name: Install example dependencies
         working-directory: examples/basic
         run: npm ci
-      - name: Use React ${{ matrix.react }} (example)
-        working-directory: examples/basic
-        run: >-
-          npm install --no-save
-          react@${{ matrix.react }}
-          react-dom@${{ matrix.react }}
-          @types/react@${{ matrix.react-types }}
-          @types/react-dom@${{ matrix.react-types }}
       # The example consumes the local package from dist, so the root build
       # above must complete before these steps.
       - name: Typecheck example
@@ -76,24 +51,19 @@ jobs:
       # unused TS/CSS/HTML language workers and defeat tree-shaking.
       - name: Check example bundle uses tree-shaken Monaco workers
         run: npm run check:bundle
-      # Browser E2E runs against the example Vite dev server (port 5199) and
-      # only on the React 19.x leg, where <Activity> is available. The root
-      # build above supplies the local package that the example imports.
+      # Browser E2E runs against the example Vite dev server (port 5199).
+      # The root build above supplies the local package that the example imports.
       - name: Cache Playwright browsers
-        if: matrix.react == '19.x'
         uses: actions/cache@v4
         with:
           path: ~/.cache/ms-playwright
           key: ${{ runner.os }}-playwright-${{ hashFiles('package-lock.json') }}
       - name: Install Playwright Chromium
-        if: matrix.react == '19.x'
         run: npx playwright install --with-deps chromium
       - name: Run browser E2E tests
-        if: matrix.react == '19.x'
         run: npm run test:e2e
       # Production-build E2E runs against `vite preview` of the example build
       # above (port 5200). It guards bundled Cedar WASM initialization and
       # worker/tree-shaking behavior that only shows up in production output.
       - name: Run production browser E2E tests
-        if: matrix.react == '19.x'
         run: npm run test:e2e:prod

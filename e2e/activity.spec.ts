@@ -12,13 +12,6 @@ test.describe('React 19 Activity demo', () => {
     await page.goto('/activity.html');
     await expect(page.getByRole('heading', { name: /Activity Demo/ })).toBeVisible();
 
-    const support = page.getByTestId('activity-support');
-    await expect(support).toBeVisible();
-    test.skip(
-      (await support.getAttribute('data-activity-supported')) !== 'true',
-      'React 19 Activity is not available in the installed React version',
-    );
-
     // Initial state: real Monaco + Cedar worker diagnostics for an invalid policy.
     const wrapper = await expectMonacoReady(page);
     await expect(wrapper.locator('.monaco-editor .view-lines')).toContainText(

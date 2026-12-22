@@ -114,11 +114,11 @@ Each task has acceptance criteria and verification steps. Tasks are ordered by d
 - `onValidate` callback fires with correct diagnostics
 
 ### 9.6 Unit test setup ✅
-- Vitest covers exports, SSR placeholders, the owned Monaco adapter (StrictMode, controlled value, options/theme, inline `onValidate`, React 19 `<Activity>`), and worker reconnect/cleanup behavior.
-- CI runs the suite against React 18.3.1 and React 19.x.
+- Vitest covers exports, SSR placeholders, the owned Monaco adapter (StrictMode, controlled value, options/theme, inline `onValidate`, React 19.2 `<Activity>`), and worker reconnect/cleanup behavior. All 33 tests run unconditionally on React 19.2+ (no React 18 skip).
+- CI runs the suite on a single React 19 leg (currently React 19.3.1); the minimum supported React 19.2.0 was verified with the same test suite.
 
 ### 9.7 CI setup ✅
-- GitHub Actions builds/tests the package and typechecks/builds the example on both React 18.3.1 and React 19.x.
+- GitHub Actions runs a single React 19 leg (Node 24): lint, unit tests, package build, built-package ESM/SSR check, example typecheck/build, bundle guard, and dev + production Playwright E2E. The React 19.2.0 minimum was also verified with lint, tests, typecheck, build, package/bundle checks, and E2E.
 
 ---
 

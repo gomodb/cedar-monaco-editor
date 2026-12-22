@@ -2,20 +2,10 @@ import './App.css';
 
 import type { CedarEditorDiagnostic } from '@cedar-policy/cedar-monaco-editor';
 import { CedarPolicyEditor, CedarProvider } from '@cedar-policy/cedar-monaco-editor';
-import type { ComponentType, ReactNode } from 'react';
-import React, { StrictMode, useState } from 'react';
+import { Activity, StrictMode, useState } from 'react';
 import ReactDOM from 'react-dom/client';
 
 import { CedarWorker, monaco } from './monaco';
-
-// React 19 exposes <Activity>. React 18 does not, so look it up defensively
-// instead of importing a named export that would break the React 18 typecheck.
-type ActivityProps = {
-  mode: 'visible' | 'hidden';
-  children?: ReactNode;
-};
-type ActivityComponent = ComponentType<ActivityProps>;
-const Activity = (React as unknown as { Activity?: ActivityComponent }).Activity;
 
 const DEFAULT_JSON_SCHEMA = JSON.stringify(
   {
@@ -99,24 +89,16 @@ function ActivityEditor() {
 
 export function ActivityDemo() {
   const [hidden, setHidden] = useState(false);
-  const activityAvailable = Activity !== undefined;
 
   return (
     <div className="container">
       <h1>Cedar Monaco Editor — Activity Demo</h1>
       <p>
-        This page wraps the policy editor in React 19&apos;s <code>&lt;Activity&gt;</code>. Hiding
-        the editor runs effect cleanups (disposing the Monaco instance and terminating the Cedar
-        worker); showing it reconnects them. The invalid policy and its diagnostics should survive
-        the round trip.
-      </p>
-      <p
-        data-testid="activity-support"
-        data-activity-supported={activityAvailable ? 'true' : 'false'}
-      >
-        {activityAvailable
-          ? 'React 19 Activity is active: the editor is wrapped in <Activity mode="hidden | visible">.'
-          : 'React Activity is unavailable in this React version: the editor is rendered directly and unmounted while hidden.'}
+        This page wraps the policy editor in React 19.2&apos;s <code>&lt;Activity&gt;</code>. Hiding
+        the editor runs effect cleanups (disposing the Monaco editor and model while keeping the
+        provider-owned shared Cedar worker available); showing it recreates the editor and
+        recomputes diagnostics from the same worker. The invalid policy and its diagnostics should
+        survive the round trip.
       </p>
       <div className="tabs" style={{ marginBottom: 16 }}>
         <button
@@ -130,13 +112,9 @@ export function ActivityDemo() {
         </button>
       </div>
       <p data-testid="activity-state">Editor is {hidden ? 'hidden' : 'visible'}.</p>
-      {Activity ? (
-        <Activity mode={hidden ? 'hidden' : 'visible'}>
-          <ActivityEditor />
-        </Activity>
-      ) : hidden ? null : (
+      <Activity mode={hidden ? 'hidden' : 'visible'}>
         <ActivityEditor />
-      )}
+      </Activity>
     </div>
   );
 }

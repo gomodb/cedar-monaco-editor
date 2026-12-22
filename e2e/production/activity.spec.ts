@@ -12,13 +12,6 @@ test.describe('production Activity demo', () => {
     await page.goto('/activity.html');
     await expect(page.getByRole('heading', { name: /Activity Demo/ })).toBeVisible();
 
-    const support = page.getByTestId('activity-support');
-    await expect(support).toBeVisible();
-    test.skip(
-      (await support.getAttribute('data-activity-supported')) !== 'true',
-      'React 19 Activity is not available in the installed React version',
-    );
-
     // Initial state: real Monaco + production Cedar worker diagnostics for an
     // invalid policy. The specific schema-validation message proves cedar-wasm
     // actually ran in the production bundle.
