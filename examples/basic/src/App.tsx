@@ -1,11 +1,7 @@
 import './App.css';
 
-import type { CedarEditorDiagnostic } from '@cedar-policy/cedar-monaco-editor';
-import {
-  CedarJsonEditor,
-  CedarPolicyEditor,
-  CedarSchemaEditor,
-} from '@cedar-policy/cedar-monaco-editor';
+import type { CedarEditorDiagnostic } from '@gomodb/cedar-monaco-editor';
+import { CedarJsonEditor, CedarPolicyEditor, CedarSchemaEditor } from '@gomodb/cedar-monaco-editor';
 import { useState } from 'react';
 
 const DEFAULT_POLICY = `permit(

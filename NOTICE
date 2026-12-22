@@ -1,0 +1,37 @@
+cedar-monaco-editor
+===================
+
+This repository is a community fork of the upstream project:
+
+  cedar-policy/cedar-monaco-editor
+  https://github.com/cedar-policy/cedar-monaco-editor
+  npm: @cedar-policy/cedar-monaco-editor
+
+The upstream project is licensed under the Apache License, Version 2.0. The
+full license text is included in the LICENSE file in this repository. Upstream
+attribution is preserved in this NOTICE and in the source history of this fork.
+
+Fork:
+
+  gomodb/cedar-monaco-editor
+  https://github.com/gomodb/cedar-monaco-editor
+  npm: @gomodb/cedar-monaco-editor
+
+Maintained by gomodb. This fork is not affiliated with or endorsed by the
+Cedar Policy project, Amazon, or the upstream maintainers. The fork continues
+to use the upstream @cedar-policy/cedar-wasm package as a peer dependency.
+
+Modifications in this fork (based on the upstream 0.5.0 line):
+
+- Published under the @gomodb npm scope and the gomodb/cedar-monaco-editor
+  GitHub repository, with fork identity, attribution, migration, and release
+  documentation (README, RELEASING, NOTICE) and guarded release automation.
+- Added code quality tooling (ESLint 10 flat config with React Doctor and
+  Prettier 3) and React Compiler compatibility fixes.
+- Requires React 19.2+; React 18 support and the React 18 Activity fallback
+  were removed and the example imports React's formal <Activity> API directly.
+- Additional maintenance and documentation changes tracked in the repository
+  history.
+
+All upstream functionality remains available under the Apache License,
+Version 2.0. See LICENSE for the complete license terms.

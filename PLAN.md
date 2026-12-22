@@ -1,6 +1,16 @@
-# cedar-monaco-editor — Project Plan
+# @gomodb/cedar-monaco-editor — Project Plan
 
 An open-source React component library that provides Monaco-based editors for Cedar policies, schemas, and context/entities. No Amazon internal dependencies — built entirely on open-source packages.
+
+This repository is the community fork [`gomodb/cedar-monaco-editor`](https://github.com/gomodb/cedar-monaco-editor), published as `@gomodb/cedar-monaco-editor`. It is based on the upstream [`cedar-policy/cedar-monaco-editor`](https://github.com/cedar-policy/cedar-monaco-editor) 0.5.0 line, is maintained by gomodb, and is not affiliated with or endorsed by the Cedar Policy project, Amazon, or the upstream maintainers. The upstream `@cedar-policy/cedar-wasm` peer dependency is retained; attribution and fork modifications are recorded in `LICENSE` and `NOTICE`.
+
+---
+
+## Fork Identity & Publication
+
+- Package: `@gomodb/cedar-monaco-editor` (v0.5.0), repository [`gomodb/cedar-monaco-editor`](https://github.com/gomodb/cedar-monaco-editor), npm homepage/bugs point at the fork.
+- Upstream: [`cedar-policy/cedar-monaco-editor`](https://github.com/cedar-policy/cedar-monaco-editor) (npm `@cedar-policy/cedar-monaco-editor`), Apache-2.0. This fork retains the upstream Apache-2.0 `LICENSE`, records upstream attribution in `NOTICE` and the source history, and keeps `@cedar-policy/cedar-wasm` as its peer dependency.
+- Publishing: a GitHub Release `published` event triggers `.github/workflows/publish.yml` (guarded to `github.repository == 'gomodb/cedar-monaco-editor'`), which runs tests, lint, build, and `check:package` before `npm publish` via npm trusted publishing (GitHub OIDC, provenance, no long-lived token). The first-publish bootstrap and rollback process are documented in `RELEASING.md`; the package publishes `dist`, `README.md`, `LICENSE`, and `NOTICE`.
 
 ---
 
@@ -216,7 +226,7 @@ cedar-monaco-editor/
 ├── e2e/                              # Playwright tests: example, Activity, format, JSON; production/ for built output
 ├── examples/
 │   └── basic/                        # Vite 8 example app (two-page build: index.html + activity.html; src/monaco.ts shared setup)
-├── package.json                     # ESM-only package ("type": "module"; exports: types + import)
+├── package.json                     # @gomodb/cedar-monaco-editor; ESM-only ("type": "module"; exports: types + import)
 ├── tsconfig.json                     # rootDir: "src"
 ├── tsconfig.build.json               # Declaration emit config (excludes src/__tests__)
 ├── vite.config.ts                    # Vite 8 / Rolldown ESM-only library build config
@@ -231,7 +241,9 @@ cedar-monaco-editor/
 ├── .prettierrc                       # Prettier config (singleQuote, semi, trailingComma all, printWidth 100, arrowParens always)
 ├── .prettierignore                   # Excludes build output, lockfiles, docs, HTML, YAML, .vscode
 ├── README.md
-├── LICENSE                           # Apache-2.0 (matching cedar-policy)
+├── LICENSE                           # Apache-2.0 (upstream license retained)
+├── NOTICE                            # Upstream attribution + fork modifications (included in package files)
+├── RELEASING.md                      # @gomodb release process (trusted publishing, bootstrap, rollback)
 ├── PLAN.md                           # This file
 └── TASKS.md                          # Detailed task breakdown
 ```
@@ -281,7 +293,7 @@ A single `cedar.worker` and one WASM instance serve policy validation/formatting
 
 The library, worker, and example are built with Vite 8.4.5 (Rolldown). The Vite 8 configs use `rolldownOptions` (in place of `rollupOptions`) and `import.meta.dirname` (in place of `__dirname`). The library build externalizes `react`, `react-dom`, `react/jsx-runtime`, `monaco-editor` plus the three tree-shakeable Monaco subpaths (`monaco-editor/editor`, `monaco-editor/features/register.all`, `monaco-editor/languages/features/json/register`), and both Cedar WASM entries (`@cedar-policy/cedar-wasm` and `@cedar-policy/cedar-wasm/web`); the worker build externalizes both Cedar WASM entries and emits only `dist/workers/cedar.worker.js`. The example build has two Rolldown inputs (`index.html` and `activity.html`) and uses only `@vitejs/plugin-react` as a Vite plugin; `vite-plugin-wasm`, `vite-plugin-top-level-await`, and `worker.plugins` were removed.
 
-**ESM-only (breaking in 0.5.0).** The library build uses `formats: ['es']` and emits only `dist/cedar-monaco-editor.js`; `package.json` sets `"type": "module"`, points `main` at that ESM file, and exposes only `types` and `import` in `exports` (no `require`). `require('@cedar-policy/cedar-monaco-editor')` fails with `ERR_PACKAGE_PATH_NOT_EXPORTED`; CommonJS consumers must migrate to ESM `import` (native Node ESM or an ESM-aware bundler). `npm run check:package` asserts the package is ESM-only and that no `.cjs` artifact or `require` export exists.
+**ESM-only (breaking in 0.5.0).** The library build uses `formats: ['es']` and emits only `dist/cedar-monaco-editor.js`; `package.json` sets `"type": "module"`, points `main` at that ESM file, and exposes only `types` and `import` in `exports` (no `require`). `require('@gomodb/cedar-monaco-editor')` fails with `ERR_PACKAGE_PATH_NOT_EXPORTED`; CommonJS consumers must migrate to ESM `import` (native Node ESM or an ESM-aware bundler). `npm run check:package` asserts the package is ESM-only and that no `.cjs` artifact or `require` export exists.
 
 The current release build is one ESM library bundle of about 20 kB (5.72 kB gzip) plus one `cedar.worker` of about 5.7 kB, alongside the declarations.
 
@@ -387,6 +399,7 @@ React Compiler is **not enabled** in the Vite build, the library output, or CI; 
 | Lint/format churn or noisy rules | CI friction, formatting conflicts, or large-file growth | ESLint 10 flat config with `--max-warnings 0`; file/function size limits are warnings for source only (tests/e2e exempt); Prettier integration + `format:check`; react-refresh scoped to the example; no type-aware rules (`tsc --noEmit` owns types); React Doctor recommended rules enabled; react-you-might-not-need-an-effect rejected for v1 after 5 `MonacoEditor` false positives |
 | React Doctor adoption (license, rule volume, plugin compatibility) | 566 new rules could block CI; Modified MIT license conditions; plugin maintenance | Pin `eslint-plugin-react-doctor` exactly `0.9.23`; recommended config enabled globally before Prettier; Modified MIT reviewed and accepted for dev-only lint use; devDependency only, not shipped; findings fixed (stable keys, async/await handler); YNE not introduced; lint gate runs in CI on the React 19 leg |
 | React Compiler compatibility drift | Future compiler adoption could surface HIR-lowering or suppression diagnostics | Keep `src/` at 0 diagnostics under `oxc-transform-react` 0.156.0; `useStableSchema` removes inline-schema loops and `eslint-disable` suppressions; `MonacoEditor` avoids `try`/`finally` without `catch`; compiler is not enabled in build/CI; optional future `oxc-transform-react` devDependency + CI check before adoption |
+| Fork publication / first-publish bootstrap | Wrong scope/repo could publish; new package lacks trusted-publisher settings; manual bootstrap token could leak | `publish.yml` guarded to `gomodb/cedar-monaco-editor`; trusted publisher configured for org `gomodb`/repo `cedar-monaco-editor`/workflow `publish.yml`; bootstrap, token revocation, verification, and rollback documented in `RELEASING.md`; `NOTICE`/`LICENSE`/`README` shipped; `npm deprecate` for bad releases |
 | Node version mismatch | Build/test failures | Document Vite 8 (`^20.19.0 \|\| >=22.12.0`) and Vitest 5 (`^22.12.0 \|\| ^24.0.0 \|\| >=26.0.0`) requirements; CI uses Node 24 |
 
 ---
@@ -403,5 +416,5 @@ React Compiler is **not enabled** in the Vite build, the library output, or CI; 
 | 6. Build & packaging | 1 day | Vite 8/Rolldown ESM-only build, single worker, `/web` WASM initialization, Monaco 0.58 tree-shaken app setup, declaration emit |
 | 7. Code quality tooling | 1 day | ESLint 10 flat config (React Doctor recommended, React hooks, import sorting, Prettier; react-refresh scoped to example), Modified MIT license review, stable-key/async-handler fixes, YNE evaluation, Prettier 3, `useLatest` refactor, lint/format scripts, CI lint step |
 | 8. React Compiler compatibility | 0.5 day | Audit with `oxc-transform-react` 0.156.0, `useStableSchema`, remove exhaustive-deps suppressions, `MonacoEditor` catch/reset fix; optional CI check deferred |
-| 9. Tests & docs | 2 days | 33 unit tests (no skips), React 19.2.0 minimum verification, lint/format checks, package SSR check, dev + production Playwright E2E (7/2), bundle guard, example app, README |
+| 9. Tests & docs | 2 days | 33 unit tests (no skips), React 19.2.0 minimum verification, lint/format checks, package SSR check, dev + production Playwright E2E (7/2), bundle guard, example app, README, fork identity/NOTICE/RELEASING docs |
 | **Total** | **~10.5 days** | Single experienced engineer |

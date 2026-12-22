@@ -1,8 +1,10 @@
-# cedar-monaco-editor — Detailed Task List
+# @gomodb/cedar-monaco-editor — Detailed Task List
 
 Each task has acceptance criteria and verification steps. Tasks are ordered by dependency — complete them top to bottom within each phase. Phases can partially overlap where noted.
 
-> Historical note: Phases 3, 4, and 6 below describe an earlier LSP-based design. That unused LSP layer (`src/lsp`, `useLSPWorker`, `vscode-languageserver*`) was later removed and replaced by the custom worker protocol and shared `useWorkerClient` described in `README.md` and `PLAN.md`.
+> Fork note: this repository is the community fork published as `@gomodb/cedar-monaco-editor` (`gomodb/cedar-monaco-editor`), based on the upstream `cedar-policy/cedar-monaco-editor` 0.5.0 line. The task history below includes upstream work; fork identity, attribution, and the release process are documented in `README.md`, `NOTICE`, and `RELEASING.md`. The fork keeps `@cedar-policy/cedar-wasm` as its peer dependency and is not affiliated with or endorsed by the upstream project.
+>
+> Historical note: Phases 3, 4, and 6 below describe an earlier LSP-based design. That unused LSP layer (`src/lsp`, `useLSPWorker`, `vscode-languageserver*`) was later removed and replaced by the custom worker protocol and shared `CedarWorkerService`/`CedarProvider` described in `README.md` and `PLAN.md`.
 
 ---
 
@@ -119,6 +121,7 @@ Each task has acceptance criteria and verification steps. Tasks are ordered by d
 
 ### 9.7 CI setup ✅
 - GitHub Actions runs a single React 19 leg (Node 24): lint, unit tests, package build, built-package ESM/SSR check, example typecheck/build, bundle guard, and dev + production Playwright E2E. The React 19.2.0 minimum was also verified with lint, tests, typecheck, build, package/bundle checks, and E2E.
+- Publishing: a GitHub Release `published` event runs `.github/workflows/publish.yml` (guarded to `gomodb/cedar-monaco-editor`), which repeats lint/build/`check:package` and publishes `@gomodb/cedar-monaco-editor` via npm trusted publishing; first-publish bootstrap and rollback are documented in `RELEASING.md`.
 
 ---
 

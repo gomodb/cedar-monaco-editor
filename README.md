@@ -1,7 +1,10 @@
-# @cedar-policy/cedar-monaco-editor
+# @gomodb/cedar-monaco-editor
 
-[![npm version](https://img.shields.io/npm/v/@cedar-policy/cedar-monaco-editor.svg)](https://www.npmjs.com/package/@cedar-policy/cedar-monaco-editor)
-[![license](https://img.shields.io/npm/l/@cedar-policy/cedar-monaco-editor.svg)](https://github.com/cedar-policy/cedar-monaco-editor/blob/main/LICENSE)
+[![npm version](https://img.shields.io/npm/v/@gomodb/cedar-monaco-editor.svg)](https://www.npmjs.com/package/@gomodb/cedar-monaco-editor)
+[![CI](https://github.com/gomodb/cedar-monaco-editor/actions/workflows/ci.yml/badge.svg)](https://github.com/gomodb/cedar-monaco-editor/actions/workflows/ci.yml)
+[![license](https://img.shields.io/npm/l/@gomodb/cedar-monaco-editor.svg)](https://github.com/gomodb/cedar-monaco-editor/blob/main/LICENSE)
+
+> **Community fork.** `@gomodb/cedar-monaco-editor` is a community fork of [`cedar-policy/cedar-monaco-editor`](https://github.com/cedar-policy/cedar-monaco-editor) (npm: [`@cedar-policy/cedar-monaco-editor`](https://www.npmjs.com/package/@cedar-policy/cedar-monaco-editor)), maintained by [gomodb](https://github.com/gomodb). It is **not** affiliated with or endorsed by the Cedar Policy project, Amazon, or the upstream maintainers. This fork is based on the upstream 0.5.0 line and keeps the upstream `@cedar-policy/cedar-wasm` peer dependency. See [NOTICE](./NOTICE) for attribution and [Migrating from the upstream package](#migrating-from-the-upstream-package) for the package-name change.
 
 React components for editing [Cedar](https://www.cedarpolicy.com/) policies, schemas, and context using [Monaco Editor](https://microsoft.github.io/monaco-editor/). The package provides a thin internal Monaco adapter, a `CedarProvider` that owns a single shared Cedar worker, and three editor components; your app supplies and bundles its own Monaco instance. No third-party React Monaco wrapper is required.
 
@@ -24,8 +27,10 @@ React components for editing [Cedar](https://www.cedarpolicy.com/) policies, sch
 ## Installation
 
 ```bash
-npm install @cedar-policy/cedar-monaco-editor monaco-editor @cedar-policy/cedar-wasm
+npm install @gomodb/cedar-monaco-editor monaco-editor @cedar-policy/cedar-wasm
 ```
+
+This installs the fork `@gomodb/cedar-monaco-editor`. The Cedar WASM peer dependency remains the upstream `@cedar-policy/cedar-wasm` package.
 
 The following peer dependencies are required. `react` and `react-dom` are normally already installed in your app.
 
@@ -41,6 +46,22 @@ The following peer dependencies are required. `react` and `react-dom` are normal
 `@monaco-editor/react` and `@monaco-editor/loader` are **not** dependencies or peer dependencies of this package — do not install them for this package. See [Migrating from `@monaco-editor/react`](#migrating-from-monaco-editorreact) if you are upgrading.
 
 `monaco-editor` and `@cedar-policy/cedar-wasm` are peer dependencies so your app controls their versions and bundling. Your app bundles Monaco, its editor/JSON workers, and the single Cedar worker; the Cedar WASM module is not bundled into this package.
+
+## Migrating from the upstream package
+
+This fork is API-compatible with the upstream 0.5.0 line and publishes under the `@gomodb` npm scope. To switch from [`@cedar-policy/cedar-monaco-editor`](https://www.npmjs.com/package/@cedar-policy/cedar-monaco-editor):
+
+```bash
+npm uninstall @cedar-policy/cedar-monaco-editor
+npm install @gomodb/cedar-monaco-editor monaco-editor @cedar-policy/cedar-wasm
+```
+
+Then update imports and worker subpaths from the upstream package name to the fork:
+
+- `@cedar-policy/cedar-monaco-editor` → `@gomodb/cedar-monaco-editor`
+- `@cedar-policy/cedar-monaco-editor/workers/cedar.worker?worker` → `@gomodb/cedar-monaco-editor/workers/cedar.worker?worker`
+
+Keep `@cedar-policy/cedar-wasm` unchanged — it is a separate upstream package and remains this fork's peer dependency. Remove the upstream editor package rather than installing both, so bundlers do not resolve duplicate component or worker code. The API (`CedarProvider`, editors, `useCedar`, `registerCedarLanguages`), worker protocol, and the [0.5.0 upgrade notes](#upgrading-to-050) otherwise apply unchanged.
 
 ## Requirements
 
@@ -66,7 +87,7 @@ import editorWorker from 'monaco-editor/editor/editor.worker?worker';
 import jsonWorker from 'monaco-editor/languages/features/json/json.worker?worker';
 
 // One shared Cedar worker for policy, schema, and JSON validation/formatting.
-import CedarWorker from '@cedar-policy/cedar-monaco-editor/workers/cedar.worker?worker';
+import CedarWorker from '@gomodb/cedar-monaco-editor/workers/cedar.worker?worker';
 
 // Monaco's JSON language feature stays for highlighting/completion/hover and
 // still starts json.worker, but CedarJsonEditor's worker owns validation.
@@ -86,7 +107,7 @@ export { CedarWorker, monaco };
 // main.tsx — wrap the app in CedarProvider
 import React from 'react';
 import ReactDOM from 'react-dom/client';
-import { CedarProvider } from '@cedar-policy/cedar-monaco-editor';
+import { CedarProvider } from '@gomodb/cedar-monaco-editor';
 import { App } from './App';
 import { CedarWorker, monaco } from './monaco';
 
@@ -107,7 +128,7 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
 - **`workerFactory` must return a fresh `cedar.worker`.** The provider calls it lazily once for its own worker; return a new `Worker` from your bundle (for example `() => new CedarWorker()`). The provider defers disposal across StrictMode's setup → cleanup → setup cycle and terminates the shared worker when it really unmounts.
 - **Worker initialization is bounded and failures are sticky.** If the worker errors, reports `ready: false`, or does not complete the `init` handshake within 10 seconds (default; configurable with `initTimeoutMs`), pending and later validation calls resolve with no diagnostics and formatting resolves to `null`, the worker is terminated, and the error is exposed through `useCedar().error`. The service stays failed until the `CedarProvider` is unmounted and mounted again (a fresh provider creates a new service/worker).
 - **JSON diagnostics.** With `jsonDefaults.setDiagnosticsOptions({ validate: false })`, only the Cedar worker emits markers/squiggles for `CedarJsonEditor`; Monaco's `json.worker` still loads for its non-diagnostic JSON features.
-- **Worker bundling.** The `?worker` import syntax above is Vite-specific. With other bundlers, build `@cedar-policy/cedar-monaco-editor/workers/cedar.worker` plus Monaco's editor and JSON workers using your bundler's worker support, and pass a factory that constructs the Cedar worker to `CedarProvider`.
+- **Worker bundling.** The `?worker` import syntax above is Vite-specific. With other bundlers, build `@gomodb/cedar-monaco-editor/workers/cedar.worker` plus Monaco's editor and JSON workers using your bundler's worker support, and pass a factory that constructs the Cedar worker to `CedarProvider`.
 - **`self.MonacoEnvironment` is still required** for Monaco's built-in editor and JSON workers; the package does not configure it for you.
 
 The Cedar worker is a plain Web Worker that speaks a small custom request/response protocol with the provider's shared service: `init` → `init-response` (with `ready`, `version`, optional `error`), `validate-policy`/`validate-schema`/`validate-json` → `*-response` diagnostics, and `format-policy` → `format-policy-response`. No LSP client or `monaco-languageclient` layer is involved.
@@ -120,7 +141,7 @@ With [Setup](#setup) complete:
 
 ```tsx
 import { useState } from 'react';
-import { CedarPolicyEditor } from '@cedar-policy/cedar-monaco-editor';
+import { CedarPolicyEditor } from '@gomodb/cedar-monaco-editor';
 
 function App() {
   const [policy, setPolicy] = useState(`permit(
@@ -146,10 +167,10 @@ Render `<App />` inside `<CedarProvider>` as shown in [Setup](#setup).
 This package is **ESM-only**. It ships a single ESM library build (`dist/cedar-monaco-editor.js`) plus the prebuilt ESM Cedar worker entry (`dist/workers/cedar.worker.js`), sets `"type": "module"`, and its root export exposes only `types` and `import` (no `require`):
 
 ```ts
-import { CedarProvider, CedarPolicyEditor } from '@cedar-policy/cedar-monaco-editor';
+import { CedarProvider, CedarPolicyEditor } from '@gomodb/cedar-monaco-editor';
 ```
 
-CommonJS consumption is **not supported**: there is no `require` export or `.cjs` artifact, so `require('@cedar-policy/cedar-monaco-editor')` fails with `ERR_PACKAGE_PATH_NOT_EXPORTED` (a 0.5.0 breaking change; see [Upgrading to 0.5.0](#upgrading-to-050)). Use ESM `import` from native Node ESM or an ESM-aware bundler such as Vite.
+CommonJS consumption is **not supported**: there is no `require` export or `.cjs` artifact, so `require('@gomodb/cedar-monaco-editor')` fails with `ERR_PACKAGE_PATH_NOT_EXPORTED` (a 0.5.0 breaking change; see [Upgrading to 0.5.0](#upgrading-to-050)). Use ESM `import` from native Node ESM or an ESM-aware bundler such as Vite.
 
 Note: `@cedar-policy/cedar-wasm` is ESM-only and ships multiple entry points. The shared Cedar worker dynamically imports `@cedar-policy/cedar-wasm/web` and awaits its default initializer (`await mod.default()`) before using any Cedar API; `useCedar` and the editors reach WASM through that worker rather than loading a second copy on the main thread. That dynamic import runs in ESM consumer code, and the package does not rely on top-level await; your bundler must support WebAssembly assets (see [Bundler Configuration](#bundler-configuration)).
 
@@ -162,7 +183,7 @@ The package exports `CedarProvider`, `CedarPolicyEditor`, `CedarSchemaEditor`, `
 Required app-root provider for Cedar editors and `useCedar`. It supplies the Monaco instance and owns one shared `CedarWorkerService`/`cedar.worker`; the editor adapter registers the Cedar languages and formatting provider before it creates a model.
 
 ```tsx
-import { CedarProvider } from '@cedar-policy/cedar-monaco-editor';
+import { CedarProvider } from '@gomodb/cedar-monaco-editor';
 
 <CedarProvider monaco={monaco} workerFactory={() => new CedarWorker()}>
   <App />
@@ -194,7 +215,7 @@ export interface MonacoApi {
 The tree-shakeable `monaco-editor/editor` namespace, the full `monaco-editor` namespace, and a custom subset bundle are all structurally compatible with `MonacoApi`. Import the type from the package when annotating your Monaco instance:
 
 ```ts
-import type { MonacoApi } from '@cedar-policy/cedar-monaco-editor';
+import type { MonacoApi } from '@gomodb/cedar-monaco-editor';
 ```
 
 ### CedarPolicyEditor
@@ -330,7 +351,7 @@ interface CedarEditorDiagnostic {
 Registers the `cedar` and `cedarschema` Monaco languages and tokenizers. `CedarProvider` does this automatically for its `monaco` instance, so calling this directly is optional. It accepts the same [`MonacoApi`](#monacoapi) subset.
 
 ```ts
-import { registerCedarLanguages } from '@cedar-policy/cedar-monaco-editor';
+import { registerCedarLanguages } from '@gomodb/cedar-monaco-editor';
 
 registerCedarLanguages(monaco);
 ```
@@ -418,20 +439,22 @@ export default defineConfig({
 
 ### Webpack 5
 
-Webpack 5 is not exercised by the repository's example or E2E suite; Vite 8 is the tested bundler. Your app must bundle the tree-shaken Monaco entries, Monaco's editor/JSON workers, and the single `@cedar-policy/cedar-monaco-editor/workers/cedar.worker` entry, then pass the Monaco instance and a worker factory to [`CedarProvider`](#cedarprovider). The worker imports `@cedar-policy/cedar-wasm/web` at runtime and resolves its `.wasm` asset through `new URL(..., import.meta.url)`, so it no longer relies on top-level await or Vite's WASM plugins. Webpack must also respect the `monaco-editor` 0.58 `exports` map. Verify the production bundle in your app, especially WASM initialization and worker creation.
+Webpack 5 is not exercised by the repository's example or E2E suite; Vite 8 is the tested bundler. Your app must bundle the tree-shaken Monaco entries, Monaco's editor/JSON workers, and the single `@gomodb/cedar-monaco-editor/workers/cedar.worker` entry, then pass the Monaco instance and a worker factory to [`CedarProvider`](#cedarprovider). The worker imports `@cedar-policy/cedar-wasm/web` at runtime and resolves its `.wasm` asset through `new URL(..., import.meta.url)`, so it no longer relies on top-level await or Vite's WASM plugins. Webpack must also respect the `monaco-editor` 0.58 `exports` map. Verify the production bundle in your app, especially WASM initialization and worker creation.
 
 ## Upgrading to 0.5.0
 
+These notes cover the upstream 0.5.0 line that this fork is based on. If you are moving from the upstream package, follow [Migrating from the upstream package](#migrating-from-the-upstream-package) first.
+
 Version 0.5.0 is a breaking release: it requires React 19.2+, is ESM-only, moves to `monaco-editor` ^0.58.0 and `@cedar-policy/cedar-wasm` ^4.16.0, and replaces global configuration/per-editor workers with `CedarProvider` and one shared unified `cedar.worker`.
 
-1. **Migrate CommonJS consumers to ESM (breaking).** 0.5.0 no longer ships a CommonJS build or a `require` export. `require('@cedar-policy/cedar-monaco-editor')` fails with `ERR_PACKAGE_PATH_NOT_EXPORTED`; switch to ESM `import` (native Node ESM or an ESM-aware bundler such as Vite). See [Module Formats](#module-formats).
+1. **Migrate CommonJS consumers to ESM (breaking).** 0.5.0 no longer ships a CommonJS build or a `require` export. `require('@gomodb/cedar-monaco-editor')` fails with `ERR_PACKAGE_PATH_NOT_EXPORTED`; switch to ESM `import` (native Node ESM or an ESM-aware bundler such as Vite). See [Module Formats](#module-formats).
 2. **Upgrade React to 19.2+ (breaking).** `react` and `react-dom` peer ranges are now `^19.2.0`; React 18 and React 19.0/19.1 are no longer supported. Upgrade React to 19.2 or newer; the Activity example imports `<Activity>` directly and the React 18 fallback/availability probing is removed.
 3. **Upgrade Cedar WASM.** Update `@cedar-policy/cedar-wasm` to `^4.16.0` in your app. The peer range is now `^4.16.0`; 4.16.0 fixes GHSA-c33x-vcv4-vg3g.
 4. **Upgrade Monaco.** Update `monaco-editor` to `^0.58.0` and adopt its tree-shakeable imports: `monaco-editor/editor`, `monaco-editor/features/register.all`, and `monaco-editor/languages/features/json/register` (see [Setup](#setup)). Importing the root `monaco-editor` entry still works, but it bundles every language definition plus the TypeScript/CSS/HTML services and workers.
 5. **Update Monaco worker imports.** `monaco-editor` 0.58 exposes worker files through package subpath exports:
    - `monaco-editor/esm/vs/editor/editor.worker?worker` → `monaco-editor/editor/editor.worker?worker`
    - `monaco-editor/esm/vs/language/json/json.worker?worker` → `monaco-editor/languages/features/json/json.worker?worker`
-6. **Replace `configureCedarEditors` and three Cedar workers with `CedarProvider` and one `cedar.worker`.** The global setup function, `CedarMonacoConfig`, the three per-editor factories, and the dynamic Monaco fallback are removed. Import `@cedar-policy/cedar-monaco-editor/workers/cedar.worker?worker`, wrap your client tree in `<CedarProvider monaco={monaco} workerFactory={() => new CedarWorker()}>`, and remove `policyWorkerFactory`/`schemaWorkerFactory`/`jsonWorkerFactory` wiring. The package no longer loads Monaco; you always pass your local Monaco instance. See [Setup](#setup) and [`CedarProvider`](#cedarprovider).
+6. **Replace `configureCedarEditors` and three Cedar workers with `CedarProvider` and one `cedar.worker`.** The global setup function, `CedarMonacoConfig`, the three per-editor factories, and the dynamic Monaco fallback are removed. Import `@gomodb/cedar-monaco-editor/workers/cedar.worker?worker`, wrap your client tree in `<CedarProvider monaco={monaco} workerFactory={() => new CedarWorker()}>`, and remove `policyWorkerFactory`/`schemaWorkerFactory`/`jsonWorkerFactory` wiring. The package no longer loads Monaco; you always pass your local Monaco instance. See [Setup](#setup) and [`CedarProvider`](#cedarprovider).
 7. **Update `useCedar` callers.** `useCedar` must be used under `CedarProvider`, is worker-backed, and its `validate`, `format`, and `parse` functions are now **async** (return Promises). It also exposes `isReady`, `cedarVersion`, and `error`. See [`useCedar`](#usecedar).
 8. **Disable Monaco's JSON diagnostics.** `CedarJsonEditor` validation now comes from the shared Cedar worker; set `jsonDefaults.setDiagnosticsOptions({ validate: false })` (imported from `monaco-editor/languages/features/json/register`) so Monaco does not add a duplicate marker/squiggle. Monaco's JSON feature and `json.worker` still provide highlighting/completion/hover.
 9. **Update typings and remove fallback assumptions.** `monaco` is now a required `CedarProvider` prop typed as [`MonacoApi`](#monacoapi); `CedarMonacoConfig` is gone, and `WorkerFactory`/`CedarProviderProps` are exported. There is no fallback loader when `monaco` is omitted — providing it is mandatory.
@@ -549,7 +572,7 @@ An audit with `oxc-transform-react` 0.156.0 (`reportDiagnostics`) reproduced thr
 
 Contributions are welcome! Node `^22.12.0 || ^24.0.0 || >=26.0.0` is required for the Vitest 5 test suite; CI uses Node 24 (see [Requirements](#requirements)). Please:
 
-1. Fork the repository
+1. Fork [gomodb/cedar-monaco-editor](https://github.com/gomodb/cedar-monaco-editor)
 2. Create a feature branch
 3. Make your changes
 4. Run `npm run typecheck`, `npm run lint`, `npm run format:check`, `npm test`, `npm run build`, and `npm run check:package` to verify (use `npm run lint:fix`/`npm run format` to auto-fix locally)
@@ -562,3 +585,5 @@ CI runs the test, lint, build, package SSR, example, and bundle checks on a sing
 ## License
 
 [Apache-2.0](./LICENSE)
+
+This fork retains the upstream Apache-2.0 license and attribution. See [NOTICE](./NOTICE) for upstream attribution and fork modifications. Upstream project: [cedar-policy/cedar-monaco-editor](https://github.com/cedar-policy/cedar-monaco-editor). Fork: [gomodb/cedar-monaco-editor](https://github.com/gomodb/cedar-monaco-editor).

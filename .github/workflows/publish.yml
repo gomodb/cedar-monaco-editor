@@ -4,7 +4,9 @@ on:
     types: [published]
 jobs:
   release-to-npm:
+    if: github.repository == 'gomodb/cedar-monaco-editor'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
       id-token: write  # required for npm trusted publishing via OIDC
@@ -16,5 +18,7 @@ jobs:
           registry-url: 'https://registry.npmjs.org'
       - run: npm ci
       - run: npm test
+      - run: npm run lint
       - run: npm run build
+      - run: npm run check:package
       - run: npm publish

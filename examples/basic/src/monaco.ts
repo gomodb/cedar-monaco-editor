@@ -30,6 +30,6 @@ self.MonacoEnvironment = {
 
 // One shared Cedar worker for policy, schema, and JSON validation/formatting.
 // Vite bundles the package worker entry because of the ?worker suffix.
-import CedarWorker from '@cedar-policy/cedar-monaco-editor/workers/cedar.worker?worker';
+import CedarWorker from '@gomodb/cedar-monaco-editor/workers/cedar.worker?worker';
 
 export { CedarWorker, monaco };

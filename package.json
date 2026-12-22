@@ -1,7 +1,7 @@
 {
-  "name": "@cedar-policy/cedar-monaco-editor",
+  "name": "@gomodb/cedar-monaco-editor",
   "version": "0.5.0",
-  "description": "React components for editing Cedar policies, schemas, and context using Monaco Editor",
+  "description": "React 19.2+ components for editing Cedar policies, schemas, and JSON entities/context in Monaco Editor, backed by a shared Cedar WASM worker. Community fork of cedar-policy/cedar-monaco-editor.",
   "license": "Apache-2.0",
   "type": "module",
   "main": "./dist/cedar-monaco-editor.js",
@@ -17,6 +17,7 @@
   "files": [
     "dist",
     "README.md",
+    "NOTICE",
     "LICENSE"
   ],
   "publishConfig": {
@@ -24,15 +25,22 @@
     "provenance": true
   },
   "sideEffects": false,
+  "homepage": "https://www.npmjs.com/package/@gomodb/cedar-monaco-editor",
+  "bugs": {
+    "url": "https://github.com/gomodb/cedar-monaco-editor/issues"
+  },
   "repository": {
     "type": "git",
-    "url": "https://github.com/cedar-policy/cedar-monaco-editor"
+    "url": "https://github.com/gomodb/cedar-monaco-editor"
   },
   "keywords": [
     "cedar",
+    "cedar-policy",
     "monaco",
     "editor",
+    "code-editor",
     "react",
+    "react-components",
     "policy",
     "authorization"
   ],
