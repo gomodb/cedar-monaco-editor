@@ -16,7 +16,7 @@ An open-source React component library that provides Monaco-based editors for Ce
 8. Build with Vite 8 (Rolldown) and TypeScript 6, and verify production WASM/worker loading with dev and production browser E2E
 9. Use `monaco-editor` 0.58's tree-shakeable entry points and guard the example production bundle against unused TS/CSS/HTML workers
 10. Require an explicit `CedarProvider` (local `monaco` + `workerFactory`) for client editors and `useCedar`; no global configuration or dynamic Monaco fallback
-11. Enforce code quality with ESLint 10 flat config (React hooks, import sorting, Prettier integration) and Prettier 3 in CI
+11. Enforce code quality with ESLint 10 flat config (React Doctor recommended rules, React hooks, import sorting, Prettier integration) and Prettier 3 in CI
 
 ---
 
@@ -167,6 +167,7 @@ const { validate, format, parse, cedarVersion, isReady, error } = useCedar();
 | `@vitejs/plugin-react` (example) | ^6.3.1 | React plugin for the example app |
 | `typescript` (root + example) | ~6.0.3 | Typechecking and declaration emit (`rootDir: "src"`; `tsconfig.build.json` excludes tests); pinned to TS 6 because typescript-eslint 8.77 supports `<6.1` |
 | `eslint`, `@eslint/js`, `typescript-eslint`, `globals`, `eslint-plugin-react-hooks`, `eslint-plugin-react-refresh`, `eslint-plugin-simple-import-sort`, `eslint-plugin-prettier`, `eslint-config-prettier` | ESLint ^10.17.0 / @eslint/js ^10.0.1 / typescript-eslint ^8.77.0 / globals ^17.15.1 / hooks ^7.1.1 / refresh ^0.5.8 / simple-import-sort ^14.0.0 / prettier plugin ^5.5.7 / config-prettier ^10.2.0 | ESLint 10 flat-config linting and Prettier integration |
+| `eslint-plugin-react-doctor` | 0.9.23 (exact) | React Doctor recommended rules (566 rules) in flat config; dev-only; Modified MIT license reviewed for dev lint use |
 | `prettier` | ^3.10.3 | Code formatting and `format:check` |
 | `vitest`, `@testing-library/react`, `@testing-library/dom`, `jsdom` | Vitest ^5.1.2 / Testing Library ^16 / jsdom ^31 | Unit and component tests |
 | `@playwright/test` | ^1.66.1 | Dev and production browser E2E tests against the example app |
@@ -179,7 +180,7 @@ Version 0.5.0 bumps `monaco-editor` to `^0.58.0` (consumed through tree-shakeabl
 
 Node for repository tooling: Vite 8.4.5 requires `^20.19.0 || >=22.12.0`, and Vitest 5.1.2 requires `^22.12.0 || ^24.0.0 || >=26.0.0`. CI and the current development environment use Node 24. The package itself declares no `engines` constraint.
 
-TypeScript is pinned to `~6.0.3` for root and example because `typescript-eslint` 8.77 supports `<6.1`; adopting TypeScript 7 would require a dual-compiler setup and is a future follow-up. ESLint 10.17.0 (flat config) and Prettier 3.10.3 enforce code quality; see decision 8.
+TypeScript is pinned to `~6.0.3` for root and example because `typescript-eslint` 8.77 supports `<6.1`; adopting TypeScript 7 would require a dual-compiler setup and is a future follow-up. ESLint 10.17.0 (flat config), `eslint-plugin-react-doctor` 0.9.23, and Prettier 3.10.3 enforce code quality; see decision 8.
 
 ---
 
@@ -224,7 +225,7 @@ cedar-monaco-editor/
 ├── scripts/
 │   ├── check-example-bundle.mjs      # Example bundle guard (required workers, no ts/css/html, size budget)
 │   └── check-package-ssr.mjs         # ESM-only exports + SSR render check (asserts no CJS artifact/require export)
-├── eslint.config.js                  # ESLint 10 flat config (React hooks, import sorting, Prettier; react-refresh scoped to example)
+├── eslint.config.js                  # ESLint 10 flat config (React Doctor recommended, React hooks, import sorting, Prettier; react-refresh scoped to example)
 ├── .prettierrc                       # Prettier config (singleQuote, semi, trailingComma all, printWidth 100, arrowParens always)
 ├── .prettierignore                   # Excludes build output, lockfiles, docs, HTML, YAML, .vscode
 ├── README.md
@@ -319,15 +320,16 @@ Deferring `monaco-editor/languages/features/json/register` was evaluated and not
 
 Root and example use TypeScript `~6.0.3` (`tsc` 6.0.3). The toolchain was moved from TypeScript 7 to TypeScript 6 because `typescript-eslint` 8.77 supports TypeScript `<6.1`; adopting TypeScript 7 would require running a dual compiler for linting and is deferred to a future follow-up. `tsconfig.json` keeps `rootDir: "src"`, which remains required for declaration emit: without it, TypeScript 6's `tsc --emitDeclarationOnly -p tsconfig.build.json` reports TS5011 because the common source directory must be set explicitly, while `--noEmit` typechecking is unaffected. No source migration was required and the emitted declarations are unchanged. Project build/typecheck scripts consume TypeScript through its CLI (`tsc --noEmit` and `tsc --emitDeclarationOnly`); `typescript-eslint` additionally uses the TypeScript 6 compiler API for parsing, but no type-aware rules/`parserOptions.project` are enabled, so `npm run typecheck` owns type checking.
 
-### 8. Code quality: ESLint 10 flat config and Prettier 3
+### 8. Code quality: ESLint 10 flat config, React Doctor, and Prettier 3
 
-The repository uses ESLint 10 (`eslint.config.js`, adapted from `cuiyu/web` with TanStack-specific rules omitted) and Prettier 3.10.3:
+The repository uses ESLint 10 (`eslint.config.js`, adapted from `cuiyu/web` with TanStack-specific rules omitted), `eslint-plugin-react-doctor` 0.9.23, and Prettier 3.10.3:
 
-- `eslint.config.js` combines `@eslint/js` recommended, `typescript-eslint` recommended (non-type-aware; no `parserOptions.project`), `eslint-plugin-react-hooks` flat recommended, and `simple-import-sort` for imports/exports. `eslint-plugin-react-refresh` is scoped to `examples/basic/src/**` only, since the library entry exports components, hooks, constants, and types and is not a Fast Refresh boundary.
+- `eslint.config.js` combines `@eslint/js` recommended, `typescript-eslint` recommended (non-type-aware; no `parserOptions.project`), `eslint-plugin-react-hooks` flat recommended, `simple-import-sort` for imports/exports, and `reactDoctor.configs.recommended` (566 rules) enabled globally and immediately before the Prettier config so formatting resolves last. `eslint-plugin-react-refresh` is scoped to `examples/basic/src/**` only, since the library entry exports components, hooks, constants, and types and is not a Fast Refresh boundary.
+- `eslint-plugin-react-doctor` is pinned to exactly `0.9.23` as a devDependency and is not shipped in the published package. Its license is Modified MIT: it adds prior-written-permission requirements for using the code as AI training/fine-tuning/evaluation data and for selling or offering a substantially derived hosted/managed service. This was reviewed and accepted for dev-only lint usage.
 - `max-lines` (400) and `max-lines-per-function` (300) are warnings for production source and are exempted for tests and E2E. `npm run lint` uses `--max-warnings 0`, so new warnings fail CI. Underscore-prefixed unused parameters/variables are allowed (`argsIgnorePattern`/`varsIgnorePattern: '^_'`).
 - Prettier config (`.prettierrc`): `singleQuote: true`, `semi: true`, `trailingComma: 'all'`, `printWidth: 100`, `arrowParens: 'always'`. `.prettierignore` excludes dependencies/build output, lockfiles, docs (`*.md`), HTML, YAML, and `.vscode`. `eslint-plugin-prettier/recommended` runs formatting diagnostics inside `npm run lint`; `npm run format:check` is a standalone local check and `npm run format` writes changes.
-- `react-doctor` and `react-you-might-not-need-an-effect` rules/plugins are deferred as an independent follow-up and are not installed or enabled.
-- Fixes driven by the new rules include `src/hooks/useLatest.ts` (effect-based ref sync instead of render-time ref writes to satisfy `react-hooks/refs`), regex `no-useless-escape` cleanups, and a renamed fixture parameter.
+- `react-you-might-not-need-an-effect` was evaluated but is **not** introduced: it reported 5 false-positive errors in `MonacoEditor` (`no-adjust-state-on-prop-change`, `no-external-store-subscription`, `no-event-handler`) and overlaps effect rules already enforced by React Doctor. It is deferred and not part of v1.
+- Fixes driven by the new rules include stable diagnostic keys in `examples/basic/src/App.tsx` and `examples/basic/src/activity.tsx` (array-index keys removed), an async/await click handler in the adapter test replacing a floating `.then`, `src/hooks/useLatest.ts` (effect-based ref sync instead of render-time ref writes to satisfy `react-hooks/refs`), regex `no-useless-escape` cleanups, and a renamed fixture parameter.
 - Scripts: `lint` (`eslint . --max-warnings 0`), `lint:fix`, `format` (`prettier --write .`), `format:check` (`prettier --check .`). CI runs `Lint` after tests on both React matrix legs.
 
 ### 9. Progressive feature delivery
@@ -340,7 +342,7 @@ The repository uses ESLint 10 (`eslint.config.js`, adapted from `cuiyu/web` with
 ### 10. Testing and CI coverage
 
 - **Unit/component tests (`npm test`, 5 files / 33 tests)**: smoke (2: exports include `CedarProvider` and removed setup is absent), SSR (3: placeholders without provider, numeric height, provider with no render-time side effects/no worker/editor/language registration), `useCedar` (6: connect/snapshot, async validate/format/parse, init failure, timeout, worker failure during a request, throws outside provider), Monaco adapter (11: lazy shared worker reuse, per-provider isolation, `useCedar`/editor worker sharing, StrictMode, controlled value, options/theme, inline `onValidate`, error state, client behavior without provider, fail-open init failure, Activity), and `CedarWorkerService` (11: lazy init/version, shared concurrent routing, JSON modes, unknown ids, `ready:false` + default error, timeout/clearance, worker errors before/after ready, dispose).
-- **Lint/format checks**: `npm run lint` (`eslint . --max-warnings 0`, including `eslint-plugin-prettier` diagnostics) and `npm run format:check` (`prettier --check .`) both pass clean. CI runs the `Lint` step after tests on both React matrix legs; `format:check` is available locally and formatting violations also fail `lint`.
+- **Lint/format checks**: `npm run lint` (`eslint . --max-warnings 0`, including React Doctor's 566 recommended rules and `eslint-plugin-prettier` diagnostics) and `npm run format:check` (`prettier --check .`) both pass clean. CI runs the `Lint` step after tests on both React matrix legs; `format:check` is available locally and formatting violations also fail `lint`.
 - **Package artifact check (`npm run check:package`)**: `scripts/check-package-ssr.mjs` imports the built ESM entry, asserts the package is ESM-only (`"type": "module"`, no `dist/cedar-monaco-editor.cjs`, no `require` export), verifies the public exports (`CedarProvider`, editors, `useCedar`, `registerCedarLanguages`, `VERSION`) and `VERSION` match `package.json`, and server-renders each editor placeholder. CI runs the `Check built package ESM SSR` step after the package build on both React matrix legs.
 - **Bundle guard (`npm run check:bundle`)**: `scripts/check-example-bundle.mjs` inspects `examples/basic/dist` after the example build, reports total file count/raw/gzip size (currently 13 files / 9.44 MiB raw / 2.80 MiB gzip), requires the `editor`, `json`, and `cedar` workers, rejects unexpected `ts`/`css`/`html` (or other) workers, and enforces a 12 MiB raw / 3.2 MiB gzip budget. CI runs it on both React matrix legs.
 - **Dev E2E (`npm run test:e2e`, 7 tests)**: `playwright.config.ts` runs `e2e/` (ignoring `e2e/production/`) in Chromium against a Vite dev server from `examples/basic` on `127.0.0.1:5199` serving `/` and `/activity.html`. The example production build is not required for this suite. Coverage: main page (4 tests: real Monaco + initial diagnostics, Policy/Schema/Entities/Context tabs on both sample schema modes, invalid-policy diagnostics, invalid content/diagnostics surviving a tab round trip), the React 19 `<Activity>` demo, Format Document (`Shift+Alt+F`) policy formatting, and JSON-editor diagnostics. Tests assert the unified `/cedar.worker` and that legacy per-editor Cedar workers never load; the JSON test asserts a single `.squiggly-error` marker with `editor.worker` + `json.worker` + `cedar.worker` loaded. The Activity demo hides/shows the policy editor inside `<Activity>`; hiding runs editor effect cleanups (disposing Monaco) while the provider-owned shared worker remains available, showing recreates the editor and recomputes diagnostics. On React 18 the demo falls back to unmounting while hidden. Locally, bundled Chromium is used by default; `PLAYWRIGHT_CHANNEL=chrome` selects a system Chrome.
@@ -368,7 +370,8 @@ The repository uses ESLint 10 (`eslint.config.js`, adapted from `cuiyu/web` with
 | Cedar WASM security advisories | Vulnerable runtime dependency | Peer/runtime minimum `@cedar-policy/cedar-wasm` ^4.16.0 fixes GHSA-c33x-vcv4-vg3g; root devDependency and example dependency pin ^4.16.0; `npm audit --omit=dev` reports 0 vulnerabilities |
 | CommonJS consumers / `require()` (ESM-only 0.5.0) | Existing CommonJS apps fail with `ERR_PACKAGE_PATH_NOT_EXPORTED` | 0.5.0 is ESM-only; Module Formats and Upgrading to 0.5.0 document migration to ESM `import`; `check:package` asserts no CJS artifact or `require` export in CI |
 | TypeScript 6 / typescript-eslint compatibility | TS7 upgrade blocked; declaration emit errors (TS5011) or typescript-eslint compiler-API incompatibility | Pin TypeScript `~6.0.3` because typescript-eslint 8.77 supports `<6.1`; `rootDir: "src"` keeps declaration emit valid; TS7 would require a dual-compiler design and is deferred; `typescript-eslint` uses the TS6 API for parsing but no type-aware ESLint rules are enabled |
-| Lint/format churn or noisy rules | CI friction, formatting conflicts, or large-file growth | ESLint 10 flat config with `--max-warnings 0`; file/function size limits are warnings for source only (tests/e2e exempt); Prettier integration + `format:check`; react-refresh scoped to the example; no type-aware rules (`tsc --noEmit` owns types); react-doctor and react-you-might-not-need-an-effect deferred as an independent follow-up |
+| Lint/format churn or noisy rules | CI friction, formatting conflicts, or large-file growth | ESLint 10 flat config with `--max-warnings 0`; file/function size limits are warnings for source only (tests/e2e exempt); Prettier integration + `format:check`; react-refresh scoped to the example; no type-aware rules (`tsc --noEmit` owns types); React Doctor recommended rules enabled; react-you-might-not-need-an-effect rejected for v1 after 5 `MonacoEditor` false positives |
+| React Doctor adoption (license, rule volume, plugin compatibility) | 566 new rules could block CI; Modified MIT license conditions; plugin maintenance | Pin `eslint-plugin-react-doctor` exactly `0.9.23`; recommended config enabled globally before Prettier; Modified MIT reviewed and accepted for dev-only lint use; devDependency only, not shipped; findings fixed (stable keys, async/await handler); YNE not introduced; lint gate runs in CI on both React legs |
 | Node version mismatch | Build/test failures | Document Vite 8 (`^20.19.0 \|\| >=22.12.0`) and Vitest 5 (`^22.12.0 \|\| ^24.0.0 \|\| >=26.0.0`) requirements; CI uses Node 24 |
 
 ---
@@ -383,6 +386,6 @@ The repository uses ESLint 10 (`eslint.config.js`, adapted from `cuiyu/web` with
 | 4. `CedarProvider` + Monaco adapter | 1.5 days | App-owned Monaco, provider runtime, worker lifecycle, StrictMode/Activity, loading/error states |
 | 5. React components + hooks | 1.5 days | 3 editors, async worker-backed `useCedar`, shared validation debounce |
 | 6. Build & packaging | 1 day | Vite 8/Rolldown ESM-only build, single worker, `/web` WASM initialization, Monaco 0.58 tree-shaken app setup, declaration emit |
-| 7. Code quality tooling | 0.5 day | ESLint 10 flat config (React hooks, import sorting, Prettier; react-refresh scoped to example), Prettier 3, `useLatest` refactor, lint/format scripts, CI lint step |
+| 7. Code quality tooling | 1 day | ESLint 10 flat config (React Doctor recommended, React hooks, import sorting, Prettier; react-refresh scoped to example), Modified MIT license review, stable-key/async-handler fixes, YNE evaluation, Prettier 3, `useLatest` refactor, lint/format scripts, CI lint step |
 | 8. Tests & docs | 2 days | 33 unit tests, lint/format checks, package SSR check, dev + production Playwright E2E, bundle guard, example app, README |
-| **Total** | **~9.5 days** | Single experienced engineer |
+| **Total** | **~10 days** | Single experienced engineer |

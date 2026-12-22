@@ -63,8 +63,11 @@ function DiagnosticsPanel({ diagnostics }: { diagnostics: CedarEditorDiagnostic[
   }
   return (
     <div className="diagnostics" data-testid="activity-diagnostics">
-      {diagnostics.map((d, i) => (
-        <div key={i} className={d.severity}>
+      {diagnostics.map((d) => (
+        <div
+          key={`${d.startLineNumber}:${d.startColumn}:${d.endLineNumber}:${d.endColumn}:${d.message}`}
+          className={d.severity}
+        >
           [{d.startLineNumber}:{d.startColumn}] {d.severity}: {d.message}
         </div>
       ))}

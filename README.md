@@ -18,7 +18,7 @@ React components for editing [Cedar](https://www.cedarpolicy.com/) policies, sch
 - **React 18 & 19** — Supports React 18.2+ and 19.x; the owned Monaco adapter handles StrictMode double-mounts and React 19 `<Activity>` hide/show reconnects without leaking editors or models
 - **SSR-safe** — components render a sized loading placeholder on the server; neither Monaco editors nor workers are created during SSR
 - **Loading and error feedback** — shows a loading placeholder while an editor initializes and an error state plus optional `onError` callback when it cannot initialize
-- **Code quality** — ESLint 10 flat config with React hooks rules, import sorting, and Prettier integration, plus Prettier 3; `npm run lint` (including Prettier diagnostics) runs in CI
+- **Code quality** — ESLint 10 flat config with React Doctor's recommended rules (566 rules), React hooks rules, import sorting, and Prettier integration, plus Prettier 3; `npm run lint` (including Prettier diagnostics) runs in CI
 
 ## Installation
 
@@ -44,7 +44,7 @@ The following peer dependencies are required. `react` and `react-dom` are normal
 ## Requirements
 
 - **Runtime**: React 18.2+ or 19.x, `monaco-editor` ^0.58.0, and `@cedar-policy/cedar-wasm` ^4.16.0 (peer dependencies); the package is ESM-only (see [Module Formats](#module-formats)); plus a bundler that supports Web Workers and WebAssembly assets. The example and E2E suite use Vite 8.4.5; see [Bundler Configuration](#bundler-configuration) for Vite 5 compatibility.
-- **Repository toolchain**: Vite 8.4.5 (root + example), Vitest 5.1.2, TypeScript 6.0.3 (`~6.0.3`, root + example), ESLint 10.17.0 (flat config) with typescript-eslint 8.77.0, Prettier 3.10.3, and `@vitejs/plugin-react` 6.3.1 (example). TypeScript is pinned to `~6.0.3` because typescript-eslint 8.77 supports `<6.1`; TypeScript 7 would require a dual-compiler setup and is a future follow-up. Node `^22.12.0 || ^24.0.0 || >=26.0.0` is required by Vitest 5.1.2; Vite 8.4.5 alone supports `^20.19.0 || >=22.12.0`. CI and the current development environment use Node 24. The package itself declares no Node `engines` constraint, so consumers only need a Node version supported by their own build tooling.
+- **Repository toolchain**: Vite 8.4.5 (root + example), Vitest 5.1.2, TypeScript 6.0.3 (`~6.0.3`, root + example), ESLint 10.17.0 (flat config) with typescript-eslint 8.77.0 and eslint-plugin-react-doctor 0.9.23, Prettier 3.10.3, and `@vitejs/plugin-react` 6.3.1 (example). TypeScript is pinned to `~6.0.3` because typescript-eslint 8.77 supports `<6.1`; TypeScript 7 would require a dual-compiler setup and is a future follow-up. Node `^22.12.0 || ^24.0.0 || >=26.0.0` is required by Vitest 5.1.2; Vite 8.4.5 alone supports `^20.19.0 || >=22.12.0`. CI and the current development environment use Node 24. The package itself declares no Node `engines` constraint, so consumers only need a Node version supported by their own build tooling.
 
 ## Setup
 
@@ -498,11 +498,14 @@ After building the example, `npm run check:bundle` validates the tree-shaken Mon
 
 The repository uses ESLint 10's flat config (`eslint.config.js`, adapted from `cuiyu/web` with TanStack-specific rules omitted) and Prettier 3. `npm run lint` runs `eslint . --max-warnings 0`; `npm run lint:fix` applies ESLint autofixes; `npm run format` rewrites files with Prettier and `npm run format:check` verifies formatting without writing.
 
-- Linting combines `@eslint/js` recommended, `typescript-eslint` recommended, `eslint-plugin-react-hooks` flat recommended, and `simple-import-sort` for imports/exports. No type-aware ESLint rules are enabled; `npm run typecheck` (`tsc --noEmit`) owns type checking.
+- Linting combines `@eslint/js` recommended, `typescript-eslint` recommended, `eslint-plugin-react-hooks` flat recommended, `simple-import-sort` for imports/exports, and `eslint-plugin-react-doctor`'s `recommended` config (566 rules). React Doctor is enabled globally in `eslint.config.js` and ordered before Prettier so formatting resolves last. No type-aware ESLint rules are enabled; `npm run typecheck` (`tsc --noEmit`) owns type checking.
+- `eslint-plugin-react-doctor` is pinned to exactly `0.9.23` as a devDependency; it is not shipped in the published package. Its license is Modified MIT (it adds prior-written-permission requirements for using the code as AI training/fine-tuning/evaluation data and for selling or offering a substantially derived hosted/managed service); this was reviewed and accepted for dev-only lint usage.
 - `eslint-plugin-react-refresh` is scoped to `examples/basic/src/**`; the library entry exports components, hooks, constants, and types and is not a Fast Refresh boundary.
 - `max-lines` (400) and `max-lines-per-function` (300) are warnings for production source only (tests and E2E are exempt). Because `lint` runs with `--max-warnings 0`, any new warning fails CI. Underscore-prefixed unused parameters/variables are allowed.
 - Prettier uses `.prettierrc`: single quotes, semicolons, trailing commas (`all`), a 100-column print width, and always-parenthesized arrow parameters. `.prettierignore` excludes dependencies/build output, lockfiles, documentation (`*.md`), HTML, YAML, and `.vscode`.
-- Formatting violations are also reported through `eslint-plugin-prettier` during `npm run lint`, so CI's Lint step enforces them; `npm run format:check` is a fast standalone local check. `react-doctor` and `react-you-might-not-need-an-effect` rules/plugins are deferred to a separate follow-up and are not part of the current lint config.
+- Formatting violations are also reported through `eslint-plugin-prettier` during `npm run lint`, so CI's Lint step enforces them; `npm run format:check` is a fast standalone local check.
+- React Doctor findings fixed in the example/tests: stable diagnostic keys in `examples/basic/src/App.tsx` and `examples/basic/src/activity.tsx` (array-index keys removed), and an `async`/`await` click handler in the adapter test replacing a floating `.then`.
+- `react-you-might-not-need-an-effect` was evaluated but is **not** introduced: it reported 5 false-positive errors in `MonacoEditor` (`no-adjust-state-on-prop-change`, `no-external-store-subscription`, `no-event-handler`) and overlaps effect rules already enforced by React Doctor. It is deferred and not part of v1.
 
 ### Browser E2E
 

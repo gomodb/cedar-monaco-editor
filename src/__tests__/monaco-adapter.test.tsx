@@ -473,10 +473,9 @@ describe('owned Monaco adapter with CedarProvider + shared Cedar worker', () => 
           <span data-testid="hook-ready">{String(cedar.isReady)}</span>
           <button
             type="button"
-            onClick={() => {
-              void cedar
-                .validate('permit(principal, action, resource);')
-                .then((result) => hookResult(result));
+            onClick={async () => {
+              const result = await cedar.validate('permit(principal, action, resource);');
+              hookResult(result);
             }}
           >
             validate-through-hook
