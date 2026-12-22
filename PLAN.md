@@ -17,6 +17,7 @@ An open-source React component library that provides Monaco-based editors for Ce
 9. Use `monaco-editor` 0.58's tree-shakeable entry points and guard the example production bundle against unused TS/CSS/HTML workers
 10. Require an explicit `CedarProvider` (local `monaco` + `workerFactory`) for client editors and `useCedar`; no global configuration or dynamic Monaco fallback
 11. Enforce code quality with ESLint 10 flat config (React Doctor recommended rules, React hooks, import sorting, Prettier integration) and Prettier 3 in CI
+12. Keep `src/` compatible with React Compiler (0 Oxc React Compiler diagnostics) without enabling the compiler in build or CI yet
 
 ---
 
@@ -209,7 +210,8 @@ cedar-monaco-editor/
 │   │   └── cedar-service.ts          # Shared CedarWorkerService (lazy worker, init handshake, timeout, pending fallback, snapshot)
 │   ├── hooks/
 │   │   ├── useCedar.ts               # Async worker-backed hook sharing the provider service
-│   │   └── useLatest.ts              # Ref sync via effect (satisfies react-hooks/refs)
+│   │   ├── useLatest.ts              # Ref sync via effect (satisfies react-hooks/refs)
+│   │   └── useStableSchema.ts        # Stable SchemaInput identity from primitive kind/value (React Compiler-compatible)
 │   └── __tests__/                    # Vitest tests (smoke, SSR, useCedar, adapter, worker service)
 ├── e2e/                              # Playwright tests: example, Activity, format, JSON; production/ for built output
 ├── examples/
@@ -332,14 +334,24 @@ The repository uses ESLint 10 (`eslint.config.js`, adapted from `cuiyu/web` with
 - Fixes driven by the new rules include stable diagnostic keys in `examples/basic/src/App.tsx` and `examples/basic/src/activity.tsx` (array-index keys removed), an async/await click handler in the adapter test replacing a floating `.then`, `src/hooks/useLatest.ts` (effect-based ref sync instead of render-time ref writes to satisfy `react-hooks/refs`), regex `no-useless-escape` cleanups, and a renamed fixture parameter.
 - Scripts: `lint` (`eslint . --max-warnings 0`), `lint:fix`, `format` (`prettier --write .`), `format:check` (`prettier --check .`). CI runs `Lint` after tests on both React matrix legs.
 
-### 9. Progressive feature delivery
+### 9. React Compiler compatibility
+
+React Compiler is **not enabled** in the Vite build, the library output, or CI; no compiler plugin or runtime dependency is added. The source is nevertheless kept compiler-compatible so adoption can be evaluated later.
+
+- An audit using `oxc-transform-react` 0.156.0 (`reportDiagnostics`) reproduced three diagnostics in the pre-fix source: two `react-hooks/exhaustive-deps` suppression failures (inline schema dependencies in `CedarPolicyEditor` and `CedarJsonEditor`) and one `try`/`finally`-without-`catch` HIR-lowering failure in `MonacoEditor`.
+- After the fixes, all components and hooks under `src/` compile with 0 diagnostics and emit compiler memoization output. No `eslint-disable` directives remain in `src/`.
+- `src/hooks/useStableSchema.ts` reconstructs `SchemaInput` from its primitive kind/value, giving inline `{ type, value }` schema objects a stable identity via `useMemo`; `CedarPolicyEditor` and `CedarJsonEditor` use it in their validation callbacks and no longer carry `eslint-disable react-hooks/exhaustive-deps` suppressions.
+- `MonacoEditor` sets its external-value guard to `false` in a `catch` block and rethrows, then sets it to `false` after the `try` on success; this preserves behavior while avoiding a `try`/`finally` without a `catch`.
+- Optional future work: add `oxc-transform-react` as a devDependency and a CI step that runs this compilation check before enabling React Compiler for builds. The audit tool and compiler plugin are not part of the current dependency set or CI.
+
+### 10. Progressive feature delivery
 
 - **v0.1**: Validation + formatting (diagnostics via WASM, no completion)
 - **v0.2**: Basic completion (keywords, built-in types)
 - **v0.3**: Schema-aware completion (entity types, attributes, actions)
 - **v1.0**: Full feature parity with internal CedarCodeEditor
 
-### 10. Testing and CI coverage
+### 11. Testing and CI coverage
 
 - **Unit/component tests (`npm test`, 5 files / 33 tests)**: smoke (2: exports include `CedarProvider` and removed setup is absent), SSR (3: placeholders without provider, numeric height, provider with no render-time side effects/no worker/editor/language registration), `useCedar` (6: connect/snapshot, async validate/format/parse, init failure, timeout, worker failure during a request, throws outside provider), Monaco adapter (11: lazy shared worker reuse, per-provider isolation, `useCedar`/editor worker sharing, StrictMode, controlled value, options/theme, inline `onValidate`, error state, client behavior without provider, fail-open init failure, Activity), and `CedarWorkerService` (11: lazy init/version, shared concurrent routing, JSON modes, unknown ids, `ready:false` + default error, timeout/clearance, worker errors before/after ready, dispose).
 - **Lint/format checks**: `npm run lint` (`eslint . --max-warnings 0`, including React Doctor's 566 recommended rules and `eslint-plugin-prettier` diagnostics) and `npm run format:check` (`prettier --check .`) both pass clean. CI runs the `Lint` step after tests on both React matrix legs; `format:check` is available locally and formatting violations also fail `lint`.
@@ -347,6 +359,7 @@ The repository uses ESLint 10 (`eslint.config.js`, adapted from `cuiyu/web` with
 - **Bundle guard (`npm run check:bundle`)**: `scripts/check-example-bundle.mjs` inspects `examples/basic/dist` after the example build, reports total file count/raw/gzip size (currently 13 files / 9.44 MiB raw / 2.80 MiB gzip), requires the `editor`, `json`, and `cedar` workers, rejects unexpected `ts`/`css`/`html` (or other) workers, and enforces a 12 MiB raw / 3.2 MiB gzip budget. CI runs it on both React matrix legs.
 - **Dev E2E (`npm run test:e2e`, 7 tests)**: `playwright.config.ts` runs `e2e/` (ignoring `e2e/production/`) in Chromium against a Vite dev server from `examples/basic` on `127.0.0.1:5199` serving `/` and `/activity.html`. The example production build is not required for this suite. Coverage: main page (4 tests: real Monaco + initial diagnostics, Policy/Schema/Entities/Context tabs on both sample schema modes, invalid-policy diagnostics, invalid content/diagnostics surviving a tab round trip), the React 19 `<Activity>` demo, Format Document (`Shift+Alt+F`) policy formatting, and JSON-editor diagnostics. Tests assert the unified `/cedar.worker` and that legacy per-editor Cedar workers never load; the JSON test asserts a single `.squiggly-error` marker with `editor.worker` + `json.worker` + `cedar.worker` loaded. The Activity demo hides/shows the policy editor inside `<Activity>`; hiding runs editor effect cleanups (disposing Monaco) while the provider-owned shared worker remains available, showing recreates the editor and recomputes diagnostics. On React 18 the demo falls back to unmounting while hidden. Locally, bundled Chromium is used by default; `PLAYWRIGHT_CHANNEL=chrome` selects a system Chrome.
 - **Production E2E (`npm run test:e2e:prod`, 2 tests)**: `playwright.prod.config.ts` runs `e2e/production/` against `vite preview` of `examples/basic/dist` on `127.0.0.1:5200`; the example must be built first. It covers the production main page (real bundled-worker Cedar diagnostics, not a "Cedar wasm not initialized" fallback) and the production Activity hide/show flow; both assert the unified bundled `cedar.worker` and no legacy Cedar workers. This guards Rolldown tree-shaking, `/web` initialization, and worker bundling in the built output.
+- **React Compiler compatibility (out-of-band, not CI)**: an audit with `oxc-transform-react` 0.156.0 (`reportDiagnostics`) confirmed all `src/` components and hooks compile with 0 diagnostics after the fixes in decision 9. No compiler plugin is enabled in the build or CI, and the audit tool is not currently a dependency.
 - **CI**: GitHub Actions runs `npm test`, `npm run lint`, `npm run build`, `npm run check:package`, the example's `typecheck` and `build`, and `npm run check:bundle` against React 18.3.1 and React 19.x (Node 24). On the React 18.3.1 leg, 32 unit tests pass with the Activity-specific test skipped, and `check:bundle` reports 13 files / 9.37 MiB raw / 2.78 MiB gzip. On the React 19.x leg only, after the package and example builds, CI installs Playwright's bundled Chromium (`npx playwright install --with-deps chromium`, cached) and runs `npm run test:e2e` and `npm run test:e2e:prod`.
 
 ---
@@ -372,6 +385,7 @@ The repository uses ESLint 10 (`eslint.config.js`, adapted from `cuiyu/web` with
 | TypeScript 6 / typescript-eslint compatibility | TS7 upgrade blocked; declaration emit errors (TS5011) or typescript-eslint compiler-API incompatibility | Pin TypeScript `~6.0.3` because typescript-eslint 8.77 supports `<6.1`; `rootDir: "src"` keeps declaration emit valid; TS7 would require a dual-compiler design and is deferred; `typescript-eslint` uses the TS6 API for parsing but no type-aware ESLint rules are enabled |
 | Lint/format churn or noisy rules | CI friction, formatting conflicts, or large-file growth | ESLint 10 flat config with `--max-warnings 0`; file/function size limits are warnings for source only (tests/e2e exempt); Prettier integration + `format:check`; react-refresh scoped to the example; no type-aware rules (`tsc --noEmit` owns types); React Doctor recommended rules enabled; react-you-might-not-need-an-effect rejected for v1 after 5 `MonacoEditor` false positives |
 | React Doctor adoption (license, rule volume, plugin compatibility) | 566 new rules could block CI; Modified MIT license conditions; plugin maintenance | Pin `eslint-plugin-react-doctor` exactly `0.9.23`; recommended config enabled globally before Prettier; Modified MIT reviewed and accepted for dev-only lint use; devDependency only, not shipped; findings fixed (stable keys, async/await handler); YNE not introduced; lint gate runs in CI on both React legs |
+| React Compiler compatibility drift | Future compiler adoption could surface HIR-lowering or suppression diagnostics | Keep `src/` at 0 diagnostics under `oxc-transform-react` 0.156.0; `useStableSchema` removes inline-schema loops and `eslint-disable` suppressions; `MonacoEditor` avoids `try`/`finally` without `catch`; compiler is not enabled in build/CI; optional future `oxc-transform-react` devDependency + CI check before adoption |
 | Node version mismatch | Build/test failures | Document Vite 8 (`^20.19.0 \|\| >=22.12.0`) and Vitest 5 (`^22.12.0 \|\| ^24.0.0 \|\| >=26.0.0`) requirements; CI uses Node 24 |
 
 ---
@@ -387,5 +401,6 @@ The repository uses ESLint 10 (`eslint.config.js`, adapted from `cuiyu/web` with
 | 5. React components + hooks | 1.5 days | 3 editors, async worker-backed `useCedar`, shared validation debounce |
 | 6. Build & packaging | 1 day | Vite 8/Rolldown ESM-only build, single worker, `/web` WASM initialization, Monaco 0.58 tree-shaken app setup, declaration emit |
 | 7. Code quality tooling | 1 day | ESLint 10 flat config (React Doctor recommended, React hooks, import sorting, Prettier; react-refresh scoped to example), Modified MIT license review, stable-key/async-handler fixes, YNE evaluation, Prettier 3, `useLatest` refactor, lint/format scripts, CI lint step |
-| 8. Tests & docs | 2 days | 33 unit tests, lint/format checks, package SSR check, dev + production Playwright E2E, bundle guard, example app, README |
-| **Total** | **~10 days** | Single experienced engineer |
+| 8. React Compiler compatibility | 0.5 day | Audit with `oxc-transform-react` 0.156.0, `useStableSchema`, remove exhaustive-deps suppressions, `MonacoEditor` catch/reset fix; optional CI check deferred |
+| 9. Tests & docs | 2 days | 33 unit tests, lint/format checks, package SSR check, dev + production Playwright E2E, bundle guard, example app, README |
+| **Total** | **~10.5 days** | Single experienced engineer |

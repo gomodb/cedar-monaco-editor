@@ -2,6 +2,7 @@ import type { editor } from 'monaco-editor';
 import React, { useCallback, useEffect, useMemo, useRef } from 'react';
 
 import { useLatest } from '../hooks/useLatest';
+import { useStableSchema } from '../hooks/useStableSchema';
 import { useOptionalCedarRuntime } from '../provider';
 import type { CedarEditorDiagnostic, CedarJsonEditorMode, MonacoApi, SchemaInput } from '../types';
 import { MonacoEditor } from './MonacoEditor';
@@ -87,18 +88,14 @@ export const CedarJsonEditor: React.FC<CedarJsonEditorProps> = ({
     return { type: mode.type } as const;
   }, [mode.type, actionType, actionId]);
 
-  const schemaKey = typeof schema === 'string' ? 'legacy' : schema?.type || '';
-  const schemaValue = typeof schema === 'string' ? schema : schema?.value || '';
+  const stableSchema = useStableSchema(schema);
 
   const runValidation = useCallback(
     (content: string) => {
       if (!runtime) return;
-      validate(validateMode, content, schema).then(setMarkers);
+      validate(validateMode, content, stableSchema).then(setMarkers);
     },
-    // schema identity is represented by schemaKey/schemaValue so inline object
-    // literals do not retrigger validation on every parent render.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [runtime, validateMode, schemaKey, schemaValue, validate, setMarkers],
+    [runtime, stableSchema, validateMode, validate, setMarkers],
   );
 
   const handleMount = useCallback((ed: editor.IStandaloneCodeEditor, monaco: MonacoApi) => {

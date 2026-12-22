@@ -2,6 +2,7 @@ import type { editor } from 'monaco-editor';
 import React, { useCallback, useEffect, useRef } from 'react';
 
 import { useLatest } from '../hooks/useLatest';
+import { useStableSchema } from '../hooks/useStableSchema';
 import { bindFormatterToModel } from '../languages/format-provider';
 import { useOptionalCedarRuntime } from '../provider';
 import type { CedarEditorDiagnostic, MonacoApi, SchemaInput } from '../types';
@@ -72,18 +73,14 @@ export const CedarPolicyEditor: React.FC<CedarPolicyEditorProps> = ({
     [onValidateRef],
   );
 
-  const schemaKey = typeof schema === 'string' ? 'legacy' : schema?.type || '';
-  const schemaValue = typeof schema === 'string' ? schema : schema?.value || '';
+  const stableSchema = useStableSchema(schema);
 
   const runValidation = useCallback(
     (content: string) => {
       if (!runtime) return;
-      validate(content, schema).then(setMarkers);
+      validate(content, stableSchema).then(setMarkers);
     },
-    // schema identity is represented by schemaKey/schemaValue so inline object
-    // literals do not retrigger validation on every parent render.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [runtime, schemaKey, schemaValue, validate, setMarkers],
+    [runtime, stableSchema, validate, setMarkers],
   );
 
   const unbindFormatterRef = useRef<(() => void) | null>(null);

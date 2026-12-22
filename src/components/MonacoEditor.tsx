@@ -166,9 +166,11 @@ export const MonacoEditor: React.FC<MonacoEditorProps> = ({
         ]);
         editorInstance.pushUndoStop();
       }
-    } finally {
+    } catch (error) {
       applyingExternalValueRef.current = false;
+      throw error;
     }
+    applyingExternalValueRef.current = false;
   }, [value]);
 
   useEffect(() => {

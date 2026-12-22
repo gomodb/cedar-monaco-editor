@@ -19,6 +19,7 @@ React components for editing [Cedar](https://www.cedarpolicy.com/) policies, sch
 - **SSR-safe** — components render a sized loading placeholder on the server; neither Monaco editors nor workers are created during SSR
 - **Loading and error feedback** — shows a loading placeholder while an editor initializes and an error state plus optional `onError` callback when it cannot initialize
 - **Code quality** — ESLint 10 flat config with React Doctor's recommended rules (566 rules), React hooks rules, import sorting, and Prettier integration, plus Prettier 3; `npm run lint` (including Prettier diagnostics) runs in CI
+- **React Compiler compatible** — source components and hooks compile cleanly under the Oxc React Compiler; the compiler itself is not enabled in the build or CI
 
 ## Installation
 
@@ -532,6 +533,16 @@ npm run test:e2e:prod             # production suite (preview build)
 ```
 
 See `playwright.config.ts` and `playwright.prod.config.ts` for the browser and server setup. CI runs unit tests, `npm run lint` (after tests), the package build, `npm run check:package`, the example `typecheck`/`build`, and `npm run check:bundle` on React 18.3.1 and React 19.x. On the React 18.3.1 leg, 32 unit tests pass with the Activity-specific test skipped, and `check:bundle` reports 13 files / 9.37 MiB raw / 2.78 MiB gzip. On the React 19.x leg only, CI installs bundled Chromium and runs both `npm run test:e2e` and `npm run test:e2e:prod` after the package and example builds.
+
+## React Compiler compatibility
+
+React Compiler is **not enabled** in the Vite build, the library output, or CI, and no compiler plugin/runtime dependency is shipped. The source is kept compatible so adopting it later is low-friction.
+
+An audit with `oxc-transform-react` 0.156.0 (`reportDiagnostics`) reproduced three diagnostics in the original source: two `react-hooks/exhaustive-deps` suppression failures (inline schema dependencies in `CedarPolicyEditor` and `CedarJsonEditor`) and one `try`/`finally`-without-`catch` HIR-lowering failure in `MonacoEditor`. After the fixes, every component and hook under `src/` compiles with 0 diagnostics and emits compiler memoization output.
+
+- `src/hooks/useStableSchema.ts` reconstructs `SchemaInput` from its primitive kind/value so inline schema objects keep a stable identity across renders; `CedarPolicyEditor` and `CedarJsonEditor` use it and no longer need `eslint-disable react-hooks/exhaustive-deps` suppressions (no `eslint-disable` directives remain in `src/`).
+- `MonacoEditor` resets its external-value guard in a `catch` block and rethrows, then resets it on success, preserving the previous behavior without a `try`/`finally` that lacks a `catch`.
+- Optional future work: add `oxc-transform-react` as a devDependency and run this compilation check in CI before enabling React Compiler for the build. Neither the audit tool nor a compiler plugin is part of the current dependency set or CI.
 
 ## Contributing
 
