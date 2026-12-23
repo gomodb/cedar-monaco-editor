@@ -1,6 +1,6 @@
 {
   "name": "@gomodb/cedar-monaco-editor",
-  "version": "0.5.1",
+  "version": "0.6.0",
   "description": "React 19.2+ components for editing Cedar policies, schemas, and JSON entities/context in Monaco Editor, backed by a shared Cedar WASM worker. Community fork of cedar-policy/cedar-monaco-editor.",
   "license": "Apache-2.0",
   "packageManager": "pnpm@12.30.1",

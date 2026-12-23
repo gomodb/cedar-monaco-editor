@@ -16,4 +16,4 @@ export type {
   MonacoApi,
   SchemaInput,
 } from './types.js';
-export const VERSION = '0.5.1';
+export const VERSION = '0.6.0';

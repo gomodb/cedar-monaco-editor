@@ -4,15 +4,15 @@
 [![CI](https://github.com/gomodb/cedar-monaco-editor/actions/workflows/ci.yml/badge.svg)](https://github.com/gomodb/cedar-monaco-editor/actions/workflows/ci.yml)
 [![license](https://img.shields.io/npm/l/@gomodb/cedar-monaco-editor.svg)](https://github.com/gomodb/cedar-monaco-editor/blob/main/LICENSE)
 
-> **Community fork.** `@gomodb/cedar-monaco-editor` is a community fork of [`cedar-policy/cedar-monaco-editor`](https://github.com/cedar-policy/cedar-monaco-editor) (npm: [`@cedar-policy/cedar-monaco-editor`](https://www.npmjs.com/package/@cedar-policy/cedar-monaco-editor)), maintained by [gomodb](https://github.com/gomodb). It is **not** affiliated with or endorsed by the Cedar Policy project, Amazon, or the upstream maintainers. This fork is based on the upstream 0.5.0 line and keeps the upstream `@cedar-policy/cedar-wasm` peer dependency. Current fork release: **0.5.1** — see [CHANGELOG.md](./CHANGELOG.md) and [Upgrading to 0.5.1](#upgrading-to-051). Unreleased next-minor additions (P1 API/a11y increment, schema-aware policy/JSON/Cedar schema editor intelligence, verified policy quick fixes, Next.js/Webpack 5 framework coverage, and Firefox/WebKit cross-browser production smoke) are marked **(unreleased)** below. See [NOTICE](./NOTICE) for attribution and [Migrating from the upstream package](#migrating-from-the-upstream-package) for the package-name change.
+> **Community fork.** `@gomodb/cedar-monaco-editor` is a community fork of [`cedar-policy/cedar-monaco-editor`](https://github.com/cedar-policy/cedar-monaco-editor) (npm: [`@cedar-policy/cedar-monaco-editor`](https://www.npmjs.com/package/@cedar-policy/cedar-monaco-editor)), maintained by [gomodb](https://github.com/gomodb). It is **not** affiliated with or endorsed by the Cedar Policy project, Amazon, or the upstream maintainers. This fork is based on the upstream 0.5.0 line and keeps the upstream `@cedar-policy/cedar-wasm` peer dependency. Current fork release: **0.6.0** — see [CHANGELOG.md](./CHANGELOG.md) and [Upgrading to 0.6.0](#upgrading-to-060); 0.6.0 includes the complete P1 scope. See [NOTICE](./NOTICE) for attribution and [Migrating from the upstream package](#migrating-from-the-upstream-package) for the package-name change.
 
 React components for editing [Cedar](https://www.cedarpolicy.com/) policies, schemas, and context using [Monaco Editor](https://microsoft.github.io/monaco-editor/). The package provides a thin internal Monaco adapter, a `CedarProvider` that owns a single shared Cedar worker, and three editor components; your app supplies and bundles its own Monaco instance. No third-party React Monaco wrapper is required.
 
 ## Features
 
-- **CedarPolicyEditor** — Edit Cedar policies with syntax highlighting, schema-aware validation, diagnostics, formatting, and (unreleased) schema-aware completions, hover, and verified quick fixes
-- **CedarSchemaEditor** — Edit Cedar schemas with syntax highlighting, validation, and (unreleased) schema-language completions and keyword/type hover
-- **CedarJsonEditor** — Edit Cedar entities and authorization context as JSON with Cedar-aware validation and (unreleased) schema-aware completion for context/entities/schema modes
+- **CedarPolicyEditor** — Edit Cedar policies with syntax highlighting, schema-aware validation, diagnostics, formatting, schema-aware completions, hover, and verified quick fixes
+- **CedarSchemaEditor** — Edit Cedar schemas with syntax highlighting, validation, schema-language completions, and keyword/type hover
+- **CedarJsonEditor** — Edit Cedar entities and authorization context as JSON with Cedar-aware validation and schema-aware completion for context/entities/schema modes
 - **CedarProvider** — App-root provider that supplies your local Monaco instance and one shared Cedar worker; editors register the Cedar languages and formatting provider before creating models
 - **useCedar hook** — Worker-backed async API for validation, formatting, and parsing; shares the provider's single Cedar worker/WASM instance
 - **Unified Web Worker architecture** — One `cedar.worker` handles policy validation/formatting, schema validation, and JSON validation over a small request/response protocol
@@ -22,13 +22,13 @@ React components for editing [Cedar](https://www.cedarpolicy.com/) policies, sch
 - **SSR-safe** — components render a sized loading placeholder on the server; neither Monaco editors nor workers are created during SSR
 - **Loading and error feedback** — shows a loading placeholder while an editor initializes and an error state plus optional `onError` callback when it cannot initialize
 - **Worker retry recovery** — `useCedar().retry()` (and `CedarWorkerService.retry()`) can terminate a failed/timed-out shared worker and start a fresh one without remounting `CedarProvider`
-- **API & accessibility props (unreleased, next minor)** — shared `className`, `ariaLabel`, `readOnly`, `debounceMs`, `loadingText`, and `errorText` props, typed `options`, and a React 19 `ref` handle (`CedarEditorHandle`) on all three editors; wrapper accessibility attributes and custom loading/error text
-- **Schema-aware policy completions & hover (unreleased, next minor)** — `CedarPolicyEditor` suggests schema entity types, action UIDs, and action-scoped attributes, and documents entities, actions, and attributes on hover; controlled by `schemaIntelligence` (default `true`)
-- **Schema-aware JSON completion (unreleased, next minor)** — `CedarJsonEditor` suggests context keys, entity object/UID/attribute keys and entity types, and Cedar JSON schema structural keys/type values; completion-only (no JSON hover yet); controlled by `schemaIntelligence` (default `true`)
-- **Cedar schema completions & hover (unreleased, next minor)** — `CedarSchemaEditor` suggests keywords, built-in types, and declared entity/common-type/action names in the right positions, and documents keywords and built-in types on hover; syntactic only; controlled by `schemaIntelligence` (default `true`)
-- **Verified policy quick fixes (unreleased, next minor)** — `CedarPolicyEditor` offers schema-provided entity/action/attribute typo replacements and EOF missing-semicolon/closer/quote fixes, each verified through the Cedar worker before being shown; controlled by `quickFixes` (default `true`, suppressed by `readOnly`)
-- **Framework coverage (unreleased)** — production smoke fixtures for Next.js 16 App Router/Turbopack and Webpack 5, each exercised by a dedicated Playwright framework E2E suite
-- **Cross-browser production smoke (unreleased)** — Playwright runs the production smoke suite in Firefox and WebKit (approximating Safari) in addition to the Chromium dev/framework/production suites
+- **API & accessibility props** — shared `className`, `ariaLabel`, `readOnly`, `debounceMs`, `loadingText`, and `errorText` props, typed `options`, and a React 19 `ref` handle (`CedarEditorHandle`) on all three editors; wrapper accessibility attributes and custom loading/error text
+- **Schema-aware policy completions & hover** — `CedarPolicyEditor` suggests schema entity types, action UIDs, and action-scoped attributes, and documents entities, actions, and attributes on hover; controlled by `schemaIntelligence` (default `true`)
+- **Schema-aware JSON completion** — `CedarJsonEditor` suggests context keys, entity object/UID/attribute keys and entity types, and Cedar JSON schema structural keys/type values; completion-only (no JSON hover yet); controlled by `schemaIntelligence` (default `true`)
+- **Cedar schema completions & hover** — `CedarSchemaEditor` suggests keywords, built-in types, and declared entity/common-type/action names in the right positions, and documents keywords and built-in types on hover; syntactic only; controlled by `schemaIntelligence` (default `true`)
+- **Verified policy quick fixes** — `CedarPolicyEditor` offers schema-provided entity/action/attribute typo replacements and EOF missing-semicolon/closer/quote fixes, each verified through the Cedar worker before being shown; controlled by `quickFixes` (default `true`, suppressed by `readOnly`)
+- **Framework coverage** — production smoke fixtures for Next.js 16 App Router/Turbopack and Webpack 5, each exercised by a dedicated Playwright framework E2E suite
+- **Cross-browser production smoke** — Playwright runs the production smoke suite in Firefox and WebKit (approximating Safari) in addition to the Chromium dev/framework/production suites
 - **Code quality** — ESLint 10 flat config with React Doctor's recommended rules (566 rules), React hooks rules, import sorting, and Prettier integration, plus Prettier 3; `pnpm lint` (including Prettier diagnostics) runs in CI
 - **React Compiler compatible** — source components and hooks compile cleanly under the Oxc React Compiler; the compiler itself is not enabled in the build or CI
 
@@ -191,9 +191,7 @@ Note: `@cedar-policy/cedar-wasm` is ESM-only and ships multiple entry points. Th
 
 ## API Reference
 
-> **Unreleased (next minor).** The shared editor props, `ref`/`CedarEditorHandle` API, typed `options`, accessibility attributes, exported hook-result types, schema-aware editor intelligence on `CedarPolicyEditor`/`CedarJsonEditor`/`CedarSchemaEditor`, and verified policy quick fixes below are implemented on `main` for the next minor release. The current published release remains **0.5.1** and does not include these additions. They are non-breaking.
-
-The package exports `CedarProvider`, `CedarPolicyEditor`, `CedarSchemaEditor`, `CedarJsonEditor`, `useCedar`, `registerCedarLanguages`, and `VERSION`, plus the types `CedarProviderProps`, `WorkerFactory`, `MonacoApi`, `CedarEditorDiagnostic`, `CedarEditorHandle`, `CedarHookValidationResult`, `CedarHookFormatResult`, `SchemaInput`, `CedarJsonEditorMode`, and the editor prop types. `CedarEditorHandle` and the hook result types are unreleased next-minor exports. Schema-aware intelligence and quick fixes add no new root exports; they are configured through `schemaIntelligence` and `quickFixes` props on the editors. `configureCedarEditors`, `CedarMonacoConfig`, and the dynamic Monaco fallback were removed in 0.5.0.
+The package exports `CedarProvider`, `CedarPolicyEditor`, `CedarSchemaEditor`, `CedarJsonEditor`, `useCedar`, `registerCedarLanguages`, and `VERSION`, plus the types `CedarProviderProps`, `WorkerFactory`, `MonacoApi`, `CedarEditorDiagnostic`, `CedarEditorHandle`, `CedarHookValidationResult`, `CedarHookFormatResult`, `SchemaInput`, `CedarJsonEditorMode`, and the editor prop types. `CedarEditorHandle` and the hook result types are exported from the root (new in 0.6.0). Schema-aware intelligence and quick fixes add no new root exports; they are configured through `schemaIntelligence` and `quickFixes` props on the editors. `configureCedarEditors`, `CedarMonacoConfig`, and the dynamic Monaco fallback were removed in 0.5.0.
 
 ### CedarProvider
 
@@ -235,13 +233,13 @@ The tree-shakeable `monaco-editor/editor` namespace, the full `monaco-editor` na
 import type { MonacoApi } from '@gomodb/cedar-monaco-editor';
 ```
 
-### Shared editor props (unreleased)
+### Shared editor props
 
-All three editors accept these shared props in addition to their editor-specific props. They are implemented on `main` for the next minor release; current published **0.5.1** does not include them.
+All three editors accept these shared props in addition to their editor-specific props. They are included in 0.6.0.
 
 | Prop | Type | Default | Description |
 | --- | --- | --- | --- |
-| `ref` | `React.Ref<CedarEditorHandle>` | — | React 19 ref-as-prop (no `forwardRef` wrapper); receives the imperative handle described in [`CedarEditorHandle`](#cedareditorhandle-unreleased). |
+| `ref` | `React.Ref<CedarEditorHandle>` | — | React 19 ref-as-prop (no `forwardRef` wrapper); receives the imperative handle described in [`CedarEditorHandle`](#cedareditorhandle). |
 | `className` | `string` | — | Extra class name appended to the wrapper's `cedar-monaco-editor` class. |
 | `ariaLabel` | `string` | — | Accessible label. When set, the wrapper gets `role="group"` and `aria-label`; the label is also forwarded to Monaco's `ariaLabel` option and updated on change. |
 | `readOnly` | `boolean` | — | Sets Monaco's `readOnly` option and updates it live; omit to keep the Monaco default/`options` value. |
@@ -252,7 +250,7 @@ All three editors accept these shared props in addition to their editor-specific
 
 The wrapper always renders `aria-busy` (`true` while loading, `false` otherwise); it adds `role="group"` and `aria-label` only when `ariaLabel` is provided. A custom `className` is combined with the base `cedar-monaco-editor` class.
 
-### CedarEditorHandle (unreleased)
+### CedarEditorHandle
 
 Each editor accepts a React 19 `ref` prop (ref-as-prop) that exposes a stable imperative handle:
 
@@ -291,24 +289,24 @@ function PolicyEditor({ value, onChange }: { value: string; onChange: (value: st
 
 ### CedarPolicyEditor
 
-Editor for the Cedar policy language with worker-based validation and diagnostics. It uses the Monaco document formatting provider registered by the editor adapter and backed by the shared Cedar worker (for example, `Shift+Alt+F`). Shared props (`ref`, `className`, `ariaLabel`, `readOnly`, `debounceMs`, `loadingText`, `errorText`, and typed `options`) are documented under [Shared editor props](#shared-editor-props-unreleased). Unreleased schema-aware completions and hover are enabled by default when a `schema` is supplied (see [Schema-aware policy authoring](#schema-aware-policy-authoring-unreleased)), and unreleased verified quick fixes are enabled by default (see [Quick fixes](#quick-fixes-unreleased)).
+Editor for the Cedar policy language with worker-based validation and diagnostics. It uses the Monaco document formatting provider registered by the editor adapter and backed by the shared Cedar worker (for example, `Shift+Alt+F`). Shared props (`ref`, `className`, `ariaLabel`, `readOnly`, `debounceMs`, `loadingText`, `errorText`, and typed `options`) are documented under [Shared editor props](#shared-editor-props). Schema-aware completions and hover are enabled by default when a `schema` is supplied (see [Schema-aware policy authoring](#schema-aware-policy-authoring)), and verified quick fixes are enabled by default (see [Quick fixes](#quick-fixes)).
 
 | Prop | Type | Default | Description |
 | --- | --- | --- | --- |
 | `value` | `string` | — | Policy source text (required) |
 | `onChange` | `(value: string) => void` | — | Called when the editor content changes |
 | `schema` | `SchemaInput` | — | Cedar schema for schema-aware validation (see [`SchemaInput`](#schemainput)) |
-| `schemaIntelligence` | `boolean` | `true` | Enable schema-aware completions and hover for this editor (unreleased; `CedarPolicyEditor` only) |
-| `quickFixes` | `boolean` | `true` | Enable verified quick fixes for Cedar diagnostics (unreleased; `CedarPolicyEditor` only; suppressed when `readOnly`) |
+| `schemaIntelligence` | `boolean` | `true` | Enable schema-aware completions and hover for this editor (`CedarPolicyEditor` only) |
+| `quickFixes` | `boolean` | `true` | Enable verified quick fixes for Cedar diagnostics (`CedarPolicyEditor` only; suppressed when `readOnly`) |
 | `onValidate` | `(diagnostics: CedarEditorDiagnostic[]) => void` | — | Called with diagnostics after validation |
 | `onError` | `(error: unknown) => void` | — | Called if Monaco fails to initialize, including when the editor renders outside `CedarProvider` on the client |
 | `theme` | `string` | `'vs'` | Monaco theme name |
 | `height` | `string \| number` | `'400px'` | Editor height |
 | `options` | `editor.IStandaloneEditorConstructionOptions` | — | Typed Monaco editor construction options |
 
-### Schema-aware policy authoring (unreleased)
+### Schema-aware policy authoring
 
-`CedarPolicyEditor` provides schema-aware completions and hover when `schemaIntelligence` is enabled (default `true`) and a `schema` is supplied. This is part of the next-minor P1 work on `main`; current published **0.5.1** does not include it, and it adds no new root exports.
+`CedarPolicyEditor` provides schema-aware completions and hover when `schemaIntelligence` is enabled (default `true`) and a `schema` is supplied. It is included in 0.6.0 and adds no new root exports.
 
 ```tsx
 <CedarPolicyEditor
@@ -346,13 +344,13 @@ Hovering an entity type, action UID (including inside `action ==`/`in`), or attr
 
 **Limits**
 
-- Schema-aware intelligence also covers `CedarJsonEditor` (completion only; no JSON hover yet) and `CedarSchemaEditor` (completions plus keyword/type hover; no schema-symbol hover); see [Schema-aware JSON and Cedar schema authoring](#schema-aware-json-and-cedar-schema-authoring-unreleased). Verified quick fixes cover `CedarPolicyEditor` diagnostics only (see [Quick fixes](#quick-fixes-unreleased)); JSON/schema-editor quick fixes remain limitations. P1 is complete — next step is 0.6.0 release prep.
+- Schema-aware intelligence also covers `CedarJsonEditor` (completion only; no JSON hover yet) and `CedarSchemaEditor` (completions plus keyword/type hover; no schema-symbol hover); see [Schema-aware JSON and Cedar schema authoring](#schema-aware-json-and-cedar-schema-authoring). Verified quick fixes cover `CedarPolicyEditor` diagnostics only (see [Quick fixes](#quick-fixes)); JSON/schema-editor quick fixes remain limitations. P1 is complete and released in 0.6.0.
 - There is no full semantic parser: context detection and action scoping rely on heuristics over recognized `action ==`/`in` references, so ambiguous or unusual policy shapes may offer a broader/narrower set or fall back to keyword-only suggestions.
 - Hover documentation comes from the schema model only (no arbitrary semantic analysis).
 
 ### CedarSchemaEditor
 
-Editor for the Cedar schema language with worker-based validation and diagnostics. Unreleased schema-language completions and keyword/type hover are enabled by default; see [Schema-aware JSON and Cedar schema authoring](#schema-aware-json-and-cedar-schema-authoring-unreleased). Shared props (`ref`, `className`, `ariaLabel`, `readOnly`, `debounceMs`, `loadingText`, `errorText`, and typed `options`) are documented under [Shared editor props](#shared-editor-props-unreleased).
+Editor for the Cedar schema language with worker-based validation and diagnostics. Schema-language completions and keyword/type hover are enabled by default; see [Schema-aware JSON and Cedar schema authoring](#schema-aware-json-and-cedar-schema-authoring). Shared props (`ref`, `className`, `ariaLabel`, `readOnly`, `debounceMs`, `loadingText`, `errorText`, and typed `options`) are documented under [Shared editor props](#shared-editor-props).
 
 | Prop | Type | Default | Description |
 | --- | --- | --- | --- |
@@ -360,14 +358,14 @@ Editor for the Cedar schema language with worker-based validation and diagnostic
 | `onChange` | `(value: string) => void` | — | Called when the editor content changes |
 | `onValidate` | `(diagnostics: CedarEditorDiagnostic[]) => void` | — | Called with diagnostics after validation |
 | `onError` | `(error: unknown) => void` | — | Called if Monaco fails to initialize, including when the editor renders outside `CedarProvider` on the client |
-| `schemaIntelligence` | `boolean` | `true` | Enable schema-language completions and keyword/type hover (unreleased) |
+| `schemaIntelligence` | `boolean` | `true` | Enable schema-language completions and keyword/type hover |
 | `theme` | `string` | `'vs'` | Monaco theme name |
 | `height` | `string \| number` | `'400px'` | Editor height |
 | `options` | `editor.IStandaloneEditorConstructionOptions` | — | Typed Monaco editor construction options |
 
 ### CedarJsonEditor
 
-JSON editor with Cedar-aware validation for entities and context. Unreleased schema-aware completion for context/entities/schema modes is enabled by default; see [Schema-aware JSON and Cedar schema authoring](#schema-aware-json-and-cedar-schema-authoring-unreleased). Shared props (`ref`, `className`, `ariaLabel`, `readOnly`, `debounceMs`, `loadingText`, `errorText`, and typed `options`) are documented under [Shared editor props](#shared-editor-props-unreleased).
+JSON editor with Cedar-aware validation for entities and context. Schema-aware completion for context/entities/schema modes is enabled by default; see [Schema-aware JSON and Cedar schema authoring](#schema-aware-json-and-cedar-schema-authoring). Shared props (`ref`, `className`, `ariaLabel`, `readOnly`, `debounceMs`, `loadingText`, `errorText`, and typed `options`) are documented under [Shared editor props](#shared-editor-props).
 
 | Prop | Type | Default | Description |
 | --- | --- | --- | --- |
@@ -375,7 +373,7 @@ JSON editor with Cedar-aware validation for entities and context. Unreleased sch
 | `onChange` | `(value: string) => void` | — | Called when the editor content changes |
 | `mode` | `CedarJsonEditorMode` | — | Validation mode (required) |
 | `schema` | `SchemaInput` | — | Cedar schema for schema-aware validation (see [`SchemaInput`](#schemainput)) |
-| `schemaIntelligence` | `boolean` | `true` | Enable schema-aware JSON completion in `context`/`entities`/`schema` modes (unreleased; no JSON hover yet) |
+| `schemaIntelligence` | `boolean` | `true` | Enable schema-aware JSON completion in `context`/`entities`/`schema` modes (no JSON hover yet) |
 | `onValidate` | `(diagnostics: CedarEditorDiagnostic[]) => void` | — | Called with diagnostics after validation |
 | `onError` | `(error: unknown) => void` | — | Called if Monaco fails to initialize, including when the editor renders outside `CedarProvider` on the client |
 | `theme` | `string` | `'vs'` | Monaco theme name |
@@ -404,9 +402,9 @@ export type CedarJsonEditorMode =
 
 `json` mode performs no Cedar validation. For `schema`, `entities`, and `context`, the shared Cedar worker parses and validates the JSON and reports diagnostics; disable Monaco's built-in JSON diagnostics with `jsonDefaults.setDiagnosticsOptions({ validate: false })` as shown in [Setup](#setup) so only the Cedar worker's markers/squiggles appear.
 
-### Schema-aware JSON and Cedar schema authoring (unreleased)
+### Schema-aware JSON and Cedar schema authoring
 
-Phase 2 extends schema-aware intelligence to `CedarJsonEditor` (completion) and `CedarSchemaEditor` (completion + keyword/type hover). Both are enabled by `schemaIntelligence` (default `true`), are part of the next-minor P1 work on `main`, and are not in published **0.5.1**. They add no new root exports.
+Phase 2 extends schema-aware intelligence to `CedarJsonEditor` (completion) and `CedarSchemaEditor` (completion + keyword/type hover). Both are enabled by `schemaIntelligence` (default `true`) and are included in 0.6.0. They add no new root exports.
 
 ```tsx
 // context mode: context keys for the selected action
@@ -464,11 +462,11 @@ Schema editing cannot use the schema being edited as its own source of truth, so
 - `schemaIntelligence={false}` suppresses the editor's schema-aware completions and hover (JSON has no hover).
 - JSON completion is cursor-path heuristic (not a full JSON parser) and JSON has no hover. Cedar schema intelligence is syntactic only: keywords/types/declared names and keyword/type hover (hover suppressed in comments and non-action strings; declared names ignore comments), with no schema-symbol hover, semantic validation, or quick fixes.
 - Built-in Monaco JSON completion may appear in addition to Cedar schema-aware JSON suggestions.
-- P1 is complete (cross-browser production smoke is covered; see [Cross-browser Coverage](#cross-browser-coverage)); JSON hover and schema-symbol hover remain limitations.
+- P1 is complete and released in 0.6.0 (cross-browser production smoke is covered; see [Cross-browser Coverage](#cross-browser-coverage)); JSON hover and schema-symbol hover remain limitations.
 
-### Quick fixes (unreleased)
+### Quick fixes
 
-`CedarPolicyEditor` offers verified quick fixes for Cedar diagnostics when `quickFixes` is enabled (default `true`) and the editor is not `readOnly`. This is part of the next-minor P1 work on `main`; published **0.5.1** does not include it, and it adds no new root exports. Quick fixes are **policy-only** in this increment.
+`CedarPolicyEditor` offers verified quick fixes for Cedar diagnostics when `quickFixes` is enabled (default `true`) and the editor is not `readOnly`. It is included in 0.6.0 and adds no new root exports. Quick fixes are **policy-only** in this increment.
 
 Open the code-action menu (`Control+.` on macOS/Linux, or the lightbulb) on a diagnostic. Schema-provided typos come from Cedar's `did you mean` error help; EOF fixes are derived from an `unexpected end of input` diagnostic:
 
@@ -498,14 +496,12 @@ Fix types:
 - Only `CedarPolicyEditor` has quick fixes; `CedarJsonEditor` and `CedarSchemaEditor` quick fixes are not implemented yet.
 - Only EOF termination is handled: missing mid-file or multi-policy semicolons, other non-EOF syntax errors, and ambiguous diagnostics are not fixed.
 - Candidates are heuristic; worker verification is the safety gate, so a fix that does not strictly reduce the diagnostic count is not offered.
-- P1 is complete (including cross-browser production smoke; see [Cross-browser Coverage](#cross-browser-coverage)); next step is 0.6.0 release prep.
+- P1 is complete and released in 0.6.0 (including cross-browser production smoke; see [Cross-browser Coverage](#cross-browser-coverage)).
 
 ### Loading and error states
 
-> The wrapper/accessibility props and custom loading/error text described here are part of the **unreleased** next-minor P1 increment; current published **0.5.1** uses the default `Loading editor…` / `Failed to load editor.` text and does not add `role="group"`/`aria-label` or custom classes.
-
 - **SSR / before effects:** editors render a sized loading placeholder (`role="status"`, default `Loading editor…`). Server-side rendering creates no Monaco editor, worker, or language registration; `CedarProvider` has no render-time side effects and starts its worker/editor only in browser effects.
-- **Wrapper & accessibility (unreleased):** the wrapper always includes `cedar-monaco-editor` plus any `className` you pass and sets `aria-busy` while loading. When `ariaLabel` is set, the wrapper gets `role="group"` and `aria-label`, and Monaco receives the same `ariaLabel`; `readOnly` sets Monaco's `readOnly` option. Both `readOnly` and `ariaLabel` update live when props change. `loadingText` and `errorText` replace the default status/error text.
+- **Wrapper & accessibility:** the wrapper always includes `cedar-monaco-editor` plus any `className` you pass and sets `aria-busy` while loading. When `ariaLabel` is set, the wrapper gets `role="group"` and `aria-label`, and Monaco receives the same `ariaLabel`; `readOnly` sets Monaco's `readOnly` option. Both `readOnly` and `ariaLabel` update live when props change. `loadingText` and `errorText` replace the default status/error text.
 - **Editor initialization failure:** if the passed Monaco instance cannot create the editor, or an editor is rendered on the client outside `CedarProvider`, the editor shows `Failed to load editor.` (`role="alert"`; overridable with `errorText`), logs the error, disposes any partially created model, and calls `onError` with the error.
 - **Worker failures:** worker errors, an `init-response` with `ready: false`, or an init timeout fail open rather than throwing from editors: pending and later validation resolves with no diagnostics and formatting resolves to `null`. `useCedar` exposes the failure through `error` (and returns error results); on timeout/worker failure the worker is terminated and a console warning/error is logged. The failure is sticky for that provider until `useCedar().retry()` is called or the provider unmounts and remounts. Worker failures do not trigger the editor `onError` callback or the editor error overlay.
 
@@ -533,7 +529,7 @@ const { validate, format, parse, cedarVersion, isReady, error, retry } = useCeda
 
 `useCedar` connects the provider's worker on mount. All three operations are **asynchronous** and resolve after the worker replies; if the worker cannot initialize, they fail open with error results and `error` is set to an `Error`. `error` resets to `null` once initialization succeeds or when `retry()` starts a fresh worker. If the shared worker fails or times out, call `retry()` to recover without remounting `CedarProvider`; `retry()` terminates the old worker, fails open its pending work, clears the error, and starts a fresh worker.
 
-The result types are exported from the package root (unreleased next-minor exports): `CedarHookValidationResult` (`{ success: boolean; errors: string[] }`, used by `validate` and `parse`) and `CedarHookFormatResult` (`{ success: boolean; formatted: string }`, used by `format`).
+The result types are exported from the package root (new in 0.6.0): `CedarHookValidationResult` (`{ success: boolean; errors: string[] }`, used by `validate` and `parse`) and `CedarHookFormatResult` (`{ success: boolean; formatted: string }`, used by `format`).
 
 | Return | Type | Description |
 | --- | --- | --- |
@@ -693,11 +689,11 @@ pnpm test:e2e:frameworks   # framework smoke E2E (requires pnpm build + framewor
 - `playwright.frameworks.config.ts` defines `nextjs` (port 5301, `next start`) and `webpack` (port 5302, static server) projects, each with its own `webServer` and Chromium. `e2e/frameworks/smoke.spec.ts` runs one shared smoke test per project: Monaco renders, the initial diagnostics show `No issues found.`, at least one Web Worker starts, and pasting an invalid policy produces Cedar worker diagnostics and a squiggle. The suite runs **2 tests** (one per project).
 - Both fixtures consume the local package via `workspace:*`; the root `pnpm install` includes them.
 - CI's main React 19.3.1 leg runs `pnpm framework:build` and `pnpm framework:typecheck` after the package/example build and `pnpm check:bundle`, and runs `pnpm test:e2e:frameworks` after installing Chromium and before the dev E2E suite. The React 19.2.0 minimum job does not run framework fixtures (they pin React 19.3.1).
-- Cross-browser production smoke is covered (see [Cross-browser Coverage](#cross-browser-coverage)); P1 is complete.
+- Cross-browser production smoke is covered (see [Cross-browser Coverage](#cross-browser-coverage)); P1 is complete and released in 0.6.0.
 
 ## Cross-browser Coverage
 
-Cross-browser production smoke coverage (unreleased; part of P1) runs the existing production smoke suite (`e2e/production`, 2 tests) in Firefox and WebKit against `vite preview` of `examples/basic`:
+Cross-browser production smoke coverage (new in 0.6.0; part of P1) runs the existing production smoke suite (`e2e/production`, 2 tests) in Firefox and WebKit against `vite preview` of `examples/basic`:
 
 | Browser/project | Engine | Coverage |
 | --- | --- | --- |
@@ -718,7 +714,19 @@ pnpm test:e2e:cross-browser                  # Firefox 2 + WebKit 2
 - **CI:** a dedicated `cross-browser` job (ubuntu-latest, 20-minute timeout) runs checkout, pnpm setup, `pnpm install --frozen-lockfile`, root build, example build, Playwright browser cache, `pnpm exec playwright install --with-deps firefox webkit`, and `pnpm test:e2e:cross-browser`. Chromium remains the full matrix in the main React 19.3.1 job (framework E2E 2 + dev E2E 19 + production E2E 2); the cross-browser job adds Firefox 2 + WebKit 2 = 4.
 - **Verification status:** Firefox production smoke plus WebKit production smoke in the Playwright v1.66.1 Ubuntu container were verified locally (2 passed each). Running WebKit directly on this Arch host still requires `libgtk-4`/`libicu74`/`libxml2`; CI installs them with `--with-deps` before running the same 4 tests.
 - **Scope/limits:** cross-browser coverage is production smoke only — the full 19-test dev suite, 2 framework tests, and 2 Chromium production tests remain Chromium-only. Playwright WebKit approximates Safari; it is not a real Safari/iOS test. Coverage is Linux CI only (no Windows/macOS-specific browser coverage).
-- **P1 status:** P1 is complete with this increment; the next step is 0.6.0 release prep.
+- **P1 status:** P1 is complete and released in 0.6.0.
+
+## Upgrading to 0.6.0
+
+0.6.0 is a minor release with no breaking changes from 0.5.1, and no migration steps are required. It adds:
+
+- **New root exports:** `CedarEditorHandle` (imperative editor handle) and the hook result types `CedarHookValidationResult` and `CedarHookFormatResult`.
+- **New optional editor props:** shared `className`, `ariaLabel`, `readOnly`, `debounceMs`, `loadingText`, and `errorText`; `ref` (React 19 ref-as-prop) exposing `CedarEditorHandle` (`focus`, `layout`, `getEditor`, `getModel`, `format`); typed `options`; and `schemaIntelligence` / `quickFixes` (both default `true`) on the editors that support them.
+- **Schema-aware editing:** policy completions/hover, JSON completion, and Cedar schema completions plus keyword/type hover (policy-only quick fixes are also verified through the Cedar worker).
+- **Tooling and coverage:** Next.js 16 App Router/Turbopack and Webpack 5 production smoke fixtures, plus Firefox/WebKit cross-browser production smoke (Chromium retains the full matrix).
+- **Package validation and tests:** 74 unit tests, 27 Playwright tests across 3 CI jobs, and a 35-file package tarball.
+
+See [CHANGELOG.md](./CHANGELOG.md) for the complete 0.6.0 notes. Users upgrading from 0.5.0 should read this section and [Upgrading to 0.5.1](#upgrading-to-051); the [Upgrading to 0.5.0](#upgrading-to-050) notes remain historical.
 
 ## Upgrading to 0.5.1
 
@@ -791,7 +799,7 @@ Framework smoke fixtures for Next.js 16 App Router/Turbopack and Webpack 5 live 
 The repository is developed and tested on Node 24 (CI) with pnpm 12.30.1+. Vitest 5.1.2 requires Node `^22.12.0 || ^24.0.0 || >=26.0.0`; Vite 8.4.5 alone supports `^20.19.0 || >=22.12.0`. Run `pnpm install` once at the repository root; the workspace install includes `examples/basic` and the Next.js/Webpack framework fixtures (see [Requirements](#requirements)).
 
 ```bash
-pnpm test               # Vitest unit tests (74 tests; includes unreleased P1 API/a11y, schema-aware intelligence, and quick-fix coverage)
+pnpm test               # Vitest unit tests (74 tests; includes P1 API/a11y, schema-aware intelligence, and quick-fix coverage)
 pnpm typecheck          # TypeScript 6 check (tsc 6.0.3)
 pnpm lint               # ESLint 10 flat config, zero warnings
 pnpm lint:fix           # ESLint autofix
@@ -810,11 +818,11 @@ pnpm test:e2e:cross-browser # Firefox 2 + WebKit 2 production smoke (requires bu
 
 `pnpm build` emits the ESM library bundle and the single Cedar worker (`dist/workers/cedar.worker.js`) with Vite 8, and generates TypeScript declarations using `tsconfig.build.json`. That config extends `tsconfig.json` (which sets `rootDir: "src"`) and excludes `src/__tests__`, so test declarations are not published in `dist`.
 
-The current `main` build (unreleased next minor) is a single ESM library bundle of 68.43 kB (17.90 kB gzip) plus one Cedar worker of 6.39 kB (2.07 kB gzip), alongside the TypeScript declarations. Published **0.5.1** is smaller and does not include the unreleased P1 API/a11y, schema-aware editor intelligence, or quick-fix work. `pnpm pack` produces a 25-file tarball containing `dist`, `README.md`, `CHANGELOG.md`, `LICENSE`, and `NOTICE`.
+The 0.6.0 build is a single ESM library bundle of 68.43 kB (17.90 kB gzip) plus one Cedar worker of 6.39 kB (2.07 kB gzip), alongside the TypeScript declarations. `pnpm pack` produces a 35-file tarball containing `dist` (including the new declaration files), `README.md`, `CHANGELOG.md`, `LICENSE`, and `NOTICE`.
 
 `pnpm check:package` imports the built ESM entry, asserts the package is ESM-only (no `dist/cedar-monaco-editor.cjs` and no `require` export), checks the public exports (`CedarProvider`, editors, `useCedar`, `registerCedarLanguages`, `VERSION`), verifies `VERSION` matches `package.json`, and server-renders each editor placeholder. CI runs the `Check built package ESM SSR` step after the package build on the React 19 leg.
 
-The 74 unit tests include the unreleased P1 coverage: API/a11y tests for wrapper classes/ARIA/busy state/custom loading text, `readOnly`, `ariaLabel`, typed `options`, the `ref`/`CedarEditorHandle` API, and custom error text; schema-model tests (namespaces, common types, enums, tags, action groups); the Cedar context scanner and schema-intelligence tests (policy completions, action-scoped attributes, hover, keyword fallback); JSON context/intelligence tests (path tracking, context/entities/schema-mode completions, existing-key filtering); Cedar schema intelligence tests (keywords, types, declared names, contexts, hover); and quick-fix tests (entity/action typo replacement, trailing attribute-only edit, EOF semicolon/closer/quote insertion, trailing whitespace/comments, and rejection of unclear/unverified fixes). Playwright coverage totals **27 tests**: 19 dev E2E (including 6 quick-fix tests), 2 framework E2E (Next.js and Webpack 5), 2 Chromium production E2E, and 4 cross-browser production smoke tests (Firefox 2 + WebKit 2).
+The 74 unit tests include the P1 coverage: API/a11y tests for wrapper classes/ARIA/busy state/custom loading text, `readOnly`, `ariaLabel`, typed `options`, the `ref`/`CedarEditorHandle` API, and custom error text; schema-model tests (namespaces, common types, enums, tags, action groups); the Cedar context scanner and schema-intelligence tests (policy completions, action-scoped attributes, hover, keyword fallback); JSON context/intelligence tests (path tracking, context/entities/schema-mode completions, existing-key filtering); Cedar schema intelligence tests (keywords, types, declared names, contexts, hover); and quick-fix tests (entity/action typo replacement, trailing attribute-only edit, EOF semicolon/closer/quote insertion, trailing whitespace/comments, and rejection of unclear/unverified fixes). Playwright coverage totals **27 tests**: 19 dev E2E (including 6 quick-fix tests), 2 framework E2E (Next.js and Webpack 5), 2 Chromium production E2E, and 4 cross-browser production smoke tests (Firefox 2 + WebKit 2).
 
 Package validation runs after `pnpm build`:
 
@@ -843,7 +851,7 @@ The repository uses ESLint 10's flat config (`eslint.config.js`, adapted from `c
 
 Playwright tests live in [`e2e/`](./e2e). Chromium runs the dev, production, and framework suites; Firefox and WebKit run the production smoke suite. The dev and production suites start their own server through Playwright using the workspace pnpm scripts (`pnpm run dev` for the dev suite and `pnpm run preview` for the production suite); the framework suite starts each fixture's production server; the cross-browser suite runs `vite preview` of the example on port 5201:
 
-- **Dev suite (`pnpm test:e2e`, 19 tests)** — `playwright.config.ts` runs the example's Vite dev server on `127.0.0.1:5199` serving `/` and `/activity.html`, and ignores `e2e/production/`. It covers the example main page (4 tests: real Monaco rendering, Policy/Schema/Entities/Context tabs on both sample pages, invalid-policy diagnostics, and invalid content/diagnostics surviving a tab round trip), the React 19.2 `<Activity>` demo, Format Document (`Shift+Alt+F`) policy formatting, the JSON editor's Cedar diagnostic, two unreleased schema-aware policy-editing tests (JSON schema completions; Cedar text schema completion via the worker), four unreleased JSON/Cedar-schema intelligence tests (context keys, entity attributes from `uid.type`, Cedar JSON schema namespace keys, and Cedar schema built-in types after `:`), and six unreleased quick-fix tests (missing semicolon, entity typo, unfinished delimiters, attribute typo, unterminated string, trailing comment). Worker assertions verify the unified `/cedar.worker` and that the removed per-editor `cedar-policy`/`cedar-schema`/`cedar-json` workers never load. The JSON test asserts a single `.squiggly-error` marker (Monaco JSON diagnostics are disabled in `examples/basic/src/monaco.ts`) and that `editor.worker` + `json.worker` still load for Monaco while validation uses `cedar.worker`.
+- **Dev suite (`pnpm test:e2e`, 19 tests)** — `playwright.config.ts` runs the example's Vite dev server on `127.0.0.1:5199` serving `/` and `/activity.html`, and ignores `e2e/production/`. It covers the example main page (4 tests: real Monaco rendering, Policy/Schema/Entities/Context tabs on both sample pages, invalid-policy diagnostics, and invalid content/diagnostics surviving a tab round trip), the React 19.2 `<Activity>` demo, Format Document (`Shift+Alt+F`) policy formatting, the JSON editor's Cedar diagnostic, two schema-aware policy-editing tests (JSON schema completions; Cedar text schema completion via the worker), four JSON/Cedar-schema intelligence tests (context keys, entity attributes from `uid.type`, Cedar JSON schema namespace keys, and Cedar schema built-in types after `:`), and six quick-fix tests (missing semicolon, entity typo, unfinished delimiters, attribute typo, unterminated string, trailing comment). Worker assertions verify the unified `/cedar.worker` and that the removed per-editor `cedar-policy`/`cedar-schema`/`cedar-json` workers never load. The JSON test asserts a single `.squiggly-error` marker (Monaco JSON diagnostics are disabled in `examples/basic/src/monaco.ts`) and that `editor.worker` + `json.worker` still load for Monaco while validation uses `cedar.worker`.
 - **Production suite (`pnpm test:e2e:prod`, 2 tests)** — `playwright.prod.config.ts` runs `e2e/production/` against `vite preview` of `examples/basic/dist` on `127.0.0.1:5200`. It requires the example production build and covers the production main page (real bundled-worker Cedar diagnostics) and the production React 19.2 Activity hide/show flow; both assert the unified bundled `cedar.worker` and no legacy Cedar workers.
 - **Framework suite (`pnpm test:e2e:frameworks`, 2 tests)** — `playwright.frameworks.config.ts` runs `e2e/frameworks/smoke.spec.ts` once per project: `nextjs` on `127.0.0.1:5301` (`next start` of the Next.js 16 App Router/Turbopack build) and `webpack` on `127.0.0.1:5302` (static server for the Webpack 5 production build). Each run asserts Monaco renders, initial diagnostics show `No issues found.`, at least one Web Worker starts, and an invalid policy produces Cedar worker diagnostics plus a squiggle. See [Framework Coverage](#framework-coverage).
 - **Cross-browser suite (`pnpm test:e2e:cross-browser`, 4 tests)** — `playwright.cross-browser.config.ts` runs `e2e/production/` (2 tests) in Firefox and WebKit against `vite preview` of `examples/basic` on `127.0.0.1:5201`. It covers production main-page diagnostics from the bundled Cedar worker/WASM and the production React 19.2 Activity hide/show flow in both browsers. See [Cross-browser Coverage](#cross-browser-coverage).

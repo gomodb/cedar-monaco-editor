@@ -6,6 +6,10 @@ The repository is a pnpm workspace: the root package, `examples/basic`, and the 
 
 This repository is a community fork of [`cedar-policy/cedar-monaco-editor`](https://github.com/cedar-policy/cedar-monaco-editor); see [NOTICE](./NOTICE) and [README.md](./README.md) for attribution and fork details. The release process below applies only to this fork's `@gomodb` package, not to the upstream package.
 
+## Current release: 0.6.0
+
+The 0.6.0 release uses the existing trusted-publishing workflow described below: create and publish a GitHub Release with tag `v0.6.0` targeting `main`. No changes to `.github/workflows/publish.yml` are required. `package.json`, `src/index.ts` `VERSION`, and `CHANGELOG.md` are already at 0.6.0, and the 0.6.0 package tarball contains 35 files; `pnpm check:package` passes with 0.6.0.
+
 ## How publishing is wired up
 
 - The package is published under the `@gomodb` npm org as `@gomodb/cedar-monaco-editor`.
@@ -16,7 +20,7 @@ This repository is a community fork of [`cedar-policy/cedar-monaco-editor`](http
 - `publishConfig` in `package.json` pins `access: public`, `registry: https://registry.npmjs.org/`, and `provenance: true`, so every workflow publish is public and carries an [npm provenance attestation](https://docs.npmjs.com/generating-provenance-statements) linking the tarball back to the exact workflow run that built it.
 - The workflow triggers on GitHub Release `published` events only — pushing a tag alone does not publish. A job-level guard (`github.repository == 'gomodb/cedar-monaco-editor'`) prevents forks from publishing, and the job has a 15-minute timeout.
 - Workflow steps: `actions/checkout@v7`, `pnpm/setup@v3` (installs Node 24 and pnpm, caches the pnpm store keyed on `pnpm-lock.yaml`), `pnpm install --frozen-lockfile`, `pnpm test`, `pnpm lint`, `pnpm build`, `pnpm check:package`, `pnpm check:publint`, `pnpm check:types`, `pnpm check:consumer`, and `pnpm publish --no-git-checks`.
-- The package `files` list includes `dist`, `README.md`, `CHANGELOG.md`, `LICENSE`, and `NOTICE`. A built tarball from `pnpm pack` currently contains 25 files.
+- The package `files` list includes `dist`, `README.md`, `CHANGELOG.md`, `LICENSE`, and `NOTICE`. The 0.6.0 tarball from `pnpm pack` contains 35 files (including the new declaration files).
 
 ## First publish bootstrap
 
@@ -79,11 +83,11 @@ If a placeholder is undesirable, you can publish the real version once, then pub
 
 4. Configure the trusted publisher on npmjs.com: **GitHub Actions**, organization `gomodb`, repository `cedar-monaco-editor`, workflow `publish.yml`.
 5. Revoke/delete the bootstrap token and remove any CI secret holding it, so later releases rely only on OIDC trusted publishing. Restrict any remaining account/org token access appropriately.
-6. Because the manually published version already exists on npm, **do not create a GitHub Release for that version** — the workflow would try to publish it again and fail. Publish the next version (for example `0.5.2`) through the GitHub Release workflow within the 2-day configuration window to validate trusted publishing. Bump `version` in `package.json` and `VERSION` in `src/index.ts`, and refresh lockfile metadata with `pnpm install --lockfile-only` if needed.
+6. Because the manually published version already exists on npm, **do not create a GitHub Release for that version** — the workflow would try to publish it again and fail. Publish the next version (for example `0.6.1`) through the GitHub Release workflow within the 2-day configuration window to validate trusted publishing. Bump `version` in `package.json` and `VERSION` in `src/index.ts`, and refresh lockfile metadata with `pnpm install --lockfile-only` if needed.
 
 ## Cutting a release
 
-1. On a branch, bump `version` in `package.json` to the new semver (for example, `0.5.2`) **and** update `VERSION` in `src/index.ts` to match. Refresh lockfile metadata if needed with `pnpm install --lockfile-only`. Commit as `chore: release vX.Y.Z`.
+1. On a branch, bump `version` in `package.json` to the new semver (for example, `0.6.1`) **and** update `VERSION` in `src/index.ts` to match. Refresh lockfile metadata if needed with `pnpm install --lockfile-only`. Commit as `chore: release vX.Y.Z`.
 2. Open a PR to `main`. CI (using `pnpm install --frozen-lockfile`) must pass: tests, lint, build, `check:package`, `check:publint`, `check:types`, `check:consumer`, example checks, bundle guard, `framework:build`/`framework:typecheck`, and framework + dev + production E2E on the main React 19.3.1 leg; the dedicated cross-browser job (`pnpm test:e2e:cross-browser`, Firefox 2 + WebKit 2 production smoke); and the React 19.2.0 minimum-peer job (which does not run E2E or framework fixtures). Merge.
 3. On GitHub, go to **Releases → Draft a new release**:
    - **Tag**: `vX.Y.Z` (matching the `package.json` version, create on publish)
@@ -100,11 +104,11 @@ If a placeholder is undesirable, you can publish the real version once, then pub
 
    - The expected version and `latest` dist-tag are reported.
    - The npm page and provenance attestation are present at https://www.npmjs.com/package/@gomodb/cedar-monaco-editor.
-   - `NOTICE`, `LICENSE`, `README.md`, `CHANGELOG.md`, and `dist` are present in the published tarball (25 files).
+   - `NOTICE`, `LICENSE`, `README.md`, `CHANGELOG.md`, and `dist` are present in the published tarball (35 files in 0.6.0, including the new declaration files).
 
 ## Tag convention
 
-Tags are `v`-prefixed semver: `v0.5.0`, `v0.5.1`, `v1.0.0-beta.1`, etc. The tag name is informational only — the version that gets published is whatever is in `package.json` at the commit the release points to. `pnpm check:package` fails if `VERSION` in the built ESM entry does not match `package.json`.
+Tags are `v`-prefixed semver: `v0.5.0`, `v0.5.1`, `v0.6.0`, `v1.0.0-beta.1`, etc. The tag name is informational only — the version that gets published is whatever is in `package.json` at the commit the release points to. `pnpm check:package` fails if `VERSION` in the built ESM entry does not match `package.json`.
 
 ## Rolling back
 

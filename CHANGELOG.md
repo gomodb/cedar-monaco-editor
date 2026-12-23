@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.6.0
 
-Next minor; the current published release remains **0.5.1**. These additions are non-breaking.
+0.6.0 is a minor release with no breaking changes from 0.5.1.
 
 ### Added
 
@@ -43,11 +43,10 @@ Next minor; the current published release remains **0.5.1**. These additions are
   - New `playwright.cross-browser.config.ts` reuses the existing production smoke suite (`e2e/production`, 2 tests) in Firefox (`Desktop Firefox`) and WebKit (`Desktop Safari`) against `vite preview` of `examples/basic` on port 5201, with output in `test-results-cross-browser`; root script `test:e2e:cross-browser`.
   - A dedicated CI `cross-browser` job (ubuntu-latest, 20-minute timeout) installs the workspace, builds the package and example, caches Playwright browsers, runs `pnpm exec playwright install --with-deps firefox webkit`, and runs `pnpm test:e2e:cross-browser` (Firefox 2 + WebKit 2 = 4 tests).
   - Chromium remains the full matrix (framework E2E 2 + dev E2E 19 + production E2E 2 in the main job). Cross-browser coverage is production smoke only; the dev suite, framework fixtures, and Chromium production smoke are Chromium-only. Playwright WebKit approximates Safari (not real Safari/iOS) and coverage is Linux CI only. Firefox smoke was verified locally and WebKit smoke was verified in the Playwright v1.66.1 Ubuntu container; CI installs WebKit dependencies with `--with-deps` and runs both.
-- P1 is now complete; next step is 0.6.0 release prep.
 - New `schemaIntelligence?: boolean` prop on `CedarPolicyEditor`, `CedarJsonEditor`, and `CedarSchemaEditor` (default `true`) to enable/disable editor-specific completions/hover; schema-aware increments add no new root exports.
 - Unit tests for the shared props, typed options, ref handle, accessibility/loading behavior, schema model/context/intelligence, JSON context/intelligence, Cedar schema intelligence, and quick fixes (74 tests total: schema-model 3, cedar-context 6, schema-intelligence 5, json-context 4, json-intelligence 5, cedar-schema-intelligence 5, cedar-quick-fixes 5, smoke 2, SSR 4, worker-hooks 14, useCedar 7, adapter 14). Playwright totals 27 tests: dev E2E 19 (6 quick-fix tests: missing semicolon, entity typo, unfinished delimiters, attribute typo, unterminated string, trailing comment), framework E2E 2 (Next.js and Webpack 5), Chromium production E2E 2, and cross-browser production E2E 4 (Firefox 2 + WebKit 2).
-- Current `main` build metrics (unreleased): library 68.43 kB (17.90 kB gzip), worker 6.39 kB (2.07 kB gzip), example bundle 13 files / 9.48 MiB raw / 2.81 MiB gzip.
-- Scope/limits: schema-aware intelligence covers all three editors (JSON completion only/no hover; Cedar schema syntactic with keyword/type hover and no schema-symbol hover). Verified quick fixes cover policy diagnostics only (EOF termination/delimiters and schema-suggested typos; no mid-file/multi-policy semicolons, no JSON/schema quick fixes yet). Policy context detection and action scoping remain heuristic (no full semantic parser). Framework coverage spans Next.js 16 App Router/Turbopack and Webpack 5 production smoke fixtures. Cross-browser coverage is Firefox/WebKit production smoke only (Playwright WebKit approximates Safari; Linux CI only). P1 is complete; next step is 0.6.0 release prep.
+- 0.6.0 build metrics: library 68.43 kB (17.90 kB gzip), worker 6.39 kB (2.07 kB gzip), example bundle 13 files / 9.48 MiB raw / 2.81 MiB gzip, package tarball 35 files.
+- Scope/limits: schema-aware intelligence covers all three editors (JSON completion only/no hover; Cedar schema syntactic with keyword/type hover and no schema-symbol hover). Verified quick fixes cover policy diagnostics only (EOF termination/delimiters and schema-suggested typos; no mid-file/multi-policy semicolons, no JSON/schema quick fixes yet). Policy context detection and action scoping remain heuristic (no full semantic parser). Framework coverage spans Next.js 16 App Router/Turbopack and Webpack 5 production smoke fixtures. Cross-browser coverage is Firefox/WebKit production smoke only (Playwright WebKit approximates Safari; Linux CI only). 0.6.0 includes the complete P1 scope.
 
 ## 0.5.1
 
