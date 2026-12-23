@@ -29,3 +29,17 @@ export interface CedarEditorDiagnostic {
   endLineNumber: number;
   endColumn: number;
 }
+
+/** Imperative editor controls exposed through each editor's `ref` prop. */
+export interface CedarEditorHandle {
+  /** Focus the underlying Monaco editor. */
+  focus(): void;
+  /** Re-run Monaco layout (useful after a container size transition). */
+  layout(): void;
+  /** Return the underlying Monaco editor instance, if mounted. */
+  getEditor(): editor.IStandaloneCodeEditor | null;
+  /** Return the underlying Monaco text model, if mounted. */
+  getModel(): editor.ITextModel | null;
+  /** Trigger Monaco's Format Document command (when the language provides one). */
+  format(): Promise<void>;
+}

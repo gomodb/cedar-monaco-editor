@@ -75,7 +75,7 @@ The shared Cedar worker is created lazily on the first validation/format request
 
 ## Public API
 
-The package exports `CedarProvider`, `CedarPolicyEditor`, `CedarSchemaEditor`, `CedarJsonEditor`, `useCedar`, `registerCedarLanguages`, and `VERSION`, plus the types `CedarProviderProps`, `WorkerFactory`, `MonacoApi`, `CedarEditorDiagnostic`, `SchemaInput`, `CedarJsonEditorMode`, and the editor prop types. `configureCedarEditors`, `CedarMonacoConfig`, and the dynamic Monaco fallback were removed in 0.5.0.
+The package exports `CedarProvider`, `CedarPolicyEditor`, `CedarSchemaEditor`, `CedarJsonEditor`, `useCedar`, `registerCedarLanguages`, and `VERSION`, plus the types `CedarProviderProps`, `WorkerFactory`, `MonacoApi`, `CedarEditorDiagnostic`, `CedarEditorHandle`, `CedarHookValidationResult`, `CedarHookFormatResult`, `SchemaInput`, `CedarJsonEditorMode`, and the editor prop types. `CedarEditorHandle` and the hook result types are **unreleased next-minor** root exports; current published release remains **0.5.1**. `configureCedarEditors`, `CedarMonacoConfig`, and the dynamic Monaco fallback were removed in 0.5.0.
 
 ### CedarProvider
 
@@ -110,6 +110,35 @@ export interface MonacoApi {
 ```
 
 The tree-shakeable `monaco-editor/editor` namespace, the full `monaco-editor` namespace, and custom subset bundles are structurally compatible with `MonacoApi`.
+
+### Shared editor props (unreleased)
+
+All three editors accept these shared props in addition to their editor-specific props. They are implemented on `main` for the next minor release and are not part of published 0.5.1.
+
+| Prop | Type | Default | Description |
+| --- | --- | --- | --- |
+| `ref` | `React.Ref<CedarEditorHandle>` | — | React 19 ref-as-prop (no `forwardRef` wrapper); exposes the imperative handle. |
+| `className` | `string` | — | Appended to the wrapper's `cedar-monaco-editor` class. |
+| `ariaLabel` | `string` | — | Adds `role="group"` + `aria-label` to the wrapper and forwards `ariaLabel` to Monaco; updated live. |
+| `readOnly` | `boolean` | — | Sets Monaco's `readOnly` option; updated live; omit to keep Monaco/default/options value. |
+| `debounceMs` | `number` | `300` | Validation debounce window (passed to `useDebouncedValidation`). |
+| `loadingText` | `string` | `'Loading editor…'` | Loading placeholder text (`role="status"`). |
+| `errorText` | `string` | `'Failed to load editor.'` | Initialization error alert text (`role="alert"`). |
+| `options` | `editor.IStandaloneEditorConstructionOptions` | — | Typed Monaco editor construction options. |
+
+The wrapper always renders `aria-busy` (true while loading, false otherwise), combines any custom `className` with `cedar-monaco-editor`, and only adds `role="group"`/`aria-label` when `ariaLabel` is set.
+
+### CedarEditorHandle (unreleased)
+
+Each editor accepts `ref?: React.Ref<CedarEditorHandle>` (React 19 ref-as-prop) via `useCedarEditorHandle`, exposing:
+
+- `focus(): void` — focus the underlying Monaco editor.
+- `layout(): void` — re-run Monaco layout.
+- `getEditor(): editor.IStandaloneCodeEditor | null` — underlying editor, or `null` before mount/after unmount.
+- `getModel(): editor.ITextModel | null` — underlying model, or `null` before mount/after unmount.
+- `format(): Promise<void>` — run Monaco's Format Document command when available.
+
+Focus/layout before mount are no-ops, getters return `null`, and `format()` resolves. `CedarEditorHandle` is exported from the root.
 
 ### CedarPolicyEditor
 
@@ -166,7 +195,20 @@ JSON language support is opt-in: the package does not import Monaco's JSON featu
 const { validate, format, parse, cedarVersion, isReady, error, retry } = useCedar();
 ```
 
-`useCedar` must be used inside `CedarProvider`. It shares the provider's single Cedar worker/WASM instance and connects it on mount. `validate`, `format`, and `parse` are **async** and resolve after the worker replies; if the worker cannot initialize, they fail open with error results and `error` is set to an `Error` (`validate`/`parse` return `{ success: false, errors: [message] }`, `format` returns `{ success: false, formatted: policy }`). `error` resets to `null` once initialization succeeds. After a failure or timeout, `retry()` (`CedarWorkerService.retry()`) terminates the old worker, fails open its pending work, clears the error/version, and starts a fresh worker without remounting the provider.
+`useCedar` must be used inside `CedarProvider`. It shares the provider's single Cedar worker/WASM instance and connects it on mount. `validate`, `format`, and `parse` are **async** and resolve after the worker replies; if the worker cannot initialize, they fail open with error results and `error` is set to an `Error` (`validate`/`parse` return `{ success: false, errors: [message] }`, `format` returns `{ success: false, formatted: policy }`). `error` resets to `null` once initialization succeeds. After a failure or timeout, `retry()` (`CedarWorkerService.retry()`) terminates the old worker, fails open its pending work, clears the error/version, and starts a fresh worker without remounting the provider. The result types `CedarHookValidationResult` (used by `validate`/`parse`) and `CedarHookFormatResult` (used by `format`) are exported from the root (unreleased next-minor).
+
+---
+
+## P1 Increment Progress (Unreleased)
+
+Status: first P1 increment implemented on `main`, unreleased; version stays `0.5.1` until the next minor. No breaking changes.
+
+- **Shared editor API:** `className`, `ariaLabel`, `readOnly`, `debounceMs`, `loadingText`, `errorText`, and `options: editor.IStandaloneEditorConstructionOptions` on all three editors; `ref?: React.Ref<CedarEditorHandle>` via React 19 ref-as-prop.
+- **Imperative handle:** `CedarEditorHandle` (`focus`, `layout`, `getEditor`, `getModel`, `format`) exported from the root; `useCedarEditorHandle` binds it to the mutable Monaco editor ref.
+- **Accessibility/loading:** wrapper gets custom `className` combined with `cedar-monaco-editor`, `role="group"` + `aria-label` when `ariaLabel` is set, `aria-busy` while loading, and custom loading/error text; Monaco receives `readOnly`/`ariaLabel` and updates them live.
+- **Type exports:** `CedarEditorHandle`, `CedarHookValidationResult`, `CedarHookFormatResult` from the root.
+- **Tests:** 39 unit tests (SSR 4, adapter 13, worker-hooks 13, useCedar 7, smoke 2); dev/prod E2E unchanged at 7/2.
+- **Remaining P1:** schema-aware completion; cross-browser/framework coverage.
 
 ---
 
@@ -374,10 +416,11 @@ React Compiler is **not enabled** in the Vite build, the library output, or CI; 
 - **v0.2**: Basic completion (keywords, built-in types)
 - **v0.3**: Schema-aware completion (entity types, attributes, actions)
 - **v1.0**: Full feature parity with internal CedarCodeEditor
+- **P1 increment (unreleased)**: shared editor props, typed options, React 19 ref handle, and accessibility/loading improvements; remaining P1 work is schema-aware completion and cross-browser/framework coverage
 
 ### 11. Testing and CI coverage
 
-- **Unit/component tests (`pnpm test`, 5 files / 36 tests)**: smoke (2: exports include `CedarProvider` and removed setup is absent), SSR (3: placeholders without provider, numeric height, provider with no render-time side effects/no worker/editor/language registration), `useCedar` (7: connect/snapshot, async validate/format/parse, init failure, worker failure during a request, retry recovery without provider remount, timeout, throws outside provider), Monaco adapter (11: lazy shared worker reuse, per-provider isolation, `useCedar`/editor worker sharing, StrictMode, controlled value, options/theme, inline `onValidate`, error state, client behavior without provider, fail-open init failure, Activity), and `CedarWorkerService` (13: lazy init/version, shared concurrent routing, JSON modes, unknown ids, `ready:false` + default error, retry after failure and while initializing, timeout/clearance, worker errors before/after ready, dispose). All 36 tests run unconditionally on React 19.2+; the Activity test is no longer skipped.
+- **Unit/component tests (`pnpm test`, 5 files / 39 tests)**: smoke (2: exports include `CedarProvider` and removed setup is absent), SSR (4: placeholders without provider, numeric height, wrapper className/aria/busy/custom loading text, provider with no render-time side effects/no worker/editor/language registration), `useCedar` (7: connect/snapshot, async validate/format/parse, init failure, worker failure during a request, retry recovery without provider remount, timeout, throws outside provider), Monaco adapter (13: lazy shared worker reuse, per-provider isolation, `useCedar`/editor worker sharing, StrictMode, controlled value, options/theme, inline `onValidate`, error state, client behavior without provider, fail-open init failure, Activity, `readOnly`/`ariaLabel`/`options` + ref handle, custom error text), and `CedarWorkerService` (13: lazy init/version, shared concurrent routing, JSON modes, unknown ids, `ready:false` + default error, retry after failure and while initializing, timeout/clearance, worker errors before/after ready, dispose). The new P1 prop/ref/a11y tests are for unreleased next-minor behavior. All 39 tests run unconditionally on React 19.2+; the Activity test is no longer skipped.
 - **Lint/format checks**: `pnpm lint` (`eslint . --max-warnings 0`, including React Doctor's 566 recommended rules and `eslint-plugin-prettier` diagnostics) and `pnpm format:check` (`prettier --check .`) both pass clean. CI runs the `Lint` step after tests on the React 19 leg; `format:check` is available locally and formatting violations also fail `lint`.
 - **Package artifact check (`pnpm check:package`)**: `scripts/check-package-ssr.mjs` imports the built ESM entry, asserts the package is ESM-only (`"type": "module"`, no `dist/cedar-monaco-editor.cjs`, no `require` export), verifies the public exports (`CedarProvider`, editors, `useCedar`, `registerCedarLanguages`, `VERSION`) and `VERSION` match `package.json`, and server-renders each editor placeholder. CI runs the `Check built package ESM SSR` step after the package build on the React 19 leg.
 - **Packaging/type/export checks**: `pnpm check:package` (ESM-only exports/VERSION + SSR placeholder smoke), `pnpm check:publint` (`publint --strict`), `pnpm check:types` (`attw --pack . --profile esm-only`), and `pnpm check:consumer` (packs the tarball, extracts it into a temporary consumer project with symlinked peers, and verifies shipped files, SSR import without Monaco, `workers/*` subpath resolution, and ESM-only `require()` rejection). The main CI job runs these after `pnpm build`; the publish workflow runs them before `pnpm publish --no-git-checks`. The packed tarball currently has 25 files, including `CHANGELOG.md`.
@@ -386,8 +429,8 @@ React Compiler is **not enabled** in the Vite build, the library output, or CI; 
 - **Production E2E (`pnpm test:e2e:prod`, 2 tests)**: `playwright.prod.config.ts` runs `e2e/production/` against `vite preview` (launched via `pnpm run preview`) of `examples/basic/dist` on `127.0.0.1:5200`; the example must be built first. It covers the production main page (real bundled-worker Cedar diagnostics, not a "Cedar wasm not initialized" fallback) and the production Activity hide/show flow; both assert the unified bundled `cedar.worker` and no legacy Cedar workers, and the Activity test runs unconditionally. This guards Rolldown tree-shaking, `/web` initialization, and worker bundling in the built output.
 - **React Compiler compatibility (out-of-band, not CI)**: an audit with `oxc-transform-react` 0.156.0 (`reportDiagnostics`) confirmed all `src/` components and hooks compile with 0 diagnostics after the fixes in decision 9. No compiler plugin is enabled in the build or CI, and the audit tool is not currently a dependency.
 - **CI**: GitHub Actions runs two jobs, both on Node 24 with `actions/checkout@v7`, `pnpm/setup@v3` (Node 24 + pnpm + store cache), and `pnpm install --frozen-lockfile` (the workspace install covers `examples/basic`):
-  - **React 19 (main)** — React 19.3.1: `pnpm test` (all 36 tests, no skips), `pnpm lint`, `pnpm build`, `pnpm check:package`, `pnpm check:publint`, `pnpm check:types`, `pnpm check:consumer`, `pnpm --dir examples/basic typecheck`, `pnpm --dir examples/basic build`, and `pnpm check:bundle` (13 files / 9.44 MiB raw / 2.80 MiB gzip), then installs Playwright's bundled Chromium (`pnpm exec playwright install --with-deps chromium`, cached) and runs `pnpm test:e2e` (7 tests) and `pnpm test:e2e:prod` (2 tests).
-  - **React 19.2.0 (minimum)** — installs React 19.2.0 via `pnpm add` overrides and runs 36 unit tests, typecheck, build, `pnpm check:package`, example typecheck/build, and `pnpm check:bundle` at 13 files / 9.42 MiB raw / 2.79 MiB gzip; no E2E job on this leg.
+  - **React 19 (main)** — React 19.3.1: `pnpm test` (all 39 tests, no skips), `pnpm lint`, `pnpm build`, `pnpm check:package`, `pnpm check:publint`, `pnpm check:types`, `pnpm check:consumer`, `pnpm --dir examples/basic typecheck`, `pnpm --dir examples/basic build`, and `pnpm check:bundle` (13 files / 9.44 MiB raw / 2.80 MiB gzip), then installs Playwright's bundled Chromium (`pnpm exec playwright install --with-deps chromium`, cached) and runs `pnpm test:e2e` (7 tests) and `pnpm test:e2e:prod` (2 tests).
+  - **React 19.2.0 (minimum)** — installs React 19.2.0 via `pnpm add` overrides and runs 39 unit tests, typecheck, build, `pnpm check:package`, example typecheck/build, and `pnpm check:bundle` at 13 files / 9.42 MiB raw / 2.79 MiB gzip; no E2E job on this leg.
 
 ---
 
@@ -402,7 +445,8 @@ React Compiler is **not enabled** in the Vite build, the library output, or CI; 
 | Worker never acknowledges init | Validation/formatting hangs | `CedarWorkerService` fails open after 10 seconds, terminates the worker, and fails open later requests; `retry()` restarts a fresh worker, or remount the provider |
 | Duplicate JSON diagnostics | Two markers/squiggles for one JSON error | JSON is opt-in; example disables Monaco JSON validation (`jsonDefaults.setDiagnosticsOptions({ validate: false })`); E2E asserts exactly one squiggle; `json.worker` still loads for Monaco's JSON feature |
 | Provider / StrictMode / React 19.2 Activity lifecycle | Worker or editor churn, leaks, or premature teardown | Provider defers disposal a microtask for StrictMode; one shared worker per provider outlives editor/Activity hide/show; editors dispose models/editors symmetrically; direct `<Activity>` import (no fallback/skip); unit + dev/prod E2E cover Activity and per-provider isolation |
-| React 19.2+ minimum / React 18 removal | Consumers on React 18 or React 19.0/19.1 cannot install or use the package; older fallback workarounds no longer apply | Peer ranges `^19.2.0`; upgrade notes call out the breaking React requirement and direct `<Activity>` import; CI runs a dedicated React 19.2.0 minimum job (36 tests, typecheck, build, package check, example checks, bundle 13/9.42/2.79, no E2E) alongside the React 19.3.1 main leg (36 tests, E2E 7/2, bundle 13/9.44/2.80) |
+| React 19.2+ minimum / React 18 removal | Consumers on React 18 or React 19.0/19.1 cannot install or use the package; older fallback workarounds no longer apply | Peer ranges `^19.2.0`; upgrade notes call out the breaking React requirement and direct `<Activity>` import; CI runs a dedicated React 19.2.0 minimum job (39 tests, typecheck, build, package check, example checks, bundle 13/9.42/2.79, no E2E) alongside the React 19.3.1 main leg (39 tests, E2E 7/2, bundle 13/9.44/2.80) |
+| P1 additions on `main` vs published 0.5.1 | Consumers/docs could assume new props/handle are in 0.5.1 | README and CHANGELOG mark the P1 increment as unreleased/next minor; current fork release remains 0.5.1; version bump only at release time; P1 test count (39) called out separately from 0.5.1 |
 | Bundle size / Monaco root-entry regression | Large bundles and unused TS/CSS/HTML language workers | Use `monaco-editor` 0.58 tree-shakeable entries; current example 13 files / 9.44 MiB raw / 2.80 MiB gzip; `pnpm check:bundle` guards workers and a 12 MiB raw / 3.2 MiB gzip budget in CI |
 | Vite 8/Rolldown tree-shakes Cedar WASM initialization in production | Workers return "Cedar wasm not initialized" in built apps | Worker loads `@cedar-policy/cedar-wasm/web` and awaits `mod.default()`; production E2E asserts real Cedar diagnostics from the bundled worker |
 | Vite 5 consumers pre-bundle `/web` incorrectly | Vite 5 dev/production build issues | `optimizeDeps.exclude` for both Cedar WASM entries was verified before the Monaco 0.58/model architecture changes (dev E2E 5/5); Vite 8 is tested and needs no exclude; Vite 5 is explicitly unverified for the current stack |
@@ -435,4 +479,5 @@ React Compiler is **not enabled** in the Vite build, the library output, or CI; 
 | 8. React Compiler compatibility | 0.5 day | Audit with `oxc-transform-react` 0.156.0, `useStableSchema`, remove exhaustive-deps suppressions, `MonacoEditor` catch/reset fix; optional CI check deferred |
 | 9. Tests & docs | 2.5 days | 36 unit tests (no skips), React 19.2.0 minimum verification, lint/format checks, package SSR check, dev + production Playwright E2E (7/2), bundle guard, example app, README, fork identity/NOTICE/RELEASING docs, pnpm workspace/CI/release migration and `pnpm pack` verification |
 | 10. 0.5.1 retry + packaging/CI | 0.5 day | `useCedar().retry()`/`CedarWorkerService.retry()` + tests (36 total), `.js` declaration specifiers, `check:publint`/`check:types`/`check:consumer`, React 19.2.0 minimum CI job, `CHANGELOG.md` (25-file tarball) + docs |
-| **Total** | **~11.5 days** | Single experienced engineer |
+| 11. P1 API/a11y increment (unreleased) | 0.5 day | Shared props + typed options, React 19 ref/`CedarEditorHandle`, wrapper a11y/custom loading and error text, root hook-result and handle type exports, 3 new unit tests (39 total); schema-aware completion and cross-browser/framework coverage remain |
+| **Total** | **~12 days** | Single experienced engineer |

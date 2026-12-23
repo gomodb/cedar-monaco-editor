@@ -75,6 +75,22 @@ describe('SSR smoke', () => {
     expect(html).toContain('Loading editor');
   });
 
+  it('forwards className, aria labels, busy state, and custom loading text', () => {
+    const html = renderToString(
+      <CedarPolicyEditor
+        value="permit(principal, action, resource);"
+        className="custom-editor"
+        ariaLabel="Policy editor"
+        loadingText="Preparing editor"
+      />,
+    );
+    expect(html).toContain('cedar-monaco-editor custom-editor');
+    expect(html).toContain('role="group"');
+    expect(html).toContain('aria-label="Policy editor"');
+    expect(html).toContain('aria-busy="true"');
+    expect(html).toContain('Preparing editor');
+  });
+
   it('does not register languages, create an editor, or start a worker under CedarProvider during SSR', () => {
     const { monaco } = createSsrMonaco();
     const workerFactory = vi.fn(failWorkerFactory);

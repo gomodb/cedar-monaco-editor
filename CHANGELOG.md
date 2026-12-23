@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+Next minor; the current published release remains **0.5.1**. These additions are non-breaking.
+
+### Added
+
+- Shared editor props on `CedarPolicyEditor`, `CedarSchemaEditor`, and `CedarJsonEditor`: `className`, `ariaLabel`, `readOnly`, `debounceMs`, `loadingText`, and `errorText`, with `options` typed as Monaco's `editor.IStandaloneEditorConstructionOptions`.
+- A React 19 `ref` prop (ref-as-prop) exposing the new `CedarEditorHandle` (`focus()`, `layout()`, `getEditor()`, `getModel()`, `format()`); `CedarEditorHandle` is exported from the package root.
+- Root exports for the hook result types `CedarHookValidationResult` and `CedarHookFormatResult`.
+- Accessibility and loading improvements: the wrapper appends a custom `className` to `cedar-monaco-editor`, adds `role="group"` and `aria-label` when `ariaLabel` is set, sets `aria-busy` while loading, and supports custom loading/error text; Monaco receives `readOnly` and `ariaLabel` and updates them live.
+- Unit tests for the shared props, typed options, ref handle, and accessibility/loading behavior (39 tests total: SSR 4, adapter 13, worker-hooks 13, useCedar 7, smoke 2). Dev and production E2E remain 7 and 2 tests.
+
 ## 0.5.1
 
 ### Added

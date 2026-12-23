@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import * as React from 'react';
 import { Activity, StrictMode, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { CedarEditorDiagnostic } from '../index';
+import type { CedarEditorDiagnostic, CedarEditorHandle } from '../index';
 import {
   CedarJsonEditor,
   CedarPolicyEditor,
@@ -142,6 +142,9 @@ type FakeEditor = {
   executeEdits: ReturnType<typeof vi.fn>;
   onDidChangeModelContent: ReturnType<typeof vi.fn>;
   dispose: ReturnType<typeof vi.fn>;
+  focus: ReturnType<typeof vi.fn>;
+  formatRun: ReturnType<typeof vi.fn>;
+  getAction: ReturnType<typeof vi.fn>;
   layout: ReturnType<typeof vi.fn>;
   simulateChange: (value: string) => void;
 };
@@ -186,48 +189,56 @@ function createFakeMonaco() {
         models.push(model);
         return model;
       }),
-      create: vi.fn((_container: HTMLElement, opts: { model: FakeModel }) => {
-        const model = opts.model;
-        const listeners = new Set<Listener>();
-        const notify = () => {
-          for (const listener of [...listeners]) listener();
-        };
+      create: vi.fn(
+        (_container: HTMLElement, opts: { model: FakeModel } & Record<string, unknown>) => {
+          const model = opts.model;
+          const listeners = new Set<Listener>();
+          const notify = () => {
+            for (const listener of [...listeners]) listener();
+          };
+          const formatRun = vi.fn(async () => {});
 
-        const editor: FakeEditor = {
-          disposed: false,
-          getModel: () => model,
-          getValue: () => model.value,
-          setValue: vi.fn((next: string) => {
-            model.value = next;
-            notify();
-          }),
-          getOption: vi.fn(() => false),
-          updateOptions: vi.fn(),
-          pushUndoStop: vi.fn(),
-          executeEdits: vi.fn((_source: string, edits: Array<{ text: string }>) => {
-            model.value = edits[0]?.text ?? '';
-            notify();
-          }),
-          onDidChangeModelContent: vi.fn((listener: Listener) => {
-            listeners.add(listener);
-            return {
-              dispose: vi.fn(() => {
-                listeners.delete(listener);
-              }),
-            };
-          }),
-          dispose: vi.fn(() => {
-            editor.disposed = true;
-          }),
-          layout: vi.fn(),
-          simulateChange: (next: string) => {
-            model.value = next;
-            notify();
-          },
-        };
-        editors.push(editor);
-        return editor;
-      }),
+          const editor: FakeEditor = {
+            disposed: false,
+            getModel: () => model,
+            getValue: () => model.value,
+            setValue: vi.fn((next: string) => {
+              model.value = next;
+              notify();
+            }),
+            getOption: vi.fn(() => false),
+            updateOptions: vi.fn(),
+            pushUndoStop: vi.fn(),
+            executeEdits: vi.fn((_source: string, edits: Array<{ text: string }>) => {
+              model.value = edits[0]?.text ?? '';
+              notify();
+            }),
+            onDidChangeModelContent: vi.fn((listener: Listener) => {
+              listeners.add(listener);
+              return {
+                dispose: vi.fn(() => {
+                  listeners.delete(listener);
+                }),
+              };
+            }),
+            dispose: vi.fn(() => {
+              editor.disposed = true;
+            }),
+            focus: vi.fn(),
+            formatRun,
+            getAction: vi.fn((id: string) =>
+              id === 'editor.action.formatDocument' ? { run: formatRun } : null,
+            ),
+            layout: vi.fn(),
+            simulateChange: (next: string) => {
+              model.value = next;
+              notify();
+            },
+          };
+          editors.push(editor);
+          return editor;
+        },
+      ),
       setTheme: vi.fn((_theme: string) => {}),
       setModelLanguage: vi.fn((_model: FakeModel, _language: string) => {}),
       setModelMarkers: vi.fn((_model: FakeModel, _owner: string, _markers: unknown[]) => {}),
@@ -542,7 +553,10 @@ describe('owned Monaco adapter with CedarProvider + shared Cedar worker', () => 
       />,
     );
 
-    expect(editor.updateOptions).toHaveBeenLastCalledWith({ readOnly: true });
+    expect(editor.updateOptions).toHaveBeenLastCalledWith({
+      readOnly: true,
+      ariaLabel: 'Editor content',
+    });
     expect(fake.monaco.editor.setTheme).toHaveBeenLastCalledWith('vs-dark');
   });
 
@@ -624,6 +638,77 @@ describe('owned Monaco adapter with CedarProvider + shared Cedar worker', () => 
 
     errorSpy.mockClear();
     warnSpy.mockClear();
+  });
+
+  it('uses custom error text on the client without CedarProvider', () => {
+    render(
+      <CedarPolicyEditor
+        value="permit(principal, action, resource);"
+        errorText="Cedar editor unavailable"
+      />,
+    );
+
+    expect(screen.getByRole('alert').textContent).toContain('Cedar editor unavailable');
+    errorSpy.mockClear();
+  });
+
+  it('applies readOnly/ariaLabel/className/options and exposes the imperative handle', async () => {
+    const handleRef = React.createRef<CedarEditorHandle>();
+    const { fake, container, rerender } = renderWithProvider(
+      <CedarPolicyEditor
+        ref={handleRef}
+        value="permit(principal, action, resource);"
+        readOnly
+        ariaLabel="Policy editor"
+        className="policy-editor"
+        options={{ fontSize: 14 }}
+      />,
+    );
+
+    await waitFor(() => expect(fake.editors).toHaveLength(1));
+    const wrapper = container.querySelector('.cedar-monaco-editor.policy-editor');
+    expect(wrapper?.getAttribute('role')).toBe('group');
+    expect(wrapper?.getAttribute('aria-label')).toBe('Policy editor');
+    expect(fake.monaco.editor.create).toHaveBeenCalledWith(
+      expect.any(HTMLElement),
+      expect.objectContaining({ readOnly: true, ariaLabel: 'Policy editor', fontSize: 14 }),
+    );
+
+    act(() => {
+      handleRef.current?.focus();
+      handleRef.current?.layout();
+    });
+    expect(fake.editors[0].focus).toHaveBeenCalled();
+    expect(fake.editors[0].layout).toHaveBeenCalled();
+    expect(handleRef.current?.getEditor()).toBe(fake.editors[0]);
+    expect(handleRef.current?.getModel()).toBe(fake.models[0]);
+
+    await act(async () => {
+      await handleRef.current?.format();
+    });
+    expect(fake.editors[0].getAction).toHaveBeenCalledWith('editor.action.formatDocument');
+    expect(fake.editors[0].formatRun).toHaveBeenCalled();
+
+    rerender(
+      <CedarPolicyEditor
+        ref={handleRef}
+        value="permit(principal, action, resource);"
+        ariaLabel="Updated policy editor"
+        readOnly={false}
+      />,
+    );
+    await waitFor(() =>
+      expect(fake.editors[0].updateOptions).toHaveBeenCalledWith(
+        expect.objectContaining({ readOnly: false, ariaLabel: 'Updated policy editor' }),
+      ),
+    );
+
+    rerender(<CedarPolicyEditor ref={handleRef} value="permit(principal, action, resource);" />);
+    await waitFor(() =>
+      expect(fake.editors[0].updateOptions).toHaveBeenLastCalledWith(
+        expect.objectContaining({ readOnly: false, ariaLabel: 'Editor content' }),
+      ),
+    );
   });
 
   it('fails open when the shared worker reports init failure', async () => {

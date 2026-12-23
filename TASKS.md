@@ -8,6 +8,20 @@ Each task has acceptance criteria and verification steps. Tasks are ordered by d
 
 ---
 
+## P1 Increment (unreleased, next minor)
+
+Current published release remains **0.5.1**; these items are implemented on `main` and ship in the next minor. No breaking changes.
+
+- [x] Shared editor props on all three editors: `className`, `ariaLabel`, `readOnly`, `debounceMs`, `loadingText`, `errorText`, and `options: editor.IStandaloneEditorConstructionOptions`
+- [x] `ref` via React 19 ref-as-prop + `CedarEditorHandle` (`focus`, `layout`, `getEditor`, `getModel`, `format`) with `useCedarEditorHandle`; exported from root
+- [x] Wrapper accessibility/loading: custom `className` combined with `cedar-monaco-editor`, `role="group"` + `aria-label` when `ariaLabel` is set, `aria-busy` while loading, custom loading/error text; Monaco receives/updates `readOnly` and `ariaLabel`
+- [x] Root exports for `CedarHookValidationResult` and `CedarHookFormatResult`
+- [x] Unit tests: 39 total (SSR 4, adapter 13, worker-hooks 13, useCedar 7, smoke 2); dev/prod E2E unchanged 7/2
+- [ ] Schema-aware completion
+- [ ] Cross-browser/framework coverage
+
+---
+
 ## Phase 1: Project Scaffolding (0.5 day) ✅ COMPLETE
 
 ### 1.1 Initialize package and pnpm workspace ✅
@@ -116,13 +130,13 @@ Each task has acceptance criteria and verification steps. Tasks are ordered by d
 - `onValidate` callback fires with correct diagnostics
 
 ### 9.6 Unit test setup ✅
-- Vitest covers exports, SSR placeholders, the owned Monaco adapter (StrictMode, controlled value, options/theme, inline `onValidate`, React 19.2 `<Activity>`), worker reconnect/cleanup and `retry()` recovery behavior, and `useCedar` retry recovery. All 36 tests run unconditionally on React 19.2+ (no React 18 skip).
+- Vitest covers exports, SSR placeholders (including unreleased P1 wrapper class/ARIA/busy/custom loading text), the owned Monaco adapter (StrictMode, controlled value, options/theme, inline `onValidate`, React 19.2 `<Activity>`, and unreleased P1 `readOnly`/`ariaLabel`/typed options/ref handle/custom error text), worker reconnect/cleanup and `retry()` recovery behavior, and `useCedar` retry recovery. All 39 tests run unconditionally on React 19.2+ (no React 18 skip).
 - CI runs the suite on both the React 19.3.1 main leg and the React 19.2.0 minimum-peer job.
 
 ### 9.7 CI setup ✅
 - GitHub Actions uses `actions/checkout@v7`, `pnpm/setup@v3` (Node 24 + pnpm + store cache), and `pnpm install --frozen-lockfile` (the workspace install covers `examples/basic`) in two jobs:
-  - **React 19 (main, 19.3.1):** `pnpm lint`, `pnpm test` (36 tests), `pnpm build`, `pnpm check:package`, `pnpm check:publint`, `pnpm check:types`, `pnpm check:consumer`, example typecheck/build, `pnpm check:bundle`, and dev + production Playwright E2E via pnpm.
-  - **React 19.2.0 (minimum):** React 19.2.0 overrides via `pnpm add`, then tests (36), typecheck, build, `pnpm check:package`, example typecheck/build, and `pnpm check:bundle`; no E2E.
+  - **React 19 (main, 19.3.1):** `pnpm lint`, `pnpm test` (39 tests), `pnpm build`, `pnpm check:package`, `pnpm check:publint`, `pnpm check:types`, `pnpm check:consumer`, example typecheck/build, `pnpm check:bundle`, and dev + production Playwright E2E via pnpm.
+  - **React 19.2.0 (minimum):** React 19.2.0 overrides via `pnpm add`, then tests (39), typecheck, build, `pnpm check:package`, example typecheck/build, and `pnpm check:bundle`; no E2E.
 - Publishing: a GitHub Release `published` event runs `.github/workflows/publish.yml` (guarded to `gomodb/cedar-monaco-editor`, `actions/checkout@v7` + `pnpm/setup@v3` + `pnpm install --frozen-lockfile`), which runs `pnpm test`, `pnpm lint`, `pnpm build`, `pnpm check:package`, `pnpm check:publint`, `pnpm check:types`, `pnpm check:consumer`, and `pnpm publish --no-git-checks` via npm trusted publishing; first-publish bootstrap (`--tag bootstrap --no-provenance`) and `pnpm deprecate` rollback are documented in `RELEASING.md`. The published tarball has 25 files including `CHANGELOG.md`.
 
 ---

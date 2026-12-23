@@ -13,6 +13,11 @@ export interface MonacoEditorProps {
   language: string;
   theme?: string;
   height?: string | number;
+  className?: string;
+  ariaLabel?: string;
+  readOnly?: boolean;
+  loadingText?: string;
+  errorText?: string;
   options?: editor.IStandaloneEditorConstructionOptions;
   onMount?: (editor: editor.IStandaloneCodeEditor, monaco: MonacoApi) => void;
   onChange?: (value: string) => void;
@@ -20,6 +25,25 @@ export interface MonacoEditorProps {
 }
 
 type Status = 'loading' | 'ready' | 'error';
+
+const DEFAULT_ARIA_LABEL = 'Editor content';
+
+/**
+ * Merges controlled readOnly/ariaLabel props over caller options and restores
+ * Monaco defaults when a prop is removed, so updateOptions never keeps stale
+ * values from a previous render.
+ */
+function mergeEditorOptions(
+  base: editor.IStandaloneEditorConstructionOptions | undefined,
+  overrides: { readOnly?: boolean; ariaLabel?: string },
+): editor.IStandaloneEditorConstructionOptions {
+  const { model: _model, ...editorOptions } = base ?? {};
+  return {
+    ...editorOptions,
+    readOnly: overrides.readOnly ?? editorOptions.readOnly ?? false,
+    ariaLabel: overrides.ariaLabel ?? editorOptions.ariaLabel ?? DEFAULT_ARIA_LABEL,
+  };
+}
 
 /**
  * Internal thin adapter around monaco-editor.
@@ -35,6 +59,11 @@ export const MonacoEditor: React.FC<MonacoEditorProps> = ({
   language,
   theme = 'vs',
   height = '400px',
+  className,
+  ariaLabel,
+  readOnly,
+  loadingText = 'Loading editor…',
+  errorText = 'Failed to load editor.',
   options,
   onMount,
   onChange,
@@ -51,6 +80,8 @@ export const MonacoEditor: React.FC<MonacoEditorProps> = ({
   const valueRef = useLatest(value);
   const languageRef = useLatest(language);
   const themeRef = useLatest(theme);
+  const readOnlyRef = useLatest(readOnly);
+  const ariaLabelRef = useLatest(ariaLabel);
   const optionsRef = useLatest(options);
   const onMountRef = useLatest(onMount);
   const onChangeRef = useLatest(onChange);
@@ -76,7 +107,10 @@ export const MonacoEditor: React.FC<MonacoEditorProps> = ({
       try {
         editorInstance = monaco.editor.create(container, {
           automaticLayout: true,
-          ...optionsRef.current,
+          ...mergeEditorOptions(optionsRef.current, {
+            readOnly: readOnlyRef.current,
+            ariaLabel: ariaLabelRef.current,
+          }),
           model,
         });
       } catch (error) {
@@ -135,6 +169,8 @@ export const MonacoEditor: React.FC<MonacoEditorProps> = ({
     valueRef,
     languageRef,
     themeRef,
+    readOnlyRef,
+    ariaLabelRef,
     optionsRef,
     onMountRef,
     onChangeRef,
@@ -174,9 +210,8 @@ export const MonacoEditor: React.FC<MonacoEditorProps> = ({
   }, [value]);
 
   useEffect(() => {
-    const { model: _model, ...editorOptions } = options ?? {};
-    editorRef.current?.updateOptions(editorOptions);
-  }, [options]);
+    editorRef.current?.updateOptions(mergeEditorOptions(options, { readOnly, ariaLabel }));
+  }, [options, readOnly, ariaLabel]);
 
   useEffect(() => {
     monacoRef.current?.editor.setTheme(theme);
@@ -201,8 +236,17 @@ export const MonacoEditor: React.FC<MonacoEditorProps> = ({
     height: typeof height === 'number' ? `${height}px` : height,
   };
 
+  const wrapperClassName = className ? `cedar-monaco-editor ${className}` : 'cedar-monaco-editor';
+  const role = ariaLabel ? 'group' : undefined;
+
   return (
-    <div style={style} className="cedar-monaco-editor">
+    <div
+      style={style}
+      className={wrapperClassName}
+      role={role}
+      aria-label={ariaLabel}
+      aria-busy={status === 'loading'}
+    >
       <div ref={containerRef} style={{ width: '100%', height: '100%' }} />
       {status !== 'ready' && (
         <div
@@ -220,7 +264,7 @@ export const MonacoEditor: React.FC<MonacoEditorProps> = ({
             fontSize: 13,
           }}
         >
-          {status === 'error' ? 'Failed to load editor.' : 'Loading editor…'}
+          {status === 'error' ? errorText : loadingText}
         </div>
       )}
     </div>

@@ -4,7 +4,7 @@
 [![CI](https://github.com/gomodb/cedar-monaco-editor/actions/workflows/ci.yml/badge.svg)](https://github.com/gomodb/cedar-monaco-editor/actions/workflows/ci.yml)
 [![license](https://img.shields.io/npm/l/@gomodb/cedar-monaco-editor.svg)](https://github.com/gomodb/cedar-monaco-editor/blob/main/LICENSE)
 
-> **Community fork.** `@gomodb/cedar-monaco-editor` is a community fork of [`cedar-policy/cedar-monaco-editor`](https://github.com/cedar-policy/cedar-monaco-editor) (npm: [`@cedar-policy/cedar-monaco-editor`](https://www.npmjs.com/package/@cedar-policy/cedar-monaco-editor)), maintained by [gomodb](https://github.com/gomodb). It is **not** affiliated with or endorsed by the Cedar Policy project, Amazon, or the upstream maintainers. This fork is based on the upstream 0.5.0 line and keeps the upstream `@cedar-policy/cedar-wasm` peer dependency. Current fork release: **0.5.1** — see [CHANGELOG.md](./CHANGELOG.md) and [Upgrading to 0.5.1](#upgrading-to-051). See [NOTICE](./NOTICE) for attribution and [Migrating from the upstream package](#migrating-from-the-upstream-package) for the package-name change.
+> **Community fork.** `@gomodb/cedar-monaco-editor` is a community fork of [`cedar-policy/cedar-monaco-editor`](https://github.com/cedar-policy/cedar-monaco-editor) (npm: [`@cedar-policy/cedar-monaco-editor`](https://www.npmjs.com/package/@cedar-policy/cedar-monaco-editor)), maintained by [gomodb](https://github.com/gomodb). It is **not** affiliated with or endorsed by the Cedar Policy project, Amazon, or the upstream maintainers. This fork is based on the upstream 0.5.0 line and keeps the upstream `@cedar-policy/cedar-wasm` peer dependency. Current fork release: **0.5.1** — see [CHANGELOG.md](./CHANGELOG.md) and [Upgrading to 0.5.1](#upgrading-to-051). Unreleased next-minor additions (P1 API/a11y increment) are marked **(unreleased)** below. See [NOTICE](./NOTICE) for attribution and [Migrating from the upstream package](#migrating-from-the-upstream-package) for the package-name change.
 
 React components for editing [Cedar](https://www.cedarpolicy.com/) policies, schemas, and context using [Monaco Editor](https://microsoft.github.io/monaco-editor/). The package provides a thin internal Monaco adapter, a `CedarProvider` that owns a single shared Cedar worker, and three editor components; your app supplies and bundles its own Monaco instance. No third-party React Monaco wrapper is required.
 
@@ -22,6 +22,7 @@ React components for editing [Cedar](https://www.cedarpolicy.com/) policies, sch
 - **SSR-safe** — components render a sized loading placeholder on the server; neither Monaco editors nor workers are created during SSR
 - **Loading and error feedback** — shows a loading placeholder while an editor initializes and an error state plus optional `onError` callback when it cannot initialize
 - **Worker retry recovery** — `useCedar().retry()` (and `CedarWorkerService.retry()`) can terminate a failed/timed-out shared worker and start a fresh one without remounting `CedarProvider`
+- **API & accessibility props (unreleased, next minor)** — shared `className`, `ariaLabel`, `readOnly`, `debounceMs`, `loadingText`, and `errorText` props, typed `options`, and a React 19 `ref` handle (`CedarEditorHandle`) on all three editors; wrapper accessibility attributes and custom loading/error text
 - **Code quality** — ESLint 10 flat config with React Doctor's recommended rules (566 rules), React hooks rules, import sorting, and Prettier integration, plus Prettier 3; `pnpm lint` (including Prettier diagnostics) runs in CI
 - **React Compiler compatible** — source components and hooks compile cleanly under the Oxc React Compiler; the compiler itself is not enabled in the build or CI
 
@@ -184,7 +185,9 @@ Note: `@cedar-policy/cedar-wasm` is ESM-only and ships multiple entry points. Th
 
 ## API Reference
 
-The package exports `CedarProvider`, `CedarPolicyEditor`, `CedarSchemaEditor`, `CedarJsonEditor`, `useCedar`, `registerCedarLanguages`, and `VERSION`, plus the types `CedarProviderProps`, `WorkerFactory`, `MonacoApi`, `CedarEditorDiagnostic`, `SchemaInput`, `CedarJsonEditorMode`, and the editor prop types. `configureCedarEditors`, `CedarMonacoConfig`, and the dynamic Monaco fallback were removed in 0.5.0.
+> **Unreleased (next minor).** The shared editor props, `ref`/`CedarEditorHandle` API, typed `options`, accessibility attributes, and exported hook-result types below are implemented on `main` for the next minor release. The current published release remains **0.5.1** and does not include these additions. They are non-breaking.
+
+The package exports `CedarProvider`, `CedarPolicyEditor`, `CedarSchemaEditor`, `CedarJsonEditor`, `useCedar`, `registerCedarLanguages`, and `VERSION`, plus the types `CedarProviderProps`, `WorkerFactory`, `MonacoApi`, `CedarEditorDiagnostic`, `CedarEditorHandle`, `CedarHookValidationResult`, `CedarHookFormatResult`, `SchemaInput`, `CedarJsonEditorMode`, and the editor prop types. `CedarEditorHandle` and the hook result types are unreleased next-minor exports. `configureCedarEditors`, `CedarMonacoConfig`, and the dynamic Monaco fallback were removed in 0.5.0.
 
 ### CedarProvider
 
@@ -226,9 +229,63 @@ The tree-shakeable `monaco-editor/editor` namespace, the full `monaco-editor` na
 import type { MonacoApi } from '@gomodb/cedar-monaco-editor';
 ```
 
+### Shared editor props (unreleased)
+
+All three editors accept these shared props in addition to their editor-specific props. They are implemented on `main` for the next minor release; current published **0.5.1** does not include them.
+
+| Prop | Type | Default | Description |
+| --- | --- | --- | --- |
+| `ref` | `React.Ref<CedarEditorHandle>` | — | React 19 ref-as-prop (no `forwardRef` wrapper); receives the imperative handle described in [`CedarEditorHandle`](#cedareditorhandle-unreleased). |
+| `className` | `string` | — | Extra class name appended to the wrapper's `cedar-monaco-editor` class. |
+| `ariaLabel` | `string` | — | Accessible label. When set, the wrapper gets `role="group"` and `aria-label`; the label is also forwarded to Monaco's `ariaLabel` option and updated on change. |
+| `readOnly` | `boolean` | — | Sets Monaco's `readOnly` option and updates it live; omit to keep the Monaco default/`options` value. |
+| `debounceMs` | `number` | `300` | Validation debounce window in milliseconds. |
+| `loadingText` | `string` | `'Loading editor…'` | Text for the loading placeholder (`role="status"`). |
+| `errorText` | `string` | `'Failed to load editor.'` | Text for the initialization error alert (`role="alert"`). |
+| `options` | `editor.IStandaloneEditorConstructionOptions` | — | Typed Monaco editor construction options (`import type { editor } from 'monaco-editor'`). |
+
+The wrapper always renders `aria-busy` (`true` while loading, `false` otherwise); it adds `role="group"` and `aria-label` only when `ariaLabel` is provided. A custom `className` is combined with the base `cedar-monaco-editor` class.
+
+### CedarEditorHandle (unreleased)
+
+Each editor accepts a React 19 `ref` prop (ref-as-prop) that exposes a stable imperative handle:
+
+```tsx
+import { useRef } from 'react';
+import { CedarPolicyEditor, type CedarEditorHandle } from '@gomodb/cedar-monaco-editor';
+
+function PolicyEditor({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+  const editorRef = useRef<CedarEditorHandle>(null);
+
+  return (
+    <>
+      <CedarPolicyEditor
+        ref={editorRef}
+        value={value}
+        onChange={onChange}
+        ariaLabel="Cedar policy"
+      />
+      <button type="button" onClick={() => editorRef.current?.layout()}>
+        Fit editor
+      </button>
+    </>
+  );
+}
+```
+
+| Method | Type | Description |
+| --- | --- | --- |
+| `focus()` | `() => void` | Focus the underlying Monaco editor. |
+| `layout()` | `() => void` | Re-run Monaco layout (useful after a container size transition). |
+| `getEditor()` | `() => editor.IStandaloneCodeEditor \| null` | Underlying Monaco editor instance, or `null` before mount/after unmount. |
+| `getModel()` | `() => editor.ITextModel \| null` | Underlying Monaco text model, or `null` before mount/after unmount. |
+| `format()` | `() => Promise<void>` | Trigger Monaco's Format Document command when the language provides one. |
+
+`CedarEditorHandle` is exported from the package root (`import type { CedarEditorHandle } from '@gomodb/cedar-monaco-editor'`). Focus/layout calls before mount are no-ops, `getEditor`/`getModel` return `null`, and `format()` resolves.
+
 ### CedarPolicyEditor
 
-Editor for the Cedar policy language with worker-based validation and diagnostics. It uses the Monaco document formatting provider registered by the editor adapter and backed by the shared Cedar worker (for example, `Shift+Alt+F`).
+Editor for the Cedar policy language with worker-based validation and diagnostics. It uses the Monaco document formatting provider registered by the editor adapter and backed by the shared Cedar worker (for example, `Shift+Alt+F`). Shared props (`ref`, `className`, `ariaLabel`, `readOnly`, `debounceMs`, `loadingText`, `errorText`, and typed `options`) are documented under [Shared editor props](#shared-editor-props-unreleased).
 
 | Prop | Type | Default | Description |
 | --- | --- | --- | --- |
@@ -239,11 +296,11 @@ Editor for the Cedar policy language with worker-based validation and diagnostic
 | `onError` | `(error: unknown) => void` | — | Called if Monaco fails to initialize, including when the editor renders outside `CedarProvider` on the client |
 | `theme` | `string` | `'vs'` | Monaco theme name |
 | `height` | `string \| number` | `'400px'` | Editor height |
-| `options` | `Record<string, unknown>` | — | Additional Monaco editor options |
+| `options` | `editor.IStandaloneEditorConstructionOptions` | — | Typed Monaco editor construction options |
 
 ### CedarSchemaEditor
 
-Editor for the Cedar schema language with worker-based validation and diagnostics.
+Editor for the Cedar schema language with worker-based validation and diagnostics. Shared props (`ref`, `className`, `ariaLabel`, `readOnly`, `debounceMs`, `loadingText`, `errorText`, and typed `options`) are documented under [Shared editor props](#shared-editor-props-unreleased).
 
 | Prop | Type | Default | Description |
 | --- | --- | --- | --- |
@@ -253,11 +310,11 @@ Editor for the Cedar schema language with worker-based validation and diagnostic
 | `onError` | `(error: unknown) => void` | — | Called if Monaco fails to initialize, including when the editor renders outside `CedarProvider` on the client |
 | `theme` | `string` | `'vs'` | Monaco theme name |
 | `height` | `string \| number` | `'400px'` | Editor height |
-| `options` | `Record<string, unknown>` | — | Additional Monaco editor options |
+| `options` | `editor.IStandaloneEditorConstructionOptions` | — | Typed Monaco editor construction options |
 
 ### CedarJsonEditor
 
-JSON editor with Cedar-aware validation for entities and context.
+JSON editor with Cedar-aware validation for entities and context. Shared props (`ref`, `className`, `ariaLabel`, `readOnly`, `debounceMs`, `loadingText`, `errorText`, and typed `options`) are documented under [Shared editor props](#shared-editor-props-unreleased).
 
 | Prop | Type | Default | Description |
 | --- | --- | --- | --- |
@@ -269,7 +326,7 @@ JSON editor with Cedar-aware validation for entities and context.
 | `onError` | `(error: unknown) => void` | — | Called if Monaco fails to initialize, including when the editor renders outside `CedarProvider` on the client |
 | `theme` | `string` | `'vs'` | Monaco theme name |
 | `height` | `string \| number` | `'400px'` | Editor height |
-| `options` | `Record<string, unknown>` | — | Additional Monaco editor options |
+| `options` | `editor.IStandaloneEditorConstructionOptions` | — | Typed Monaco editor construction options |
 
 `mode` is an object, and the action for context validation is part of the mode:
 
@@ -295,8 +352,11 @@ export type CedarJsonEditorMode =
 
 ### Loading and error states
 
-- **SSR / before effects:** editors render a sized loading placeholder (`role="status"`, `Loading editor…`). Server-side rendering creates no Monaco editor, worker, or language registration; `CedarProvider` has no render-time side effects and starts its worker/editor only in browser effects.
-- **Editor initialization failure:** if the passed Monaco instance cannot create the editor, or an editor is rendered on the client outside `CedarProvider`, the editor shows `Failed to load editor.` (`role="alert"`), logs the error, disposes any partially created model, and calls `onError` with the error.
+> The wrapper/accessibility props and custom loading/error text described here are part of the **unreleased** next-minor P1 increment; current published **0.5.1** uses the default `Loading editor…` / `Failed to load editor.` text and does not add `role="group"`/`aria-label` or custom classes.
+
+- **SSR / before effects:** editors render a sized loading placeholder (`role="status"`, default `Loading editor…`). Server-side rendering creates no Monaco editor, worker, or language registration; `CedarProvider` has no render-time side effects and starts its worker/editor only in browser effects.
+- **Wrapper & accessibility (unreleased):** the wrapper always includes `cedar-monaco-editor` plus any `className` you pass and sets `aria-busy` while loading. When `ariaLabel` is set, the wrapper gets `role="group"` and `aria-label`, and Monaco receives the same `ariaLabel`; `readOnly` sets Monaco's `readOnly` option. Both `readOnly` and `ariaLabel` update live when props change. `loadingText` and `errorText` replace the default status/error text.
+- **Editor initialization failure:** if the passed Monaco instance cannot create the editor, or an editor is rendered on the client outside `CedarProvider`, the editor shows `Failed to load editor.` (`role="alert"`; overridable with `errorText`), logs the error, disposes any partially created model, and calls `onError` with the error.
 - **Worker failures:** worker errors, an `init-response` with `ready: false`, or an init timeout fail open rather than throwing from editors: pending and later validation resolves with no diagnostics and formatting resolves to `null`. `useCedar` exposes the failure through `error` (and returns error results); on timeout/worker failure the worker is terminated and a console warning/error is logged. The failure is sticky for that provider until `useCedar().retry()` is called or the provider unmounts and remounts. Worker failures do not trigger the editor `onError` callback or the editor error overlay.
 
 ### SchemaInput
@@ -323,14 +383,16 @@ const { validate, format, parse, cedarVersion, isReady, error, retry } = useCeda
 
 `useCedar` connects the provider's worker on mount. All three operations are **asynchronous** and resolve after the worker replies; if the worker cannot initialize, they fail open with error results and `error` is set to an `Error`. `error` resets to `null` once initialization succeeds or when `retry()` starts a fresh worker. If the shared worker fails or times out, call `retry()` to recover without remounting `CedarProvider`; `retry()` terminates the old worker, fails open its pending work, clears the error, and starts a fresh worker.
 
+The result types are exported from the package root (unreleased next-minor exports): `CedarHookValidationResult` (`{ success: boolean; errors: string[] }`, used by `validate` and `parse`) and `CedarHookFormatResult` (`{ success: boolean; formatted: string }`, used by `format`).
+
 | Return | Type | Description |
 | --- | --- | --- |
 | `isReady` | `boolean` | `true` once the shared Cedar worker has initialized |
 | `error` | `Error \| null` | Worker initialization error, or `null` while loading/after success |
 | `cedarVersion` | `string` | Version string reported by the loaded Cedar WASM |
-| `validate` | `(policy: string, schema?: string) => Promise<{ success: boolean; errors: string[] }>` | Validate a policy in the worker, optionally against a schema |
-| `format` | `(policy: string) => Promise<{ success: boolean; formatted: string }>` | Format a Cedar policy in the worker; returns the input unchanged on failure |
-| `parse` | `(policy: string) => Promise<{ success: boolean; errors: string[] }>` | Parse a policy and check for syntax errors |
+| `validate` | `(policy: string, schema?: string) => Promise<CedarHookValidationResult>` | Validate a policy in the worker, optionally against a schema |
+| `format` | `(policy: string) => Promise<CedarHookFormatResult>` | Format a Cedar policy in the worker; returns the input unchanged on failure |
+| `parse` | `(policy: string) => Promise<CedarHookValidationResult>` | Parse a policy and check for syntax errors |
 | `retry` | `() => Promise<boolean>` | Retry a failed or timed-out shared worker: terminate/detach the old worker, fail open its pending work, clear the error/version, and start a fresh worker. Resolves `true` when the worker is ready, `false` if the provider's service was disposed, and immediately `true` if a worker is already ready (no-op). |
 
 ```tsx
@@ -521,7 +583,7 @@ After building, run `pnpm check:bundle` from the repository root to validate the
 The repository is developed and tested on Node 24 (CI) with pnpm 12.30.1+. Vitest 5.1.2 requires Node `^22.12.0 || ^24.0.0 || >=26.0.0`; Vite 8.4.5 alone supports `^20.19.0 || >=22.12.0`. Run `pnpm install` once at the repository root; the workspace install includes `examples/basic` (see [Requirements](#requirements)).
 
 ```bash
-pnpm test               # Vitest unit/component tests (36 tests)
+pnpm test               # Vitest unit/component tests (39 tests; includes unreleased P1 API/a11y coverage)
 pnpm typecheck          # TypeScript 6 check (tsc 6.0.3)
 pnpm lint               # ESLint 10 flat config, zero warnings
 pnpm lint:fix           # ESLint autofix
@@ -539,6 +601,8 @@ pnpm check:consumer     # pack tarball + temporary consumer smoke test
 The current release build is a single ESM library bundle of about 20 kB (5.72 kB gzip) plus one Cedar worker of about 5.7 kB, alongside the TypeScript declarations. `pnpm pack` produces a 25-file tarball containing `dist`, `README.md`, `CHANGELOG.md`, `LICENSE`, and `NOTICE`.
 
 `pnpm check:package` imports the built ESM entry, asserts the package is ESM-only (no `dist/cedar-monaco-editor.cjs` and no `require` export), checks the public exports (`CedarProvider`, editors, `useCedar`, `registerCedarLanguages`, `VERSION`), verifies `VERSION` matches `package.json`, and server-renders each editor placeholder. CI runs the `Check built package ESM SSR` step after the package build on the React 19 leg.
+
+The 39 unit tests include the unreleased P1 API/a11y coverage: SSR wrapper class/ARIA/busy-state/custom-loading-text checks and adapter coverage for `readOnly`, `ariaLabel`, typed `options`, the `ref`/`CedarEditorHandle` API, and custom error text. Dev and production E2E remain 7 and 2 tests.
 
 Package validation runs after `pnpm build`:
 
@@ -588,8 +652,8 @@ pnpm test:e2e:prod                # production suite (preview build)
 
 See `playwright.config.ts` and `playwright.prod.config.ts` for the browser and server setup. CI uses two jobs, both on Node 24 with `actions/checkout@v7`, `pnpm/setup@v3` (installs Node 24 and pnpm, caches the pnpm store), and `pnpm install --frozen-lockfile` (the workspace install covers `examples/basic`):
 
-- **React 19 (main)** — React 19.3.1: unit tests (all 36 tests, no skips), `pnpm lint`, `pnpm build`, `pnpm check:package`, `pnpm check:publint`, `pnpm check:types`, `pnpm check:consumer`, `pnpm --dir examples/basic typecheck`, `pnpm --dir examples/basic build`, and `pnpm check:bundle` (13 files / 9.44 MiB raw / 2.80 MiB gzip). It then installs bundled Chromium (`pnpm exec playwright install --with-deps chromium`) and runs both `pnpm test:e2e` (7 tests) and `pnpm test:e2e:prod` (2 tests) after the package and example builds.
-- **React 19.2.0 (minimum)** — installs React 19.2.0 via `pnpm add` overrides and runs unit tests (36), typecheck, build, `pnpm check:package`, example typecheck/build, and `pnpm check:bundle` (13 files / 9.42 MiB raw / 2.79 MiB gzip); no E2E job on this leg.
+- **React 19 (main)** — React 19.3.1: unit tests (all 39 tests, no skips), `pnpm lint`, `pnpm build`, `pnpm check:package`, `pnpm check:publint`, `pnpm check:types`, `pnpm check:consumer`, `pnpm --dir examples/basic typecheck`, `pnpm --dir examples/basic build`, and `pnpm check:bundle` (13 files / 9.44 MiB raw / 2.80 MiB gzip). It then installs bundled Chromium (`pnpm exec playwright install --with-deps chromium`) and runs both `pnpm test:e2e` (7 tests) and `pnpm test:e2e:prod` (2 tests) after the package and example builds.
+- **React 19.2.0 (minimum)** — installs React 19.2.0 via `pnpm add` overrides and runs unit tests (39), typecheck, build, `pnpm check:package`, example typecheck/build, and `pnpm check:bundle` (13 files / 9.42 MiB raw / 2.79 MiB gzip); no E2E job on this leg.
 
 ## React Compiler compatibility
 

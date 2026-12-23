@@ -1,31 +1,47 @@
 import type { editor } from 'monaco-editor';
 import React, { useCallback, useEffect, useRef } from 'react';
 
+import { useCedarEditorHandle } from '../hooks/useCedarEditorHandle.js';
 import { useLatest } from '../hooks/useLatest.js';
 import { useOptionalCedarRuntime } from '../provider.js';
-import type { CedarEditorDiagnostic, MonacoApi } from '../types.js';
+import type { CedarEditorDiagnostic, CedarEditorHandle, MonacoApi } from '../types.js';
 import { MonacoEditor } from './MonacoEditor.js';
 import { useDebouncedValidation } from './useDebouncedValidation.js';
 
 export interface CedarSchemaEditorProps {
+  ref?: React.Ref<CedarEditorHandle>;
   value: string;
   onChange?: (value: string) => void;
   onValidate?: (diagnostics: CedarEditorDiagnostic[]) => void;
   onError?: (error: unknown) => void;
   theme?: string;
   height?: string | number;
-  options?: Record<string, unknown>;
+  className?: string;
+  ariaLabel?: string;
+  readOnly?: boolean;
+  /** Debounce before validation runs; defaults to 300ms. */
+  debounceMs?: number;
+  loadingText?: string;
+  errorText?: string;
+  options?: editor.IStandaloneEditorConstructionOptions;
 }
 
 const SEVERITY_MAP: Record<string, number> = { error: 8, warning: 4, info: 2 };
 
 export const CedarSchemaEditor: React.FC<CedarSchemaEditorProps> = ({
+  ref,
   value,
   onChange,
   onValidate,
   onError,
   theme = 'vs',
   height = '400px',
+  className,
+  ariaLabel,
+  readOnly,
+  debounceMs,
+  loadingText,
+  errorText,
   options,
 }) => {
   const runtime = useOptionalCedarRuntime();
@@ -34,9 +50,10 @@ export const CedarSchemaEditor: React.FC<CedarSchemaEditorProps> = ({
       runtime ? runtime.service.validateSchema(content) : Promise.resolve([]),
     [runtime],
   );
-  const validate = useDebouncedValidation(validateImmediate);
+  const validate = useDebouncedValidation(validateImmediate, debounceMs);
   const editorRef = useRef<editor.IStandaloneCodeEditor | null>(null);
   const monacoRef = useRef<MonacoApi | null>(null);
+  useCedarEditorHandle(ref, editorRef);
   const valueRef = useLatest(value);
   const onValidateRef = useLatest(onValidate);
   const onChangeRef = useLatest(onChange);
@@ -102,6 +119,11 @@ export const CedarSchemaEditor: React.FC<CedarSchemaEditorProps> = ({
     <MonacoEditor
       monaco={runtime?.monaco ?? null}
       height={height}
+      className={className}
+      ariaLabel={ariaLabel}
+      readOnly={readOnly}
+      loadingText={loadingText}
+      errorText={errorText}
       language="cedarschema"
       theme={theme}
       value={value}
