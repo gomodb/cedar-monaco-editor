@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useLatest } from '../hooks/useLatest.js';
 import { ensureCedarFormatProviderRegistered } from '../languages/format-provider.js';
 import { registerCedarLanguages } from '../languages/register.js';
+import { ensureSchemaIntelligenceRegistered } from '../languages/schema-intelligence.js';
 import type { MonacoApi } from '../types.js';
 
 export interface MonacoEditorProps {
@@ -148,6 +149,7 @@ export const MonacoEditor: React.FC<MonacoEditorProps> = ({
     try {
       registerCedarLanguages(monacoProp);
       ensureCedarFormatProviderRegistered(monacoProp);
+      ensureSchemaIntelligenceRegistered(monacoProp);
       createEditor(monacoProp);
     } catch (error) {
       fail(error);

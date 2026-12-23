@@ -326,6 +326,61 @@ describe('CedarWorkerService', () => {
     });
   });
 
+  describe('schema description', () => {
+    it('converts Cedar schemas, caches by content, and fails open on errors', async () => {
+      const { workers, factory } = createWorkerFactory();
+      const service = createService({ workerFactory: factory });
+      const ready = service.connect();
+      workers[0].completeInit(CEDAR_VERSION);
+      await expect(ready).resolves.toBe(true);
+
+      const schema = { type: 'cedarFormat' as const, value: 'entity User;' };
+      const pending = service.describeSchema(schema);
+      await flushMicrotasks();
+      const firstRequest = workers[0].messagesOfType<{
+        type: string;
+        id: number;
+        schema?: unknown;
+      }>('describe-schema')[0];
+      expect(firstRequest.schema).toEqual(schema);
+
+      const converted = { App: { entityTypes: { User: {} }, actions: {} } };
+      workers[0].emit({
+        type: 'describe-schema-response',
+        id: firstRequest.id,
+        schema: converted,
+      });
+      await expect(pending).resolves.toEqual(converted);
+
+      // Cached by schema content: no second worker request.
+      await expect(service.describeSchema(schema)).resolves.toEqual(converted);
+      expect(workers[0].messagesOfType('describe-schema')).toHaveLength(1);
+
+      // Failed conversions return null and are not cached, so a retry asks the
+      // worker again instead of pinning a transient failure.
+      const broken = { type: 'cedarFormat' as const, value: 'entity ;' };
+      const failed = service.describeSchema(broken);
+      await flushMicrotasks();
+      const failedRequest = workers[0].messagesOfType<{ id: number }>('describe-schema')[1];
+      workers[0].emit({
+        type: 'describe-schema-response',
+        id: failedRequest.id,
+        error: 'invalid schema',
+      });
+      await expect(failed).resolves.toBeNull();
+      const retry = service.describeSchema(broken);
+      await flushMicrotasks();
+      const retryRequest = workers[0].messagesOfType<{ id: number }>('describe-schema')[2];
+      workers[0].emit({
+        type: 'describe-schema-response',
+        id: retryRequest.id,
+        error: 'invalid schema',
+      });
+      await expect(retry).resolves.toBeNull();
+      expect(workers[0].messagesOfType('describe-schema')).toHaveLength(3);
+    });
+  });
+
   describe('init failure and timeout', () => {
     it('fails open when the worker reports init ready:false', async () => {
       const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});

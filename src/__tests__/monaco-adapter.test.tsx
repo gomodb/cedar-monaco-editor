@@ -122,6 +122,13 @@ type FakeModel = {
   value: string;
   disposed: boolean;
   getValue: () => string;
+  getLineContent: (lineNumber: number) => string;
+  getOffsetAt: (position: { lineNumber: number; column: number }) => number;
+  getWordUntilPosition: (position: { lineNumber: number; column: number }) => {
+    word: string;
+    startColumn: number;
+    endColumn: number;
+  };
   getFullModelRange: () => {
     startLineNumber: number;
     startColumn: number;
@@ -166,6 +173,7 @@ function createFakeMonaco() {
 
   const monaco = {
     languages: {
+      CompletionItemKind: { Keyword: 17, Class: 5, Function: 3, Property: 9, Variable: 4 },
       getLanguages: vi.fn(() => [...registeredLanguages].map((id) => ({ id }))),
       register: vi.fn(({ id }: { id: string }) => {
         registeredLanguages.add(id);
@@ -173,6 +181,12 @@ function createFakeMonaco() {
       setMonarchTokensProvider: vi.fn(),
       setLanguageConfiguration: vi.fn(),
       registerDocumentFormattingEditProvider: vi.fn(),
+      registerCompletionItemProvider: vi.fn((_language: string, _provider: unknown) => ({
+        dispose: vi.fn(),
+      })),
+      registerHoverProvider: vi.fn((_language: string, _provider: unknown) => ({
+        dispose: vi.fn(),
+      })),
     },
     editor: {
       EditorOption: { readOnly: 1 },
@@ -181,6 +195,25 @@ function createFakeMonaco() {
           value,
           disposed: false,
           getValue: () => model.value,
+          getLineContent: (lineNumber) => model.value.split('\n')[lineNumber - 1] ?? '',
+          getOffsetAt: (position) => {
+            const lines = model.value.split('\n');
+            let offset = 0;
+            for (let index = 0; index < position.lineNumber - 1; index += 1) {
+              offset += (lines[index]?.length ?? 0) + 1;
+            }
+            return offset + position.column - 1;
+          },
+          getWordUntilPosition: (position) => {
+            const line = model.value.split('\n')[position.lineNumber - 1] ?? '';
+            const before = line.slice(0, position.column - 1);
+            const word = /[A-Za-z0-9_]*$/.exec(before)?.[0] ?? '';
+            return {
+              word,
+              startColumn: position.column - word.length,
+              endColumn: position.column,
+            };
+          },
           getFullModelRange: () => rangeFor(model.value),
           dispose: vi.fn(() => {
             model.disposed = true;
@@ -709,6 +742,76 @@ describe('owned Monaco adapter with CedarProvider + shared Cedar worker', () => 
         expect.objectContaining({ readOnly: false, ariaLabel: 'Editor content' }),
       ),
     );
+  });
+
+  it('binds a Cedar JSON schema to schema-aware policy completions', async () => {
+    const schema = {
+      App: {
+        entityTypes: {
+          User: {
+            shape: {
+              type: 'Record',
+              attributes: { department: { type: 'String' } },
+            },
+          },
+          Photo: { shape: { type: 'Record', attributes: {} } },
+        },
+        actions: {
+          read: {
+            appliesTo: {
+              principalTypes: ['User'],
+              resourceTypes: ['Photo'],
+            },
+          },
+        },
+      },
+    };
+    const policy = 'permit(principal is ';
+    const { fake } = renderWithProvider(
+      <CedarPolicyEditor
+        value={policy}
+        schema={{ type: 'cedarJson', value: JSON.stringify(schema) }}
+      />,
+    );
+
+    await waitFor(() => expect(fake.editors).toHaveLength(1));
+    const registration = fake.monaco.languages.registerCompletionItemProvider.mock.calls.find(
+      (call) => call[0] === 'cedar',
+    );
+    const provider = registration?.[1] as unknown as {
+      provideCompletionItems: (
+        model: FakeModel,
+        position: { lineNumber: number; column: number },
+      ) => {
+        suggestions: Array<{
+          label: string | { label: string };
+          range?: { startColumn: number; endColumn: number };
+        }>;
+      };
+    };
+    expect(provider).toBeDefined();
+    const result = provider.provideCompletionItems(fake.models[0], {
+      lineNumber: 1,
+      column: policy.length + 1,
+    });
+    const labels = result.suggestions.map((item) =>
+      typeof item.label === 'string' ? item.label : item.label.label,
+    );
+    expect(labels).toEqual(expect.arrayContaining(['App::User', 'App::Photo']));
+
+    const namespaced = 'permit(principal is App::';
+    fake.models[0].value = namespaced;
+    const namespacedResult = provider.provideCompletionItems(fake.models[0], {
+      lineNumber: 1,
+      column: namespaced.length + 1,
+    });
+    const user = namespacedResult.suggestions.find(
+      (item) => (typeof item.label === 'string' ? item.label : item.label.label) === 'App::User',
+    );
+    expect(user?.range).toMatchObject({
+      startColumn: namespaced.indexOf('App::') + 1,
+      endColumn: namespaced.length + 1,
+    });
   });
 
   it('fails open when the shared worker reports init failure', async () => {

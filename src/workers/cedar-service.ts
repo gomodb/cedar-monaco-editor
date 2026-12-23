@@ -1,7 +1,9 @@
+import { schemaInputKey } from '../languages/schema-model.js';
 import type { CedarEditorDiagnostic, CedarJsonEditorMode, SchemaInput } from '../types.js';
 import type {
   CedarWorkerRequest,
   CedarWorkerResponse,
+  DescribeSchemaResponse,
   FormatPolicyResponse,
   InitRequest,
   InitResponse,
@@ -52,6 +54,7 @@ export class CedarWorkerService {
   private initTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly readyWaiters = new Set<ReadyWaiter>();
   private readonly pending = new Map<number, PendingRequest>();
+  private readonly schemaCache = new Map<string, Promise<Record<string, unknown> | null>>();
   private readonly listeners = new Set<(snapshot: CedarServiceSnapshot) => void>();
   private nextId = 0;
   private disposed = false;
@@ -131,6 +134,40 @@ export class CedarWorkerService {
     );
   }
 
+  /**
+   * Converts a policy schema to Cedar JSON (normalizing Cedar text schemas via
+   * the worker) and caches the result by schema content. Returns null when the
+   * schema is invalid or the worker cannot provide it; schema intelligence
+   * degrades to keyword-only suggestions in that case.
+   */
+  async describeSchema(schema: SchemaInput): Promise<Record<string, unknown> | null> {
+    if (this.disposed) return null;
+    const key = schemaInputKey(schema);
+    const cached = this.schemaCache.get(key);
+    if (cached) {
+      this.schemaCache.delete(key);
+      this.schemaCache.set(key, cached);
+      return cached;
+    }
+
+    const promise = this.request<DescribeSchemaResponse, Record<string, unknown> | null>(
+      (id) => ({ type: 'describe-schema', id, schema }),
+      'describe-schema-response',
+      (response) => response.schema ?? null,
+      null,
+    ).then((json) => {
+      if (!json) this.schemaCache.delete(key);
+      return json;
+    });
+    this.schemaCache.set(key, promise);
+    while (this.schemaCache.size > 8) {
+      const oldest = this.schemaCache.keys().next().value;
+      if (oldest === undefined) break;
+      this.schemaCache.delete(oldest);
+    }
+    return promise;
+  }
+
   /** Terminates the shared worker and fails open any outstanding requests. */
   dispose(): void {
     if (this.disposed) return;
@@ -149,6 +186,7 @@ export class CedarWorkerService {
       worker.terminate();
     }
     this.listeners.clear();
+    this.schemaCache.clear();
   }
 
   /**

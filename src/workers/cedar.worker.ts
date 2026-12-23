@@ -1,6 +1,8 @@
 import type { CedarEditorDiagnostic, SchemaInput } from '../types.js';
 import type {
   CedarWorkerRequest,
+  DescribeSchemaRequest,
+  DescribeSchemaResponse,
   FormatPolicyRequest,
   FormatPolicyResponse,
   InitResponse,
@@ -297,6 +299,45 @@ function handleJsonValidate(msg: ValidateJsonRequest): ValidateJsonResponse {
   }
 }
 
+function handleDescribeSchema(msg: DescribeSchemaRequest): DescribeSchemaResponse {
+  if (!cedarWasm) {
+    return {
+      type: 'describe-schema-response',
+      id: msg.id,
+      error: 'Cedar wasm not initialized',
+    };
+  }
+  try {
+    const schema = resolvePolicySchema(msg.schema);
+    if (!schema) {
+      return {
+        type: 'describe-schema-response',
+        id: msg.id,
+        error: 'No schema provided',
+      };
+    }
+    const result = cedarWasm.schemaToJson(schema);
+    if (result.type === 'success') {
+      return {
+        type: 'describe-schema-response',
+        id: msg.id,
+        schema: result.json as Record<string, unknown>,
+      };
+    }
+    return {
+      type: 'describe-schema-response',
+      id: msg.id,
+      error: result.errors.map((error) => error.message).join('; '),
+    };
+  } catch (error) {
+    return {
+      type: 'describe-schema-response',
+      id: msg.id,
+      error: error instanceof Error ? error.message : String(error),
+    };
+  }
+}
+
 ctx.onmessage = async (event: MessageEvent<CedarWorkerRequest>) => {
   const msg = event.data;
 
@@ -331,5 +372,7 @@ ctx.onmessage = async (event: MessageEvent<CedarWorkerRequest>) => {
     ctx.postMessage(handleSchemaValidate(msg));
   } else if (msg.type === 'validate-json') {
     ctx.postMessage(handleJsonValidate(msg));
+  } else if (msg.type === 'describe-schema') {
+    ctx.postMessage(handleDescribeSchema(msg));
   }
 };

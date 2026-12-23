@@ -80,16 +80,32 @@ export interface ValidateJsonResponse {
   diagnostics: CedarEditorDiagnostic[];
 }
 
+export interface DescribeSchemaRequest {
+  type: 'describe-schema';
+  id: number;
+  schema: SchemaInput;
+}
+
+export interface DescribeSchemaResponse {
+  type: 'describe-schema-response';
+  id: number;
+  /** Cedar JSON schema representation (`schemaToJson`); absent on failure. */
+  schema?: Record<string, unknown>;
+  error?: string;
+}
+
 export type CedarWorkerRequest =
   | InitRequest
   | ValidatePolicyRequest
   | FormatPolicyRequest
   | ValidateSchemaRequest
-  | ValidateJsonRequest;
+  | ValidateJsonRequest
+  | DescribeSchemaRequest;
 
 export type CedarWorkerResponse =
   | InitResponse
   | ValidatePolicyResponse
   | FormatPolicyResponse
   | ValidateSchemaResponse
-  | ValidateJsonResponse;
+  | ValidateJsonResponse
+  | DescribeSchemaResponse;

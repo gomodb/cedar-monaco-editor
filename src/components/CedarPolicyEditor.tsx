@@ -5,6 +5,10 @@ import { useCedarEditorHandle } from '../hooks/useCedarEditorHandle.js';
 import { useLatest } from '../hooks/useLatest.js';
 import { useStableSchema } from '../hooks/useStableSchema.js';
 import { bindFormatterToModel } from '../languages/format-provider.js';
+import {
+  bindSchemaIntelligence,
+  primeSchemaIntelligence,
+} from '../languages/schema-intelligence.js';
 import { useOptionalCedarRuntime } from '../provider.js';
 import type { CedarEditorDiagnostic, CedarEditorHandle, MonacoApi, SchemaInput } from '../types.js';
 import { MonacoEditor } from './MonacoEditor.js';
@@ -24,6 +28,8 @@ export interface CedarPolicyEditorProps {
   readOnly?: boolean;
   /** Debounce before validation runs; defaults to 300ms. */
   debounceMs?: number;
+  /** Enable schema-aware completions and hover for this policy editor. Defaults to true. */
+  schemaIntelligence?: boolean;
   loadingText?: string;
   errorText?: string;
   options?: editor.IStandaloneEditorConstructionOptions;
@@ -44,6 +50,7 @@ export const CedarPolicyEditor: React.FC<CedarPolicyEditorProps> = ({
   ariaLabel,
   readOnly,
   debounceMs,
+  schemaIntelligence = true,
   loadingText,
   errorText,
   options,
@@ -91,6 +98,9 @@ export const CedarPolicyEditor: React.FC<CedarPolicyEditorProps> = ({
   );
 
   const stableSchema = useStableSchema(schema);
+  const schemaIntelligenceRef = useLatest(schemaIntelligence);
+  const runtimeRef = useLatest(runtime);
+  const stableSchemaRef = useLatest(stableSchema);
 
   const runValidation = useCallback(
     (content: string) => {
@@ -101,21 +111,33 @@ export const CedarPolicyEditor: React.FC<CedarPolicyEditorProps> = ({
   );
 
   const unbindFormatterRef = useRef<(() => void) | null>(null);
+  const unbindSchemaRef = useRef<(() => void) | null>(null);
   const handleMount = useCallback(
     (ed: editor.IStandaloneCodeEditor, monaco: MonacoApi) => {
       editorRef.current = ed;
       monacoRef.current = monaco;
       unbindFormatterRef.current?.();
       const model = ed.getModel();
-      if (model) unbindFormatterRef.current = bindFormatterToModel(model, format);
+      if (model) {
+        unbindFormatterRef.current = bindFormatterToModel(model, format);
+        unbindSchemaRef.current?.();
+        unbindSchemaRef.current = bindSchemaIntelligence(model, {
+          getSchema: () => stableSchemaRef.current,
+          getService: () => runtimeRef.current?.service ?? null,
+          isEnabled: () => schemaIntelligenceRef.current,
+        });
+        primeSchemaIntelligence(model);
+      }
     },
-    [format],
+    [format, runtimeRef, schemaIntelligenceRef, stableSchemaRef],
   );
 
   useEffect(
     () => () => {
       unbindFormatterRef.current?.();
       unbindFormatterRef.current = null;
+      unbindSchemaRef.current?.();
+      unbindSchemaRef.current = null;
       editorRef.current = null;
       monacoRef.current = null;
     },
@@ -134,6 +156,12 @@ export const CedarPolicyEditor: React.FC<CedarPolicyEditorProps> = ({
   useEffect(() => {
     runValidation(valueRef.current);
   }, [runValidation, valueRef]);
+
+  useEffect(() => {
+    if (!schemaIntelligence) return;
+    const model = editorRef.current?.getModel();
+    if (model) primeSchemaIntelligence(model);
+  }, [stableSchema, schemaIntelligence]);
 
   return (
     <MonacoEditor

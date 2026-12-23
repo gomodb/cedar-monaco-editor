@@ -1,0 +1,180 @@
+import { describe, expect, it } from 'vitest';
+
+import { buildPolicyCompletions, buildPolicyHover } from '../languages/schema-intelligence.js';
+import { normalizeCedarSchema } from '../languages/schema-model.js';
+
+const MARKER = '‸';
+const range = {
+  startLineNumber: 1,
+  startColumn: 1,
+  endLineNumber: 1,
+  endColumn: 1,
+};
+
+const kinds = {
+  Keyword: 17,
+  Class: 5,
+  Function: 3,
+  Property: 9,
+  Variable: 4,
+} as never;
+
+function at(textWithCursor: string): { text: string; offset: number } {
+  const offset = textWithCursor.indexOf(MARKER);
+  expect(offset).toBeGreaterThanOrEqual(0);
+  return { text: textWithCursor.replace(MARKER, ''), offset };
+}
+
+const model = normalizeCedarSchema({
+  App: {
+    commonTypes: { Department: { type: 'String' } },
+    entityTypes: {
+      User: {
+        shape: {
+          type: 'Record',
+          attributes: {
+            age: { type: 'Long' },
+            department: { type: 'EntityOrCommon', name: 'Department', required: false },
+          },
+        },
+        memberOfTypes: ['Group'],
+        annotations: { note: '<script>alert(1)</script>' },
+      },
+      Photo: {
+        shape: { type: 'Record', attributes: { caption: { type: 'String' } } },
+      },
+    },
+    actions: {
+      read: {
+        appliesTo: {
+          principalTypes: ['User'],
+          resourceTypes: ['Photo'],
+          context: {
+            type: 'Record',
+            attributes: { attrLong: { type: 'Long' } },
+          },
+        },
+      },
+      write: {
+        appliesTo: {
+          principalTypes: ['User'],
+          resourceTypes: ['Photo'],
+        },
+      },
+    },
+  },
+});
+
+function completionLabels(textWithCursor: string): string[] {
+  const { text, offset } = at(textWithCursor);
+  return buildPolicyCompletions(model, text, offset, range, kinds).map((item) =>
+    typeof item.label === 'string' ? item.label : item.label.label,
+  );
+}
+
+describe('Schema-aware policy completions', () => {
+  it('suggests entity types and action UIDs from schema', () => {
+    expect(completionLabels('permit(‸')).toEqual(['principal', 'resource', 'action']);
+    expect(completionLabels('permit(principal, action == App::Action::"re‸')).toEqual([
+      'read',
+      'write',
+    ]);
+    expect(completionLabels('permit(principal is ‸')).toEqual(['App::Photo', 'App::User']);
+    expect(completionLabels('permit(principal, action, resource) when { ‸')).toEqual(
+      expect.arrayContaining(['permit', 'App::User', 'App::Action::"read"']),
+    );
+  });
+
+  it('scopes attributes to the current action and variable', () => {
+    expect(
+      completionLabels(
+        'permit(principal, action == App::Action::"read", resource) when { principal.‸',
+      ),
+    ).toEqual(['age', 'department']);
+    expect(
+      completionLabels(
+        'permit(principal, action == App::Action::"read", resource) when { resource.‸',
+      ),
+    ).toEqual(['caption']);
+    expect(
+      completionLabels(
+        'permit(principal, action == App::Action::"read", resource) when { context.‸',
+      ),
+    ).toEqual(['attrLong']);
+    expect(
+      completionLabels(
+        'permit(principal, action == App::Action::"read", resource) when { principal has ‸',
+      ),
+    ).toEqual(['age', 'department']);
+  });
+
+  it('falls back to scope variables/keywords without a schema and stays quiet elsewhere', () => {
+    const scope = at('permit(‸');
+    expect(
+      buildPolicyCompletions(null, scope.text, scope.offset, range, kinds).map(
+        (item) => item.label,
+      ),
+    ).toEqual(['principal', 'resource', 'action']);
+    const attr = at('permit(principal, action, resource) when { principal.‸');
+    expect(buildPolicyCompletions(null, attr.text, attr.offset, range, kinds)).toEqual([]);
+  });
+});
+
+describe('Schema-aware policy hover', () => {
+  const policy = [
+    'permit(',
+    '  principal is App::User,',
+    '  action == App::Action::"read",',
+    '  resource',
+    ') when { principal.department == "x" };',
+  ].join('\n');
+
+  it('documents actions, attributes, and entity types', () => {
+    const actionLine = '  action == App::Action::"read",';
+    const actionLineNumber = 3;
+    const action = buildPolicyHover(
+      model,
+      policy,
+      policy.indexOf('App::Action::"read"') + 5,
+      actionLine,
+      actionLineNumber,
+      actionLine.indexOf('read') + 1,
+    );
+    expect(String(action?.contents[0]?.value)).toContain('App::Action::"read"');
+    expect(String(action?.contents[0]?.value)).toContain('App::User');
+
+    const attrLine = ') when { principal.department == "x" };';
+    const attr = buildPolicyHover(
+      model,
+      policy,
+      policy.indexOf('principal.department') + 12,
+      attrLine,
+      5,
+      attrLine.indexOf('department') + 1,
+    );
+    expect(String(attr?.contents[0]?.value)).toContain('department');
+    expect(String(attr?.contents[0]?.value)).toContain('Department (String)');
+    expect(String(attr?.contents[0]?.value)).toContain('Optional attribute');
+
+    const entityLine = '  principal is App::User,';
+    const entity = buildPolicyHover(
+      model,
+      policy,
+      policy.indexOf('App::User') + 4,
+      entityLine,
+      2,
+      entityLine.indexOf('App::User') + 1,
+    );
+    const entityMarkdown = String(entity?.contents[0]?.value);
+    expect(entityMarkdown).toContain('Entity type');
+    expect(entityMarkdown).toContain('Member of');
+    expect(entityMarkdown).not.toContain('<script>');
+    expect(entityMarkdown).toContain('\\<script\\>');
+  });
+
+  it('returns null outside schema symbols', () => {
+    expect(
+      buildPolicyHover(model, 'permit(principal, action, resource);', 0, '  permit(', 1, 3),
+    ).toBeNull();
+  });
+});
