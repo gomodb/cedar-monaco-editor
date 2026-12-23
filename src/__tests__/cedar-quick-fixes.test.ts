@@ -1,0 +1,221 @@
+import { describe, expect, it } from 'vitest';
+
+import {
+  applyQuickFixEdits,
+  buildCedarQuickFixes,
+  type QuickFixTextEdit,
+} from '../languages/cedar-quick-fixes.js';
+import type { CedarEditorDiagnostic } from '../types.js';
+
+function diagnostic(
+  text: string,
+  symbol: string,
+  message: string,
+  extra: Partial<CedarEditorDiagnostic> = {},
+): CedarEditorDiagnostic {
+  const start = text.indexOf(symbol);
+  expect(start).toBeGreaterThanOrEqual(0);
+  return {
+    message,
+    severity: 'error',
+    startLineNumber: 1,
+    startColumn: start + 1,
+    endLineNumber: 1,
+    endColumn: start + symbol.length + 1,
+    ...extra,
+  };
+}
+
+function endDiagnostic(text: string, message: string): CedarEditorDiagnostic {
+  const end = text.trimEnd().length;
+  return {
+    message,
+    severity: 'error',
+    startLineNumber: 1,
+    startColumn: end + 1,
+    endLineNumber: 1,
+    endColumn: end + 1,
+  };
+}
+
+function offsetDiagnostic(text: string, offset: number, message: string): CedarEditorDiagnostic {
+  return {
+    message,
+    severity: 'error',
+    startLineNumber: 1,
+    startColumn: offset + 1,
+    endLineNumber: 1,
+    endColumn: offset + 1,
+  };
+}
+
+function applyFix(text: string, edits: QuickFixTextEdit[]): string {
+  return applyQuickFixEdits(text, edits);
+}
+
+describe('Cedar quick fix candidates', () => {
+  it('replaces schema-suggested entity and action typos', () => {
+    const entityText = 'permit(principal is App::Usr, action, resource);';
+    const entityFixes = buildCedarQuickFixes(entityText, [
+      diagnostic(
+        entityText,
+        'App::Usr',
+        'for policy `policy0`, unrecognized entity type `App::Usr`, did you mean `App::User`?',
+      ),
+    ]);
+    expect(entityFixes).toHaveLength(1);
+    expect(entityFixes[0].title).toBe('Replace `App::Usr` with `App::User`');
+    expect(applyFix(entityText, entityFixes[0].edits)).toBe(
+      'permit(principal is App::User, action, resource);',
+    );
+
+    const actionText = 'permit(principal, action == App::Action::"raed", resource);';
+    const actionFixes = buildCedarQuickFixes(actionText, [
+      diagnostic(
+        actionText,
+        'App::Action::"raed"',
+        'for policy `policy0`, unrecognized action `App::Action::"raed"`, did you mean `App::Action::"read"`?',
+      ),
+    ]);
+    expect(actionFixes).toHaveLength(1);
+    expect(applyFix(actionText, actionFixes[0].edits)).toBe(
+      'permit(principal, action == App::Action::"read", resource);',
+    );
+  });
+
+  it('replaces only the attribute segment of a principal/context access', () => {
+    const text = 'permit(principal, action, resource) when { principal.departmnt == "x" };';
+    const fixes = buildCedarQuickFixes(text, [
+      diagnostic(
+        text,
+        'principal.departmnt',
+        'for policy `policy0`, attribute `departmnt` on entity type `App::User` not found, did you mean `department`?',
+      ),
+    ]);
+    expect(fixes).toHaveLength(1);
+    expect(fixes[0].title).toBe('Replace `departmnt` with `department`');
+    expect(fixes[0].edits[0]).toEqual({
+      start: text.indexOf('departmnt'),
+      end: text.indexOf('departmnt') + 'departmnt'.length,
+      text: 'department',
+    });
+    expect(applyFix(text, fixes[0].edits)).toBe(
+      'permit(principal, action, resource) when { principal.department == "x" };',
+    );
+
+    const contextText = 'permit(principal, action, resource) when { context.foo == "x" };';
+    const contextFixes = buildCedarQuickFixes(contextText, [
+      diagnostic(
+        contextText,
+        'context.foo',
+        'for policy `policy0`, attribute `foo` in context for App::Action::"read" not found, did you mean `attrLong`?',
+      ),
+    ]);
+    expect(applyFix(contextText, contextFixes[0].edits)).toBe(
+      'permit(principal, action, resource) when { context.attrLong == "x" };',
+    );
+  });
+
+  it('adds a missing final semicolon and closes unfinished delimiters', () => {
+    const semicolonText = 'permit(principal, action, resource)';
+    const semicolonFixes = buildCedarQuickFixes(semicolonText, [
+      endDiagnostic(semicolonText, 'failed to parse policies from string: unexpected end of input'),
+    ]);
+    expect(semicolonFixes).toHaveLength(1);
+    expect(semicolonFixes[0].title).toBe('Add missing semicolon');
+    expect(applyFix(semicolonText, semicolonFixes[0].edits)).toBe(
+      'permit(principal, action, resource);',
+    );
+
+    const parenText = 'permit(principal, action, resource';
+    const parenFixes = buildCedarQuickFixes(parenText, [
+      endDiagnostic(parenText, 'failed to parse policies from string: unexpected end of input'),
+    ]);
+    expect(parenFixes).toHaveLength(1);
+    expect(parenFixes[0].title).toBe('Insert missing closing characters (`);`)');
+    expect(applyFix(parenText, parenFixes[0].edits)).toBe('permit(principal, action, resource);');
+
+    const braceText = 'permit(principal, action, resource) when { true';
+    const braceFixes = buildCedarQuickFixes(braceText, [
+      endDiagnostic(braceText, 'failed to parse policies from string: unexpected end of input'),
+    ]);
+    expect(applyFix(braceText, braceFixes[0].edits)).toBe(
+      'permit(principal, action, resource) when { true};',
+    );
+
+    const quotedText = 'permit(principal, action, resource) when { principal.name == "foo';
+    const quotedFixes = buildCedarQuickFixes(quotedText, [
+      offsetDiagnostic(
+        quotedText,
+        quotedText.lastIndexOf('"'),
+        'failed to parse policies from string: invalid token',
+      ),
+    ]);
+    expect(applyFix(quotedText, quotedFixes[0].edits)).toBe(
+      'permit(principal, action, resource) when { principal.name == "foo"};',
+    );
+
+    const quotedNewline = 'permit(principal, action, resource) when { principal.name == "foo\n';
+    const quotedNewlineFixes = buildCedarQuickFixes(quotedNewline, [
+      offsetDiagnostic(
+        quotedNewline,
+        quotedNewline.lastIndexOf('"'),
+        'failed to parse policies from string: invalid token',
+      ),
+    ]);
+    expect(applyFix(quotedNewline, quotedNewlineFixes[0].edits)).toBe(
+      'permit(principal, action, resource) when { principal.name == "foo"};\n',
+    );
+  });
+
+  it('inserts before trailing whitespace/comments using the parser EOF offset', () => {
+    const text = 'permit(principal, action, resource)\n';
+    const fixes = buildCedarQuickFixes(text, [
+      endDiagnostic(text, 'failed to parse policies from string: unexpected end of input'),
+    ]);
+    expect(applyFix(text, fixes[0].edits)).toBe('permit(principal, action, resource);\n');
+
+    const withComment = 'permit(principal, action, resource) // trailing\n';
+    const commentFixes = buildCedarQuickFixes(withComment, [
+      offsetDiagnostic(
+        withComment,
+        withComment.indexOf(')') + 1,
+        'failed to parse policies from string: unexpected end of input',
+      ),
+    ]);
+    expect(applyFix(withComment, commentFixes[0].edits)).toBe(
+      'permit(principal, action, resource); // trailing\n',
+    );
+  });
+
+  it('does not offer unverified/unclear fixes', () => {
+    const text = 'permit(principal, action, resource);\nwhen { true }';
+    expect(
+      buildCedarQuickFixes(text, [
+        diagnostic(text, '{', 'failed to parse policies from string: unexpected token `{`'),
+      ]),
+    ).toEqual([]);
+
+    const typoText = 'permit(principal is App::User, action, resource);';
+    expect(
+      buildCedarQuickFixes(typoText, [
+        diagnostic(
+          typoText,
+          'App::User',
+          'for policy `policy0`, unrecognized entity type `App::Usr`, did you mean `App::User`?',
+        ),
+      ]),
+    ).toEqual([]);
+
+    const noHelpText = 'permit(principal is App::Usr, action, resource);';
+    expect(
+      buildCedarQuickFixes(noHelpText, [
+        diagnostic(
+          noHelpText,
+          'App::Usr',
+          'for policy `policy0`, unrecognized entity type `App::Usr`',
+        ),
+      ]),
+    ).toEqual([]);
+  });
+});

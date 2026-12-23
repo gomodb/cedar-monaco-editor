@@ -182,6 +182,7 @@ function createFakeMonaco() {
         Value: 12,
         TypeParameter: 25,
       },
+      CodeActionKind: { QuickFix: 'quickfix' },
       getLanguages: vi.fn(() => [...registeredLanguages].map((id) => ({ id }))),
       register: vi.fn(({ id }: { id: string }) => {
         registeredLanguages.add(id);
@@ -193,6 +194,9 @@ function createFakeMonaco() {
         dispose: vi.fn(),
       })),
       registerHoverProvider: vi.fn((_language: string, _provider: unknown) => ({
+        dispose: vi.fn(),
+      })),
+      registerCodeActionProvider: vi.fn((_language: string, _provider: unknown) => ({
         dispose: vi.fn(),
       })),
     },

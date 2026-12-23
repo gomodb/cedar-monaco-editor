@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useRef } from 'react';
 import { useCedarEditorHandle } from '../hooks/useCedarEditorHandle.js';
 import { useLatest } from '../hooks/useLatest.js';
 import { useStableSchema } from '../hooks/useStableSchema.js';
+import { bindCedarQuickFixes } from '../languages/cedar-quick-fixes.js';
 import { bindFormatterToModel } from '../languages/format-provider.js';
 import {
   bindSchemaIntelligence,
@@ -30,6 +31,8 @@ export interface CedarPolicyEditorProps {
   debounceMs?: number;
   /** Enable schema-aware completions and hover for this policy editor. Defaults to true. */
   schemaIntelligence?: boolean;
+  /** Enable verified quick fixes for Cedar diagnostics. Defaults to true. */
+  quickFixes?: boolean;
   loadingText?: string;
   errorText?: string;
   options?: editor.IStandaloneEditorConstructionOptions;
@@ -51,6 +54,7 @@ export const CedarPolicyEditor: React.FC<CedarPolicyEditorProps> = ({
   readOnly,
   debounceMs,
   schemaIntelligence = true,
+  quickFixes = true,
   loadingText,
   errorText,
   options,
@@ -99,19 +103,31 @@ export const CedarPolicyEditor: React.FC<CedarPolicyEditorProps> = ({
 
   const stableSchema = useStableSchema(schema);
   const schemaIntelligenceRef = useLatest(schemaIntelligence);
+  const quickFixesRef = useLatest(quickFixes);
+  const readOnlyRef = useLatest(readOnly);
   const runtimeRef = useLatest(runtime);
   const stableSchemaRef = useLatest(stableSchema);
+  const diagnosticsRef = useRef<CedarEditorDiagnostic[]>([]);
+  const validatedContentRef = useRef('');
 
   const runValidation = useCallback(
     (content: string) => {
       if (!runtime) return;
-      validate(content, stableSchema).then(setMarkers);
+      validate(content, stableSchema).then((diagnostics) => {
+        const currentContent = editorRef.current?.getModel()?.getValue();
+        if (currentContent === undefined || currentContent === content) {
+          validatedContentRef.current = content;
+          diagnosticsRef.current = diagnostics;
+        }
+        setMarkers(diagnostics);
+      });
     },
     [runtime, stableSchema, validate, setMarkers],
   );
 
   const unbindFormatterRef = useRef<(() => void) | null>(null);
   const unbindSchemaRef = useRef<(() => void) | null>(null);
+  const unbindQuickFixesRef = useRef<(() => void) | null>(null);
   const handleMount = useCallback(
     (ed: editor.IStandaloneCodeEditor, monaco: MonacoApi) => {
       editorRef.current = ed;
@@ -127,9 +143,19 @@ export const CedarPolicyEditor: React.FC<CedarPolicyEditorProps> = ({
           isEnabled: () => schemaIntelligenceRef.current,
         });
         primeSchemaIntelligence(model);
+        unbindQuickFixesRef.current?.();
+        unbindQuickFixesRef.current = bindCedarQuickFixes(model, {
+          getState: () => ({
+            content: validatedContentRef.current,
+            diagnostics: diagnosticsRef.current,
+          }),
+          getService: () => runtimeRef.current?.service ?? null,
+          getSchema: () => stableSchemaRef.current,
+          isEnabled: () => quickFixesRef.current && !readOnlyRef.current,
+        });
       }
     },
-    [format, runtimeRef, schemaIntelligenceRef, stableSchemaRef],
+    [format, quickFixesRef, readOnlyRef, runtimeRef, schemaIntelligenceRef, stableSchemaRef],
   );
 
   useEffect(
@@ -138,6 +164,8 @@ export const CedarPolicyEditor: React.FC<CedarPolicyEditorProps> = ({
       unbindFormatterRef.current = null;
       unbindSchemaRef.current?.();
       unbindSchemaRef.current = null;
+      unbindQuickFixesRef.current?.();
+      unbindQuickFixesRef.current = null;
       editorRef.current = null;
       monacoRef.current = null;
     },

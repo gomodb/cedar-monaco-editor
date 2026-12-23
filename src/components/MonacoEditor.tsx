@@ -2,6 +2,7 @@ import type { editor, IDisposable } from 'monaco-editor';
 import React, { useEffect, useRef, useState } from 'react';
 
 import { useLatest } from '../hooks/useLatest.js';
+import { ensureCedarQuickFixesRegistered } from '../languages/cedar-quick-fixes.js';
 import { ensureCedarSchemaIntelligenceRegistered } from '../languages/cedar-schema-intelligence.js';
 import { ensureCedarFormatProviderRegistered } from '../languages/format-provider.js';
 import { ensureJsonIntelligenceRegistered } from '../languages/json-intelligence.js';
@@ -154,6 +155,7 @@ export const MonacoEditor: React.FC<MonacoEditorProps> = ({
       ensureSchemaIntelligenceRegistered(monacoProp);
       ensureJsonIntelligenceRegistered(monacoProp);
       ensureCedarSchemaIntelligenceRegistered(monacoProp);
+      ensureCedarQuickFixesRegistered(monacoProp);
       createEditor(monacoProp);
     } catch (error) {
       fail(error);
