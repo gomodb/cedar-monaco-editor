@@ -383,6 +383,62 @@ describe('CedarWorkerService', () => {
       expect(worker.terminated).toBe(true);
     });
 
+    it('retries a failed worker with a fresh instance and clears the error', async () => {
+      const { workers, factory } = createWorkerFactory();
+      const service = createService({ workerFactory: factory });
+      const snapshots: CedarServiceSnapshot[] = [];
+      service.subscribe((snapshot) => snapshots.push(snapshot));
+
+      const ready = service.connect();
+      workers[0].emit({
+        type: 'init-response',
+        ready: false,
+        version: '',
+        error: 'transient init failure',
+      });
+      await expect(ready).resolves.toBe(false);
+      expect(service.getSnapshot().error?.message).toBe('transient init failure');
+
+      const retryPromise = service.retry();
+      expect(workers).toHaveLength(2);
+      expect(workers[0].terminated).toBe(true);
+      expect(service.getSnapshot()).toEqual({ isReady: false, error: null, cedarVersion: '' });
+      expect(snapshots[snapshots.length - 1]).toEqual(service.getSnapshot());
+
+      workers[1].completeInit(CEDAR_VERSION);
+      await expect(retryPromise).resolves.toBe(true);
+      expect(service.getSnapshot()).toEqual({
+        isReady: true,
+        error: null,
+        cedarVersion: CEDAR_VERSION,
+      });
+
+      // Retrying a healthy service is a no-op.
+      await expect(service.retry()).resolves.toBe(true);
+      expect(workers).toHaveLength(2);
+    });
+
+    it('retry restarts an initializing worker and fails open its old pending work', async () => {
+      const { workers, factory } = createWorkerFactory();
+      const service = createService({ workerFactory: factory });
+
+      const ready = service.connect();
+      const pending = service.validatePolicy('permit(principal, action, resource);');
+      expect(workers).toHaveLength(1);
+      expect(workers[0].posted).toEqual([{ type: 'init' }]);
+
+      const retryPromise = service.retry();
+      await expect(ready).resolves.toBe(false);
+      await expect(pending).resolves.toEqual([]);
+      expect(workers[0].terminated).toBe(true);
+      expect(workers).toHaveLength(2);
+      expect(workers[1].posted).toEqual([{ type: 'init' }]);
+
+      workers[1].completeInit(CEDAR_VERSION);
+      await expect(retryPromise).resolves.toBe(true);
+      expect(service.getSnapshot().isReady).toBe(true);
+    });
+
     it('times out init: fails open, warns once, terminates the worker, and stays failed', async () => {
       const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
       const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -600,6 +656,7 @@ describe('CedarWorkerService', () => {
       );
       await expect(service.formatPolicy('permit(principal,action,resource);')).resolves.toBeNull();
       await expect(service.connect()).resolves.toBe(false);
+      await expect(service.retry()).resolves.toBe(false);
       expect(workers).toHaveLength(1);
       expect(worker.posted).toHaveLength(postedBefore);
 

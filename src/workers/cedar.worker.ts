@@ -1,4 +1,4 @@
-import type { CedarEditorDiagnostic, SchemaInput } from '../types';
+import type { CedarEditorDiagnostic, SchemaInput } from '../types.js';
 import type {
   CedarWorkerRequest,
   FormatPolicyRequest,
@@ -10,7 +10,7 @@ import type {
   ValidatePolicyResponse,
   ValidateSchemaRequest,
   ValidateSchemaResponse,
-} from './cedar.protocol';
+} from './cedar.protocol.js';
 
 type CedarWasm = typeof import('@cedar-policy/cedar-wasm/web');
 type Schema = import('@cedar-policy/cedar-wasm').Schema;

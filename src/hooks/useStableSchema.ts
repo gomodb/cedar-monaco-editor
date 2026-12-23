@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 
-import type { SchemaInput } from '../types';
+import type { SchemaInput } from '../types.js';
 
 /**
  * Returns an equivalent SchemaInput whose identity only changes when the

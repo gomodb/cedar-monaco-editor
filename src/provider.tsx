@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 
-import type { MonacoApi } from './types';
-import { CedarWorkerService } from './workers/cedar-service';
+import type { MonacoApi } from './types.js';
+import { CedarWorkerService } from './workers/cedar-service.js';
 
 export type WorkerFactory = () => Worker;
 

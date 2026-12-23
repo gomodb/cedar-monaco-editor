@@ -1,6 +1,6 @@
 import type { editor } from 'monaco-editor';
 
-import type { MonacoApi } from '../types';
+import type { MonacoApi } from '../types.js';
 
 /**
  * Per-model format function — each <CedarPolicyEditor/> instance owns its own

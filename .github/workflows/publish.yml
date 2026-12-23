@@ -22,4 +22,8 @@ jobs:
       - run: pnpm lint
       - run: pnpm build
       - run: pnpm check:package
+      - run: |
+          pnpm check:publint
+          pnpm check:types
+          pnpm check:consumer
       - run: pnpm publish --no-git-checks

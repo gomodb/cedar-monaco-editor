@@ -1,12 +1,17 @@
-export type { CedarJsonEditorProps } from './components/CedarJsonEditor';
-export { CedarJsonEditor } from './components/CedarJsonEditor';
-export type { CedarPolicyEditorProps } from './components/CedarPolicyEditor';
-export { CedarPolicyEditor } from './components/CedarPolicyEditor';
-export type { CedarSchemaEditorProps } from './components/CedarSchemaEditor';
-export { CedarSchemaEditor } from './components/CedarSchemaEditor';
-export { useCedar } from './hooks/useCedar';
-export { registerCedarLanguages } from './languages/register';
-export type { CedarProviderProps, WorkerFactory } from './provider';
-export { CedarProvider } from './provider';
-export type { CedarEditorDiagnostic, CedarJsonEditorMode, MonacoApi, SchemaInput } from './types';
-export const VERSION = '0.5.0';
+export type { CedarJsonEditorProps } from './components/CedarJsonEditor.js';
+export { CedarJsonEditor } from './components/CedarJsonEditor.js';
+export type { CedarPolicyEditorProps } from './components/CedarPolicyEditor.js';
+export { CedarPolicyEditor } from './components/CedarPolicyEditor.js';
+export type { CedarSchemaEditorProps } from './components/CedarSchemaEditor.js';
+export { CedarSchemaEditor } from './components/CedarSchemaEditor.js';
+export { useCedar } from './hooks/useCedar.js';
+export { registerCedarLanguages } from './languages/register.js';
+export type { CedarProviderProps, WorkerFactory } from './provider.js';
+export { CedarProvider } from './provider.js';
+export type {
+  CedarEditorDiagnostic,
+  CedarJsonEditorMode,
+  MonacoApi,
+  SchemaInput,
+} from './types.js';
+export const VERSION = '0.5.1';

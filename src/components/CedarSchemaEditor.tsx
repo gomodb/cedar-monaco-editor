@@ -1,11 +1,11 @@
 import type { editor } from 'monaco-editor';
 import React, { useCallback, useEffect, useRef } from 'react';
 
-import { useLatest } from '../hooks/useLatest';
-import { useOptionalCedarRuntime } from '../provider';
-import type { CedarEditorDiagnostic, MonacoApi } from '../types';
-import { MonacoEditor } from './MonacoEditor';
-import { useDebouncedValidation } from './useDebouncedValidation';
+import { useLatest } from '../hooks/useLatest.js';
+import { useOptionalCedarRuntime } from '../provider.js';
+import type { CedarEditorDiagnostic, MonacoApi } from '../types.js';
+import { MonacoEditor } from './MonacoEditor.js';
+import { useDebouncedValidation } from './useDebouncedValidation.js';
 
 export interface CedarSchemaEditorProps {
   value: string;

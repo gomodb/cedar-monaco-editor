@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useSyncExternalStore } from 'react';
 
-import { useCedarRuntime } from '../provider';
+import { useCedarRuntime } from '../provider.js';
 
 export interface CedarHookValidationResult {
   success: boolean;
@@ -88,6 +88,8 @@ export function useCedar() {
     [service],
   );
 
+  const retry = useCallback(() => service.retry(), [service]);
+
   return {
     validate,
     format,
@@ -95,5 +97,6 @@ export function useCedar() {
     cedarVersion: snapshot.cedarVersion,
     isReady: snapshot.isReady,
     error: snapshot.error,
+    retry,
   };
 }

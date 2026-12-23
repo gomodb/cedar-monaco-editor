@@ -1,10 +1,10 @@
 import type { editor, IDisposable } from 'monaco-editor';
 import React, { useEffect, useRef, useState } from 'react';
 
-import { useLatest } from '../hooks/useLatest';
-import { ensureCedarFormatProviderRegistered } from '../languages/format-provider';
-import { registerCedarLanguages } from '../languages/register';
-import type { MonacoApi } from '../types';
+import { useLatest } from '../hooks/useLatest.js';
+import { ensureCedarFormatProviderRegistered } from '../languages/format-provider.js';
+import { registerCedarLanguages } from '../languages/register.js';
+import type { MonacoApi } from '../types.js';
 
 export interface MonacoEditorProps {
   /** Monaco instance from the active CedarProvider; null means no provider. */

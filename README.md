@@ -4,7 +4,7 @@
 [![CI](https://github.com/gomodb/cedar-monaco-editor/actions/workflows/ci.yml/badge.svg)](https://github.com/gomodb/cedar-monaco-editor/actions/workflows/ci.yml)
 [![license](https://img.shields.io/npm/l/@gomodb/cedar-monaco-editor.svg)](https://github.com/gomodb/cedar-monaco-editor/blob/main/LICENSE)
 
-> **Community fork.** `@gomodb/cedar-monaco-editor` is a community fork of [`cedar-policy/cedar-monaco-editor`](https://github.com/cedar-policy/cedar-monaco-editor) (npm: [`@cedar-policy/cedar-monaco-editor`](https://www.npmjs.com/package/@cedar-policy/cedar-monaco-editor)), maintained by [gomodb](https://github.com/gomodb). It is **not** affiliated with or endorsed by the Cedar Policy project, Amazon, or the upstream maintainers. This fork is based on the upstream 0.5.0 line and keeps the upstream `@cedar-policy/cedar-wasm` peer dependency. See [NOTICE](./NOTICE) for attribution and [Migrating from the upstream package](#migrating-from-the-upstream-package) for the package-name change.
+> **Community fork.** `@gomodb/cedar-monaco-editor` is a community fork of [`cedar-policy/cedar-monaco-editor`](https://github.com/cedar-policy/cedar-monaco-editor) (npm: [`@cedar-policy/cedar-monaco-editor`](https://www.npmjs.com/package/@cedar-policy/cedar-monaco-editor)), maintained by [gomodb](https://github.com/gomodb). It is **not** affiliated with or endorsed by the Cedar Policy project, Amazon, or the upstream maintainers. This fork is based on the upstream 0.5.0 line and keeps the upstream `@cedar-policy/cedar-wasm` peer dependency. Current fork release: **0.5.1** — see [CHANGELOG.md](./CHANGELOG.md) and [Upgrading to 0.5.1](#upgrading-to-051). See [NOTICE](./NOTICE) for attribution and [Migrating from the upstream package](#migrating-from-the-upstream-package) for the package-name change.
 
 React components for editing [Cedar](https://www.cedarpolicy.com/) policies, schemas, and context using [Monaco Editor](https://microsoft.github.io/monaco-editor/). The package provides a thin internal Monaco adapter, a `CedarProvider` that owns a single shared Cedar worker, and three editor components; your app supplies and bundles its own Monaco instance. No third-party React Monaco wrapper is required.
 
@@ -21,6 +21,7 @@ React components for editing [Cedar](https://www.cedarpolicy.com/) policies, sch
 - **React 19.2+** — Requires React 19.2 or newer (React 18 support removed); the Activity demo uses React 19.2's formal `<Activity>` support directly, and the owned Monaco adapter handles StrictMode double-mounts and `<Activity>` hide/show reconnects without leaking editors or models
 - **SSR-safe** — components render a sized loading placeholder on the server; neither Monaco editors nor workers are created during SSR
 - **Loading and error feedback** — shows a loading placeholder while an editor initializes and an error state plus optional `onError` callback when it cannot initialize
+- **Worker retry recovery** — `useCedar().retry()` (and `CedarWorkerService.retry()`) can terminate a failed/timed-out shared worker and start a fresh one without remounting `CedarProvider`
 - **Code quality** — ESLint 10 flat config with React Doctor's recommended rules (566 rules), React hooks rules, import sorting, and Prettier integration, plus Prettier 3; `pnpm lint` (including Prettier diagnostics) runs in CI
 - **React Compiler compatible** — source components and hooks compile cleanly under the Oxc React Compiler; the compiler itself is not enabled in the build or CI
 
@@ -131,7 +132,7 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
 - **One shared Cedar worker per provider.** The worker is created lazily on the first validation/format request or when `useCedar` connects, and is shared by every editor and hook under that provider. Create one provider at your app root (or one per React root). Provider props (`monaco`, `workerFactory`, `initTimeoutMs`) are read when the provider first mounts; changing them later does not reconfigure the existing runtime.
 - **JSON is opt-in.** The package never imports Monaco's JSON language feature. If you use `CedarJsonEditor`, import `monaco-editor/languages/features/json/register` and provide Monaco's `json.worker` through `self.MonacoEnvironment` (as shown above); otherwise JSON editors have no JSON language support.
 - **`workerFactory` must return a fresh `cedar.worker`.** The provider calls it lazily once for its own worker; return a new `Worker` from your bundle (for example `() => new CedarWorker()`). The provider defers disposal across StrictMode's setup → cleanup → setup cycle and terminates the shared worker when it really unmounts.
-- **Worker initialization is bounded and failures are sticky.** If the worker errors, reports `ready: false`, or does not complete the `init` handshake within 10 seconds (default; configurable with `initTimeoutMs`), pending and later validation calls resolve with no diagnostics and formatting resolves to `null`, the worker is terminated, and the error is exposed through `useCedar().error`. The service stays failed until the `CedarProvider` is unmounted and mounted again (a fresh provider creates a new service/worker).
+- **Worker initialization is bounded and failures are sticky.** If the worker errors, reports `ready: false`, or does not complete the `init` handshake within 10 seconds (default; configurable with `initTimeoutMs`), pending and later validation calls resolve with no diagnostics and formatting resolves to `null`, the worker is terminated, and the error is exposed through `useCedar().error`. The service stays failed until you call `useCedar().retry()` (`CedarWorkerService.retry()`) or unmount and remount `CedarProvider`; retry terminates the old worker, fails open its pending work, clears the error, and starts a fresh worker. Editor-only trees that do not use `useCedar` can recover by remounting the provider.
 - **JSON diagnostics.** With `jsonDefaults.setDiagnosticsOptions({ validate: false })`, only the Cedar worker emits markers/squiggles for `CedarJsonEditor`; Monaco's `json.worker` still loads for its non-diagnostic JSON features.
 - **Worker bundling.** The `?worker` import syntax above is Vite-specific. With other bundlers, build `@gomodb/cedar-monaco-editor/workers/cedar.worker` plus Monaco's editor and JSON workers using your bundler's worker support, and pass a factory that constructs the Cedar worker to `CedarProvider`.
 - **`self.MonacoEnvironment` is still required** for Monaco's built-in editor and JSON workers; the package does not configure it for you.
@@ -176,6 +177,8 @@ import { CedarProvider, CedarPolicyEditor } from '@gomodb/cedar-monaco-editor';
 ```
 
 CommonJS consumption is **not supported**: there is no `require` export or `.cjs` artifact, so `require('@gomodb/cedar-monaco-editor')` fails with `ERR_PACKAGE_PATH_NOT_EXPORTED` (a 0.5.0 breaking change; see [Upgrading to 0.5.0](#upgrading-to-050)). Use ESM `import` from native Node ESM or an ESM-aware bundler such as Vite.
+
+TypeScript declaration files use explicit `.js` relative specifiers, so consumers using `moduleResolution: "node16"` or `"nodenext"` can resolve internal declarations. `pnpm check:types` (Are The Types Wrong, `--profile esm-only`) verifies the published types, and `pnpm check:publint` validates the package exports.
 
 Note: `@cedar-policy/cedar-wasm` is ESM-only and ships multiple entry points. The shared Cedar worker dynamically imports `@cedar-policy/cedar-wasm/web` and awaits its default initializer (`await mod.default()`) before using any Cedar API; `useCedar` and the editors reach WASM through that worker rather than loading a second copy on the main thread. That dynamic import runs in ESM consumer code, and the package does not rely on top-level await; your bundler must support WebAssembly assets (see [Bundler Configuration](#bundler-configuration)).
 
@@ -294,7 +297,7 @@ export type CedarJsonEditorMode =
 
 - **SSR / before effects:** editors render a sized loading placeholder (`role="status"`, `Loading editor…`). Server-side rendering creates no Monaco editor, worker, or language registration; `CedarProvider` has no render-time side effects and starts its worker/editor only in browser effects.
 - **Editor initialization failure:** if the passed Monaco instance cannot create the editor, or an editor is rendered on the client outside `CedarProvider`, the editor shows `Failed to load editor.` (`role="alert"`), logs the error, disposes any partially created model, and calls `onError` with the error.
-- **Worker failures:** worker errors, an `init-response` with `ready: false`, or an init timeout fail open rather than throwing from editors: pending and later validation resolves with no diagnostics and formatting resolves to `null`. `useCedar` exposes the failure through `error` (and returns error results); on timeout/worker failure the worker is terminated and a console warning/error is logged. The failure is sticky for that provider until it unmounts and remounts. Worker failures do not trigger the editor `onError` callback or the editor error overlay.
+- **Worker failures:** worker errors, an `init-response` with `ready: false`, or an init timeout fail open rather than throwing from editors: pending and later validation resolves with no diagnostics and formatting resolves to `null`. `useCedar` exposes the failure through `error` (and returns error results); on timeout/worker failure the worker is terminated and a console warning/error is logged. The failure is sticky for that provider until `useCedar().retry()` is called or the provider unmounts and remounts. Worker failures do not trigger the editor `onError` callback or the editor error overlay.
 
 ### SchemaInput
 
@@ -315,10 +318,10 @@ export type SchemaInput =
 Worker-backed hook for programmatic Cedar operations. It must be used inside [`CedarProvider`](#cedarprovider) (otherwise it throws) and shares the provider's single Cedar worker/WASM instance with the editors.
 
 ```tsx
-const { validate, format, parse, cedarVersion, isReady, error } = useCedar();
+const { validate, format, parse, cedarVersion, isReady, error, retry } = useCedar();
 ```
 
-`useCedar` connects the provider's worker on mount. All three operations are **asynchronous** and resolve after the worker replies; if the worker cannot initialize, they fail open with error results and `error` is set to an `Error`. `error` resets to `null` once initialization succeeds.
+`useCedar` connects the provider's worker on mount. All three operations are **asynchronous** and resolve after the worker replies; if the worker cannot initialize, they fail open with error results and `error` is set to an `Error`. `error` resets to `null` once initialization succeeds or when `retry()` starts a fresh worker. If the shared worker fails or times out, call `retry()` to recover without remounting `CedarProvider`; `retry()` terminates the old worker, fails open its pending work, clears the error, and starts a fresh worker.
 
 | Return | Type | Description |
 | --- | --- | --- |
@@ -328,13 +331,16 @@ const { validate, format, parse, cedarVersion, isReady, error } = useCedar();
 | `validate` | `(policy: string, schema?: string) => Promise<{ success: boolean; errors: string[] }>` | Validate a policy in the worker, optionally against a schema |
 | `format` | `(policy: string) => Promise<{ success: boolean; formatted: string }>` | Format a Cedar policy in the worker; returns the input unchanged on failure |
 | `parse` | `(policy: string) => Promise<{ success: boolean; errors: string[] }>` | Parse a policy and check for syntax errors |
+| `retry` | `() => Promise<boolean>` | Retry a failed or timed-out shared worker: terminate/detach the old worker, fail open its pending work, clear the error/version, and start a fresh worker. Resolves `true` when the worker is ready, `false` if the provider's service was disposed, and immediately `true` if a worker is already ready (no-op). |
 
 ```tsx
-const { validate, isReady, error } = useCedar();
+const { validate, isReady, error, retry } = useCedar();
 
 async function check(policy: string) {
   const result = await validate(policy);
-  return result.success ? 'ok' : result.errors;
+  if (result.success) return 'ok';
+  if (error) await retry();
+  return result.errors;
 }
 ```
 
@@ -446,6 +452,17 @@ export default defineConfig({
 
 Webpack 5 is not exercised by the repository's example or E2E suite; Vite 8 is the tested bundler. Your app must bundle the tree-shaken Monaco entries, Monaco's editor/JSON workers, and the single `@gomodb/cedar-monaco-editor/workers/cedar.worker` entry, then pass the Monaco instance and a worker factory to [`CedarProvider`](#cedarprovider). The worker imports `@cedar-policy/cedar-wasm/web` at runtime and resolves its `.wasm` asset through `new URL(..., import.meta.url)`, so it no longer relies on top-level await or Vite's WASM plugins. Webpack must also respect the `monaco-editor` 0.58 `exports` map. Verify the production bundle in your app, especially WASM initialization and worker creation.
 
+## Upgrading to 0.5.1
+
+0.5.1 is a minor release with no breaking public API changes from 0.5.0:
+
+- Added `useCedar().retry()` and `CedarWorkerService.retry()` to recover from a failed or timed-out shared worker without remounting `CedarProvider`; failures remain sticky until `retry()` is called or the provider is remounted.
+- Declaration files now use explicit `.js` relative specifiers, fixing TypeScript `moduleResolution: "node16"`/`"nodenext"` resolution; bundler resolution was unchanged.
+- Added package validation (`pnpm check:publint`, `pnpm check:types`, `pnpm check:consumer`), a React 19.2.0 minimum CI job, and `CHANGELOG.md` in the published tarball (25 files).
+- CI and publishing use `actions/checkout@v7` and `pnpm/setup@v3` (Node 24 + pnpm + store cache).
+
+See [CHANGELOG.md](./CHANGELOG.md) for details.
+
 ## Upgrading to 0.5.0
 
 These notes cover the upstream 0.5.0 line that this fork is based on. If you are moving from the upstream package, follow [Migrating from the upstream package](#migrating-from-the-upstream-package) first.
@@ -504,7 +521,7 @@ After building, run `pnpm check:bundle` from the repository root to validate the
 The repository is developed and tested on Node 24 (CI) with pnpm 12.30.1+. Vitest 5.1.2 requires Node `^22.12.0 || ^24.0.0 || >=26.0.0`; Vite 8.4.5 alone supports `^20.19.0 || >=22.12.0`. Run `pnpm install` once at the repository root; the workspace install includes `examples/basic` (see [Requirements](#requirements)).
 
 ```bash
-pnpm test               # Vitest unit/component tests (33 tests)
+pnpm test               # Vitest unit/component tests (36 tests)
 pnpm typecheck          # TypeScript 6 check (tsc 6.0.3)
 pnpm lint               # ESLint 10 flat config, zero warnings
 pnpm lint:fix           # ESLint autofix
@@ -512,13 +529,24 @@ pnpm format:check       # Prettier check
 pnpm format             # Prettier write
 pnpm build              # Vite 8 library/worker builds + declarations
 pnpm check:package      # built ESM exports + SSR render
+pnpm check:publint      # publint --strict package validation
+pnpm check:types        # Are The Types Wrong (attw --pack . --profile esm-only)
+pnpm check:consumer     # pack tarball + temporary consumer smoke test
 ```
 
 `pnpm build` emits the ESM library bundle and the single Cedar worker (`dist/workers/cedar.worker.js`) with Vite 8, and generates TypeScript declarations using `tsconfig.build.json`. That config extends `tsconfig.json` (which sets `rootDir: "src"`) and excludes `src/__tests__`, so test declarations are not published in `dist`.
 
-The current release build is a single ESM library bundle of about 20 kB (5.72 kB gzip) plus one Cedar worker of about 5.7 kB, alongside the TypeScript declarations. `pnpm pack` produces a 24-file tarball containing `dist`, `README.md`, `LICENSE`, and `NOTICE`.
+The current release build is a single ESM library bundle of about 20 kB (5.72 kB gzip) plus one Cedar worker of about 5.7 kB, alongside the TypeScript declarations. `pnpm pack` produces a 25-file tarball containing `dist`, `README.md`, `CHANGELOG.md`, `LICENSE`, and `NOTICE`.
 
 `pnpm check:package` imports the built ESM entry, asserts the package is ESM-only (no `dist/cedar-monaco-editor.cjs` and no `require` export), checks the public exports (`CedarProvider`, editors, `useCedar`, `registerCedarLanguages`, `VERSION`), verifies `VERSION` matches `package.json`, and server-renders each editor placeholder. CI runs the `Check built package ESM SSR` step after the package build on the React 19 leg.
+
+Package validation runs after `pnpm build`:
+
+- `pnpm check:publint` (`publint --strict`) validates package exports, files, and entry points.
+- `pnpm check:types` (`attw --pack . --profile esm-only`) checks the packed ESM types with Are The Types Wrong.
+- `pnpm check:consumer` packs the tarball, extracts it into a temporary consumer project with symlinked peers, and verifies the shipped files, SSR import without Monaco, `workers/*` subpath resolution, and ESM-only `require()` rejection.
+
+The main CI job and the publish workflow run these checks (publish runs them before `pnpm publish --no-git-checks`).
 
 After building the example (`pnpm --dir examples/basic build`), `pnpm check:bundle` validates the tree-shaken Monaco output: it inspects `examples/basic/dist`, reports total file count/raw/gzip size, requires the `editor`, `json`, and `cedar` workers, rejects unexpected `ts`, `css`, `html`, or other workers, and enforces a 12 MiB raw / 3.2 MiB gzip budget. CI runs it on the React 19 leg after the example build.
 
@@ -558,7 +586,10 @@ pnpm check:bundle                 # validate emitted workers + bundle budget
 pnpm test:e2e:prod                # production suite (preview build)
 ```
 
-See `playwright.config.ts` and `playwright.prod.config.ts` for the browser and server setup. CI runs a single React 19 leg (currently React 19.3.1, Node 24) using `actions/checkout@v7`, `pnpm/setup@v3` (installs Node 24 and pnpm, caches the pnpm store), and `pnpm install --frozen-lockfile` (the workspace install covers `examples/basic`): unit tests (all 33 tests, no skips), `pnpm lint` (after tests), `pnpm build`, `pnpm check:package`, `pnpm --dir examples/basic typecheck`, `pnpm --dir examples/basic build`, and `pnpm check:bundle`, then installs bundled Chromium (`pnpm exec playwright install --with-deps chromium`) and runs both `pnpm test:e2e` and `pnpm test:e2e:prod` after the package and example builds. Current React 19.3.1 `check:bundle` is 13 files / 9.44 MiB raw / 2.80 MiB gzip. The minimum supported React 19.2.0 was also verified with the same checks: lint, 33 unit tests, typecheck, build, `check:package`, example typecheck/build, `check:bundle` (13 files / 9.42 MiB raw / 2.79 MiB gzip), dev E2E 7, and production E2E 2.
+See `playwright.config.ts` and `playwright.prod.config.ts` for the browser and server setup. CI uses two jobs, both on Node 24 with `actions/checkout@v7`, `pnpm/setup@v3` (installs Node 24 and pnpm, caches the pnpm store), and `pnpm install --frozen-lockfile` (the workspace install covers `examples/basic`):
+
+- **React 19 (main)** — React 19.3.1: unit tests (all 36 tests, no skips), `pnpm lint`, `pnpm build`, `pnpm check:package`, `pnpm check:publint`, `pnpm check:types`, `pnpm check:consumer`, `pnpm --dir examples/basic typecheck`, `pnpm --dir examples/basic build`, and `pnpm check:bundle` (13 files / 9.44 MiB raw / 2.80 MiB gzip). It then installs bundled Chromium (`pnpm exec playwright install --with-deps chromium`) and runs both `pnpm test:e2e` (7 tests) and `pnpm test:e2e:prod` (2 tests) after the package and example builds.
+- **React 19.2.0 (minimum)** — installs React 19.2.0 via `pnpm add` overrides and runs unit tests (36), typecheck, build, `pnpm check:package`, example typecheck/build, and `pnpm check:bundle` (13 files / 9.42 MiB raw / 2.79 MiB gzip); no E2E job on this leg.
 
 ## React Compiler compatibility
 
@@ -577,12 +608,13 @@ Contributions are welcome! Node `^22.12.0 || ^24.0.0 || >=26.0.0` and pnpm 12.30
 1. Fork [gomodb/cedar-monaco-editor](https://github.com/gomodb/cedar-monaco-editor)
 2. Create a feature branch
 3. Make your changes
-4. Run `pnpm typecheck`, `pnpm lint`, `pnpm format:check`, `pnpm test`, `pnpm build`, and `pnpm check:package` to verify (use `pnpm lint:fix`/`pnpm format` to auto-fix locally)
-5. If you touched the example, run `pnpm --dir examples/basic typecheck` and `pnpm --dir examples/basic build`, then `pnpm check:bundle` from the repository root; root `lint`/`format:check` also cover the example sources
-6. Run `pnpm test:e2e` if you touched the example, the provider, the Cedar worker/service, Monaco imports, or React 19.2 `<Activity>` behavior; also build the example and run `pnpm test:e2e:prod` if you touched the worker/WASM loading, build configuration, Monaco imports, or bundling (see [Testing](#testing))
-7. Submit a pull request
+4. Run `pnpm typecheck`, `pnpm lint`, `pnpm format:check`, and `pnpm test` (use `pnpm lint:fix`/`pnpm format` to auto-fix locally)
+5. Run `pnpm build`, `pnpm check:package`, `pnpm check:publint`, `pnpm check:types`, and `pnpm check:consumer`
+6. If you touched the example, run `pnpm --dir examples/basic typecheck` and `pnpm --dir examples/basic build`, then `pnpm check:bundle` from the repository root; root `lint`/`format:check` also cover the example sources
+7. Run `pnpm test:e2e` if you touched the example, the provider, the Cedar worker/service, Monaco imports, or React 19.2 `<Activity>` behavior; also build the example and run `pnpm test:e2e:prod` if you touched the worker/WASM loading, build configuration, Monaco imports, or bundling (see [Testing](#testing))
+8. Submit a pull request
 
-CI runs `pnpm install --frozen-lockfile` and then the test, lint, build, package SSR, example, and bundle checks on a single React 19 leg (currently React 19.3.1; minimum React 19.2.0 verified), followed by the dev and production Playwright E2E suites in Chromium.
+CI runs two jobs: the main React 19.3.1 leg (tests, lint, build, package/type/export/packed-consumer checks, example checks, bundle guard, then dev and production Playwright E2E in Chromium) and a React 19.2.0 minimum-peer job (tests, typecheck, build, package check, example checks, and bundle guard; no E2E).
 
 ## License
 

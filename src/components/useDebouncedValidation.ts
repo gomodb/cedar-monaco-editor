@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef } from 'react';
 
-import type { CedarEditorDiagnostic } from '../types';
+import type { CedarEditorDiagnostic } from '../types.js';
 
 const DEFAULT_VALIDATE_DEBOUNCE_MS = 300;
 

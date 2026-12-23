@@ -34,6 +34,12 @@ jobs:
         run: pnpm build
       - name: Check built package ESM SSR
         run: pnpm check:package
+      - name: Validate package exports and types
+        run: |
+          pnpm check:publint
+          pnpm check:types
+      - name: Check packed tarball consumer
+        run: pnpm check:consumer
       # The example consumes the local package from dist, so the root build
       # above must complete before these steps.
       - name: Typecheck example
@@ -62,3 +68,33 @@ jobs:
       # worker/tree-shaking behavior that only shows up in production output.
       - name: Run production browser E2E tests
         run: pnpm test:e2e:prod
+
+  minimum-react:
+    name: React 19.2.0 (minimum)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/setup@v3
+        with:
+          runtime: node@24
+          cache: true
+          install: false
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Use React 19.2.0 (minimum peer)
+        run: |
+          pnpm add -Dw react@19.2.0 react-dom@19.2.0 @types/react@19.2.0 @types/react-dom@19.2.0
+          pnpm --dir examples/basic add react@19.2.0 react-dom@19.2.0 @types/react@19.2.0 @types/react-dom@19.2.0
+      - name: Run tests on React 19.2.0
+        run: pnpm test
+      - name: Typecheck and build package on React 19.2.0
+        run: |
+          pnpm typecheck
+          pnpm build
+          pnpm check:package
+      - name: Typecheck and build example on React 19.2.0
+        run: |
+          pnpm --dir examples/basic typecheck
+          pnpm --dir examples/basic build
+          pnpm check:bundle

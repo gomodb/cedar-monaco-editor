@@ -321,6 +321,32 @@ describe('useCedar (worker-backed, provider-scoped)', () => {
     errorSpy.mockClear();
   });
 
+  it('recovers from a failed worker through retry() without remounting the provider', async () => {
+    const config: FakeWorkerConfig = { init: 'not-ready', initError: 'wasm init failed' };
+    const { result } = renderUseCedar(config);
+
+    await waitFor(() => expect(result.current.error?.message).toBe('wasm init failed'), {
+      timeout: 2000,
+    });
+    expect(FakeWorker.instances).toHaveLength(1);
+    expect(FakeWorker.instances[0].terminated).toBe(true);
+
+    config.init = 'ready';
+    await act(async () => {
+      await expect(result.current.retry()).resolves.toBe(true);
+    });
+
+    await waitFor(() => expect(result.current.isReady).toBe(true), { timeout: 2000 });
+    expect(result.current.error).toBeNull();
+    expect(result.current.cedarVersion).toBe('4.16.0');
+    expect(FakeWorker.instances).toHaveLength(2);
+    expect(FakeWorker.instances[0].terminated).toBe(true);
+    await expect(result.current.validate('permit(principal, action, resource);')).resolves.toEqual({
+      success: true,
+      errors: [],
+    });
+  });
+
   it('times out a silent worker, exposes the timeout error, and fails open', async () => {
     const config: FakeWorkerConfig = { init: 'silent' };
     const { result } = renderUseCedar(config, 30);

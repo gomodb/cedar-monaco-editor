@@ -1,4 +1,4 @@
-import type { CedarEditorDiagnostic, SchemaInput } from '../types';
+import type { CedarEditorDiagnostic, SchemaInput } from '../types.js';
 
 /**
  * Validation mode for the JSON editor's Cedar-aware modes.

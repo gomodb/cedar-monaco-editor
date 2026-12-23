@@ -116,12 +116,14 @@ Each task has acceptance criteria and verification steps. Tasks are ordered by d
 - `onValidate` callback fires with correct diagnostics
 
 ### 9.6 Unit test setup ✅
-- Vitest covers exports, SSR placeholders, the owned Monaco adapter (StrictMode, controlled value, options/theme, inline `onValidate`, React 19.2 `<Activity>`), and worker reconnect/cleanup behavior. All 33 tests run unconditionally on React 19.2+ (no React 18 skip).
-- CI runs the suite on a single React 19 leg (currently React 19.3.1); the minimum supported React 19.2.0 was verified with the same test suite.
+- Vitest covers exports, SSR placeholders, the owned Monaco adapter (StrictMode, controlled value, options/theme, inline `onValidate`, React 19.2 `<Activity>`), worker reconnect/cleanup and `retry()` recovery behavior, and `useCedar` retry recovery. All 36 tests run unconditionally on React 19.2+ (no React 18 skip).
+- CI runs the suite on both the React 19.3.1 main leg and the React 19.2.0 minimum-peer job.
 
 ### 9.7 CI setup ✅
-- GitHub Actions runs a single React 19 leg (Node 24) using `actions/checkout@v7`, `pnpm/setup@v3` (Node 24 + pnpm + store cache), and `pnpm install --frozen-lockfile` (the workspace install covers `examples/basic`): `pnpm lint`, `pnpm test`, `pnpm build`, `pnpm check:package`, example typecheck/build, `pnpm check:bundle`, and dev + production Playwright E2E via pnpm. The React 19.2.0 minimum was also verified with lint, tests, typecheck, build, package/bundle checks, and E2E.
-- Publishing: a GitHub Release `published` event runs `.github/workflows/publish.yml` (guarded to `gomodb/cedar-monaco-editor`, `actions/checkout@v7` + `pnpm/setup@v3` (Node 24 + pnpm + store cache) + `pnpm install --frozen-lockfile`), which runs `pnpm test`, `pnpm lint`, `pnpm build`, `pnpm check:package`, and `pnpm publish --no-git-checks` via npm trusted publishing; first-publish bootstrap (`--tag bootstrap --no-provenance`) and `pnpm deprecate` rollback are documented in `RELEASING.md`.
+- GitHub Actions uses `actions/checkout@v7`, `pnpm/setup@v3` (Node 24 + pnpm + store cache), and `pnpm install --frozen-lockfile` (the workspace install covers `examples/basic`) in two jobs:
+  - **React 19 (main, 19.3.1):** `pnpm lint`, `pnpm test` (36 tests), `pnpm build`, `pnpm check:package`, `pnpm check:publint`, `pnpm check:types`, `pnpm check:consumer`, example typecheck/build, `pnpm check:bundle`, and dev + production Playwright E2E via pnpm.
+  - **React 19.2.0 (minimum):** React 19.2.0 overrides via `pnpm add`, then tests (36), typecheck, build, `pnpm check:package`, example typecheck/build, and `pnpm check:bundle`; no E2E.
+- Publishing: a GitHub Release `published` event runs `.github/workflows/publish.yml` (guarded to `gomodb/cedar-monaco-editor`, `actions/checkout@v7` + `pnpm/setup@v3` + `pnpm install --frozen-lockfile`), which runs `pnpm test`, `pnpm lint`, `pnpm build`, `pnpm check:package`, `pnpm check:publint`, `pnpm check:types`, `pnpm check:consumer`, and `pnpm publish --no-git-checks` via npm trusted publishing; first-publish bootstrap (`--tag bootstrap --no-provenance`) and `pnpm deprecate` rollback are documented in `RELEASING.md`. The published tarball has 25 files including `CHANGELOG.md`.
 
 ---
 

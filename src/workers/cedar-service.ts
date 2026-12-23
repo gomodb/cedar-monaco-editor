@@ -1,4 +1,4 @@
-import type { CedarEditorDiagnostic, CedarJsonEditorMode, SchemaInput } from '../types';
+import type { CedarEditorDiagnostic, CedarJsonEditorMode, SchemaInput } from '../types.js';
 import type {
   CedarWorkerRequest,
   CedarWorkerResponse,
@@ -8,7 +8,7 @@ import type {
   ValidateJsonResponse,
   ValidatePolicyResponse,
   ValidateSchemaResponse,
-} from './cedar.protocol';
+} from './cedar.protocol.js';
 
 export interface CedarWorkerServiceOptions {
   /** Creates the single shared Worker; called lazily on first connect/request. */
@@ -151,6 +151,18 @@ export class CedarWorkerService {
     this.listeners.clear();
   }
 
+  /**
+   * Retries a failed/new worker without remounting the provider. If the worker
+   * is already ready this is a no-op; otherwise the previous worker (if any) is
+   * terminated, failed requests fail open, and a fresh worker is initialized.
+   */
+  async retry(): Promise<boolean> {
+    if (this.disposed) return false;
+    if (this.initState === 'ready' && this.worker) return true;
+    this.reset();
+    return this.connect();
+  }
+
   private request<Response extends CedarWorkerResponse, Result>(
     createMessage: (id: number) => CedarWorkerRequest,
     responseType: Response['type'],
@@ -228,6 +240,22 @@ export class CedarWorkerService {
     } catch (error) {
       this.fail(new Error(`Failed to initialize Cedar worker: ${String(error)}`), worker);
     }
+  }
+
+  private reset(): void {
+    this.clearInitTimer();
+    this.failOpen();
+    const worker = this.worker;
+    this.worker = null;
+    this.initState = 'idle';
+    this.isReady = false;
+    this.error = null;
+    this.cedarVersion = '';
+    if (worker) {
+      this.detachHandlers(worker);
+      worker.terminate();
+    }
+    this.notify();
   }
 
   private handleMessage(message: CedarWorkerResponse): void {
