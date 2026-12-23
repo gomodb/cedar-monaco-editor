@@ -5,4 +5,8 @@ dist
 .DS_Store
 test-results/
 test-results-prod/
+test-results-frameworks/
+.next/
+next-env.d.ts
+*.tsbuildinfo
 playwright-report/

@@ -1,0 +1,29 @@
+{
+  "name": "@gomodb/cedar-monaco-editor-webpack-example",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "build": "webpack --config webpack.config.mjs",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@cedar-policy/cedar-wasm": "^4.16.0",
+    "@gomodb/cedar-monaco-editor": "workspace:*",
+    "monaco-editor": "^0.58.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@swc/core": "^1.16.32",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "css-loader": "^7.1.5",
+    "style-loader": "^4.0.0",
+    "swc-loader": "^0.2.7",
+    "typescript": "~6.0.3",
+    "webpack": "^5.114.2",
+    "webpack-cli": "^7.3.3"
+  }
+}

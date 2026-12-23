@@ -52,6 +52,13 @@ jobs:
       # unused TS/CSS/HTML language workers and defeat tree-shaking.
       - name: Check example bundle uses tree-shaken Monaco workers
         run: pnpm check:bundle
+      # Framework smoke fixtures consume the local package from dist too.
+      # Next.js uses the App Router with Turbopack; Webpack 5 uses a minimal
+      # production config with worker chunks and the Cedar WASM asset.
+      - name: Build framework fixtures (Next.js + Webpack 5)
+        run: pnpm framework:build
+      - name: Typecheck framework fixtures
+        run: pnpm framework:typecheck
       # Browser E2E runs against the example Vite dev server (port 5199).
       # The root build above supplies the local package that the example imports.
       - name: Cache Playwright browsers
@@ -61,6 +68,8 @@ jobs:
           key: ${{ runner.os }}-playwright-${{ hashFiles('pnpm-lock.yaml') }}
       - name: Install Playwright Chromium
         run: pnpm exec playwright install --with-deps chromium
+      - name: Run framework smoke E2E tests
+        run: pnpm test:e2e:frameworks
       - name: Run browser E2E tests
         run: pnpm test:e2e
       # Production-build E2E runs against `vite preview` of the example build

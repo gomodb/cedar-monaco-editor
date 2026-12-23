@@ -19,7 +19,9 @@ export default defineConfig({
   testDir: './e2e',
   // Production-build specs live under e2e/production and are run by
   // playwright.prod.config.ts (`pnpm test:e2e:prod`) against `vite preview`.
-  testIgnore: ['production/**'],
+  // Framework fixture smoke tests live under e2e/frameworks and run via
+  // playwright.frameworks.config.ts (`pnpm test:e2e:frameworks`).
+  testIgnore: ['production/**', 'frameworks/**'],
   outputDir: 'test-results',
   timeout: 90_000,
   expect: {

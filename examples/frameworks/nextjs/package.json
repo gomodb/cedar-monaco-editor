@@ -1,0 +1,26 @@
+{
+  "name": "@gomodb/cedar-monaco-editor-nextjs-example",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@cedar-policy/cedar-wasm": "^4.16.0",
+    "@gomodb/cedar-monaco-editor": "workspace:*",
+    "monaco-editor": "^0.58.0",
+    "next": "^16.5.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "typescript": "~6.0.3"
+  }
+}

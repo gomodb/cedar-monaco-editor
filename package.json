@@ -65,7 +65,10 @@
     "test": "vitest run",
     "test:e2e": "playwright test",
     "test:e2e:prod": "playwright test --config playwright.prod.config.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "framework:typecheck": "pnpm --dir examples/frameworks/nextjs typecheck && pnpm --dir examples/frameworks/webpack typecheck",
+    "framework:build": "pnpm --dir examples/frameworks/nextjs build && pnpm --dir examples/frameworks/webpack build",
+    "test:e2e:frameworks": "playwright test --config playwright.frameworks.config.ts"
   },
   "peerDependencies": {
     "@cedar-policy/cedar-wasm": "^4.16.0",

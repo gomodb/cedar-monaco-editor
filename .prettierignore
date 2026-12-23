@@ -7,7 +7,11 @@ coverage
 playwright-report
 test-results
 test-results-prod
+test-results-frameworks
 *.tgz
+.next
+next-env.d.ts
+*.tsbuildinfo
 
 # Generated / package-manager files
 pnpm-lock.yaml

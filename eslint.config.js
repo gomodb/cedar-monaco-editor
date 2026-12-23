@@ -18,6 +18,12 @@ export default defineConfig([
     'playwright-report',
     'test-results',
     'test-results-prod',
+    'test-results-frameworks',
+    '**/.next/**',
+    'examples/frameworks/**/node_modules',
+    'examples/frameworks/**/dist',
+    '**/next-env.d.ts',
+    '**/*.tsbuildinfo',
     '*.tgz',
   ]),
   {
