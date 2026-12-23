@@ -53,6 +53,7 @@ describe('Cedar completion context', () => {
         {
           kind: 'attribute',
           base: 'principal',
+          path: [],
         },
       ],
       [
@@ -60,6 +61,7 @@ describe('Cedar completion context', () => {
         {
           kind: 'attribute',
           base: 'context',
+          path: [],
         },
       ],
       [
@@ -67,6 +69,7 @@ describe('Cedar completion context', () => {
         {
           kind: 'attribute',
           base: 'principal',
+          path: [],
         },
       ],
       [
@@ -74,6 +77,31 @@ describe('Cedar completion context', () => {
         {
           kind: 'attribute',
           base: 'resource',
+          path: ['caption'],
+        },
+      ],
+      [
+        'permit(principal, action, resource) when { context.photo.‸',
+        {
+          kind: 'attribute',
+          base: 'context',
+          path: ['photo'],
+        },
+      ],
+      [
+        'permit(principal, action, resource) when { principal.flags.‸',
+        {
+          kind: 'attribute',
+          base: 'principal',
+          path: ['flags'],
+        },
+      ],
+      [
+        'permit(principal, action, resource) when { principal.flags has ‸',
+        {
+          kind: 'attribute',
+          base: 'principal',
+          path: ['flags'],
         },
       ],
     ];
@@ -137,6 +165,7 @@ describe('Cedar hover targets', () => {
     expect(attr).toMatchObject({
       kind: 'attribute',
       base: 'principal',
+      path: ['department'],
       name: 'department',
     });
     expect(attrLine.slice(attr!.start, attr!.end)).toBe('department');
@@ -144,6 +173,16 @@ describe('Cedar hover targets', () => {
     const identLine = '  principal is App::User';
     const ident = getCedarHoverTarget(identLine, identLine.indexOf('User') + 1);
     expect(ident).toMatchObject({ kind: 'identifier', name: 'App::User' });
+
+    const nestedLine = '  context.photo.file_size > 0,';
+    const nested = getCedarHoverTarget(nestedLine, nestedLine.indexOf('file_size') + 1);
+    expect(nested).toMatchObject({
+      kind: 'attribute',
+      base: 'context',
+      path: ['photo', 'file_size'],
+      name: 'file_size',
+    });
+    expect(nestedLine.slice(nested!.start, nested!.end)).toBe('file_size');
   });
 
   it('ignores hover targets in comments and non-action strings', () => {

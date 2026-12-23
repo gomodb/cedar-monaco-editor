@@ -150,6 +150,69 @@ describe('Cedar JSON editor completions', () => {
     );
   });
 
+  it('suggests nested context and entity attribute keys from record/common types', () => {
+    const nestedModel = normalizeCedarSchema({
+      App: {
+        commonTypes: {
+          Person: {
+            type: 'Record',
+            attributes: {
+              name: { type: 'String' },
+              profile: {
+                type: 'Record',
+                attributes: { bio: { type: 'String' } },
+              },
+            },
+          },
+          Ctx: {
+            type: 'Record',
+            attributes: {
+              auth: { type: 'Boolean' },
+              photo: {
+                type: 'Record',
+                attributes: { file_size: { type: 'Long' } },
+              },
+            },
+          },
+        },
+        entityTypes: {
+          User: { shape: { type: 'Person' } },
+        },
+        actions: {
+          read: {
+            appliesTo: {
+              principalTypes: ['User'],
+              resourceTypes: [],
+              context: { type: 'Ctx' },
+            },
+          },
+        },
+      },
+    });
+    const contextMode = {
+      type: 'context' as const,
+      action: { actionType: 'App::Action', id: 'read' },
+    };
+    expect(labels(completions(contextMode, '{"photo":{"‸', nestedModel))).toEqual(['file_size']);
+    expect(labels(completions(contextMode, '{"photo":{"file_size":1,"‸', nestedModel))).toEqual([]);
+
+    const entityMode = { type: 'entities' as const };
+    expect(
+      labels(
+        completions(entityMode, '[{"uid":{"type":"App::User"},"attrs":{"profile":{"‸', nestedModel),
+      ),
+    ).toEqual(['bio']);
+    expect(
+      labels(
+        completions(
+          entityMode,
+          '[{"uid":{"type":"App::User"},"attrs":{"profile":{"bio":"x","‸',
+          nestedModel,
+        ),
+      ),
+    ).toEqual([]);
+  });
+
   it('returns no suggestions for plain JSON mode or non-key positions', () => {
     expect(completions({ type: 'json' }, '{ "‸')).toEqual([]);
     expect(

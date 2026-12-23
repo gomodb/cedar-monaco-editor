@@ -20,7 +20,7 @@ export type CedarCompletionContext =
   | { kind: 'scope-variable' }
   | { kind: 'entity-type' }
   | { kind: 'action'; inString: boolean; actionType?: string }
-  | { kind: 'attribute'; base: CedarAttributeBase | null }
+  | { kind: 'attribute'; base: CedarAttributeBase | null; path: string[] }
   | { kind: 'expression' };
 
 export type CedarHoverTarget =
@@ -34,6 +34,8 @@ export type CedarHoverTarget =
   | {
       kind: 'attribute';
       base: CedarAttributeBase | null;
+      /** Attribute segments from the root variable, e.g. `['photo', 'file_size']`. */
+      path: string[];
       name: string;
       start: number;
       end: number;
@@ -208,6 +210,23 @@ function findVariableBefore(tokens: LexToken[], endIndex: number): CedarAttribut
   return null;
 }
 
+function attributeSegments(tokens: LexToken[], endIndex = tokens.length): string[] {
+  let baseIndex = -1;
+  for (let index = endIndex - 1; index >= 0; index -= 1) {
+    if (isVariableToken(tokens[index])) {
+      baseIndex = index;
+      break;
+    }
+  }
+  if (baseIndex === -1) return [];
+  const segments: string[] = [];
+  for (let index = baseIndex + 1; index < endIndex; index += 1) {
+    const token = tokens[index];
+    if (token.type === 'ident') segments.push(token.value);
+  }
+  return segments;
+}
+
 function findAttributeBase(tokens: LexToken[]): CedarAttributeBase | null {
   let index = tokens.length - 1;
   while (index >= 0) {
@@ -282,14 +301,15 @@ export function getCedarCompletionContext(text: string, offset: number): CedarCo
   const previous = lastToken(contextTokens);
 
   if (previous?.type === 'punct' && previous.value === '.') {
-    return { kind: 'attribute', base: findAttributeBase(contextTokens.slice(0, -1)) };
+    const beforeDot = contextTokens.slice(0, -1);
+    const base = findAttributeBase(beforeDot);
+    return { kind: 'attribute', base, path: attributeSegments(beforeDot) };
   }
 
   if (previous?.type === 'ident' && previous.value === 'has') {
-    return {
-      kind: 'attribute',
-      base: findVariableBefore(contextTokens, contextTokens.length - 2),
-    };
+    const beforeHas = contextTokens.slice(0, -1);
+    const base = findVariableBefore(contextTokens, contextTokens.length - 2);
+    return { kind: 'attribute', base, path: attributeSegments(beforeHas) };
   }
 
   if (previous?.type === 'ident' && previous.value === 'is') {
@@ -428,17 +448,22 @@ export function getCedarHoverTarget(lineText: string, column: number): CedarHove
     if (offset < fullStart || offset > fullEnd) continue;
     const chainStart = fullStart + match[1].length;
     if (offset <= chainStart) continue;
-    const attributeMatch = /\.(\w+)$/.exec(match[0]);
-    if (!attributeMatch) continue;
-    const attributeStart = fullEnd - attributeMatch[1].length;
-    if (offset < attributeStart) continue;
-    return {
-      kind: 'attribute',
-      base: match[1] as CedarAttributeBase,
-      name: attributeMatch[1],
-      start: attributeStart,
-      end: fullEnd,
-    };
+    const path: string[] = [];
+    for (const segment of match[2].matchAll(/\.(\w+)/g)) {
+      const segmentStart = chainStart + (segment.index ?? 0) + 1;
+      const segmentEnd = segmentStart + segment[1].length;
+      path.push(segment[1]);
+      if (offset >= segmentStart && offset <= segmentEnd) {
+        return {
+          kind: 'attribute',
+          base: match[1] as CedarAttributeBase,
+          path: [...path],
+          name: segment[1],
+          start: segmentStart,
+          end: segmentEnd,
+        };
+      }
+    }
   }
 
   for (const match of lineText.matchAll(/(?:[A-Za-z_]\w*::)*[A-Za-z_]\w*/g)) {

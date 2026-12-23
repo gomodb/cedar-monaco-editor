@@ -16,6 +16,12 @@ export const SCHEMA_KEYWORDS: SchemaKeywordInfo[] = [
     documentation: 'Declares an entity type with an optional parent list, attributes, and tags.',
   },
   {
+    label: 'external',
+    detail: 'external declaration',
+    documentation:
+      'Declares an entity type or action without a definition; resolved by schema linking.',
+  },
+  {
     label: 'action',
     detail: 'action declaration',
     documentation: 'Declares an action and its appliesTo principal/resource/context specification.',
@@ -70,6 +76,26 @@ export const SCHEMA_TYPE_KEYWORDS: SchemaKeywordInfo[] = [
   { label: 'Record', detail: 'Cedar type', documentation: 'Cedar record type.' },
   { label: 'Entity', detail: 'Cedar type', documentation: 'Cedar entity reference type.' },
   { label: 'Extension', detail: 'Cedar type', documentation: 'Cedar extension type.' },
+  {
+    label: 'ipaddr',
+    detail: 'Cedar extension type',
+    documentation: 'Cedar IP address extension type.',
+  },
+  {
+    label: 'decimal',
+    detail: 'Cedar extension type',
+    documentation: 'Cedar fixed-point decimal extension type.',
+  },
+  {
+    label: 'datetime',
+    detail: 'Cedar extension type',
+    documentation: 'Cedar datetime extension type.',
+  },
+  {
+    label: 'duration',
+    detail: 'Cedar extension type',
+    documentation: 'Cedar duration extension type.',
+  },
 ];
 
 export const KEYWORD_DOCS = new Map<string, string>([

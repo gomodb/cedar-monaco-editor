@@ -8,6 +8,7 @@ import {
   type CedarSchemaModel,
   findAction,
   findEntityType,
+  findNestedAttributes,
   getAllEntityAttributes,
   getContextAttributes,
   type SchemaAttributeInfo,
@@ -231,14 +232,19 @@ function entityModeItems(
   if (isUidObjectPath(context.path)) {
     return structuralKeys(UID_KEYS, context, range, kinds);
   }
-  if (context.path.length === 2 && context.path[1] === 'attrs') {
+  if (context.path.length >= 2 && context.path[1] === 'attrs') {
     const entityType = currentEntityType(text, context);
     const entity = entityType && schemaModel ? findEntityType(schemaModel, entityType) : undefined;
-    if (entity) {
-      return attributeKeys(entity.attributes, context, range, kinds);
-    }
-    if (schemaModel) {
-      return attributeKeys(getAllEntityAttributes(schemaModel), context, range, kinds);
+    const topLevel = entity
+      ? entity.attributes
+      : schemaModel
+        ? getAllEntityAttributes(schemaModel)
+        : null;
+    if (topLevel) {
+      const nestedPath = context.path.slice(2);
+      const attributes =
+        nestedPath.length === 0 ? topLevel : findNestedAttributes(topLevel, nestedPath);
+      if (attributes) return attributeKeys(attributes, context, range, kinds);
     }
   }
   return [];
@@ -284,8 +290,11 @@ export function buildJsonCompletions(options: {
 
   switch (mode.type) {
     case 'context': {
-      if (context.kind !== 'key' || context.path.length !== 0) return [];
-      return attributeKeys(contextModeAttributes(schemaModel, mode), context, range, kinds);
+      if (context.kind !== 'key') return [];
+      const topLevel = contextModeAttributes(schemaModel, mode);
+      const attributes =
+        context.path.length === 0 ? topLevel : findNestedAttributes(topLevel, context.path);
+      return attributes ? attributeKeys(attributes, context, range, kinds) : [];
     }
     case 'entities':
       return entityModeItems(context, schemaModel, text, range, kinds);

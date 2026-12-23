@@ -22,10 +22,31 @@ const DEFAULT_JSON_SCHEMA = JSON.stringify(
               attributes: {
                 attrLong: { type: 'Long' },
                 attrString: { type: 'String' },
+                meta: {
+                  type: 'Record',
+                  attributes: {
+                    photo: {
+                      type: 'Record',
+                      attributes: { file_size: { type: 'Long' } },
+                    },
+                  },
+                },
               },
             },
             principalTypes: ['User'],
             resourceTypes: ['T1', 'T2'],
+          },
+        },
+      },
+      commonTypes: {
+        Profile: {
+          type: 'Record',
+          attributes: {
+            department: { type: 'String' },
+            address: {
+              type: 'Record',
+              attributes: { city: { type: 'String' } },
+            },
           },
         },
       },
@@ -34,7 +55,7 @@ const DEFAULT_JSON_SCHEMA = JSON.stringify(
         T2: { memberOfTypes: [], shape: { type: 'Record', attributes: {} } },
         User: {
           memberOfTypes: [],
-          shape: { type: 'Record', attributes: { department: { type: 'String' } } },
+          shape: { type: 'Profile' },
         },
       },
     },
@@ -44,28 +65,51 @@ const DEFAULT_JSON_SCHEMA = JSON.stringify(
 );
 
 const DEFAULT_CEDAR_SCHEMA = `namespace App {
+  type Ctx = {
+    attrLong: Long,
+    attrString: String,
+    meta: {
+      photo: {
+        file_size: Long,
+      },
+    },
+  };
   entity T1 {};
   entity T2 {};
   entity User {
     department: String,
+    address: {
+      city: String,
+    },
   };
   action "read" appliesTo {
     principal: User,
     resource: [T1, T2],
-    context: {
-      attrLong: Long,
-      attrString: String,
-    },
+    context: Ctx,
   };
 }`;
 
 const DEFAULT_ENTITIES = JSON.stringify(
-  [{ uid: { type: 'App::User', id: 'alice' }, attrs: { department: 'Engineering' }, parents: [] }],
+  [
+    {
+      uid: { type: 'App::User', id: 'alice' },
+      attrs: { department: 'Engineering', address: { city: 'Seattle' } },
+      parents: [],
+    },
+  ],
   null,
   2,
 );
 
-const DEFAULT_CONTEXT = JSON.stringify({ attrLong: 55, attrString: 'aadf' }, null, 2);
+const DEFAULT_CONTEXT = JSON.stringify(
+  {
+    attrLong: 55,
+    attrString: 'aadf',
+    meta: { photo: { file_size: 1024 } },
+  },
+  null,
+  2,
+);
 
 function DiagnosticsPanel({ diagnostics }: { diagnostics: CedarEditorDiagnostic[] }) {
   if (diagnostics.length === 0) {

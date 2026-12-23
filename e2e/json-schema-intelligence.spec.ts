@@ -13,6 +13,13 @@ test.describe('schema-aware JSON and Cedar schema editing', () => {
     await expect(
       page.locator('.suggest-widget .monaco-list-row').filter({ hasText: 'attrLong' }).first(),
     ).toBeVisible();
+
+    await page.keyboard.press('Escape');
+    await pasteEditorContent(page, wrapper, '{"meta":{"photo":{"');
+    await page.keyboard.press('Control+Space');
+    await expect(
+      page.locator('.suggest-widget .monaco-list-row').filter({ hasText: 'file_size' }).first(),
+    ).toBeVisible();
   });
 
   test('completes entity attribute keys from uid.type', async ({ page }) => {
@@ -25,6 +32,13 @@ test.describe('schema-aware JSON and Cedar schema editing', () => {
     await page.keyboard.press('Control+Space');
     await expect(
       page.locator('.suggest-widget .monaco-list-row').filter({ hasText: 'department' }).first(),
+    ).toBeVisible();
+
+    await page.keyboard.press('Escape');
+    await pasteEditorContent(page, wrapper, '[{"uid":{"type":"App::User"},"attrs":{"address":{');
+    await page.keyboard.press('Control+Space');
+    await expect(
+      page.locator('.suggest-widget .monaco-list-row').filter({ hasText: 'city' }).first(),
     ).toBeVisible();
   });
 

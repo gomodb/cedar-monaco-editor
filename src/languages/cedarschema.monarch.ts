@@ -24,7 +24,20 @@ export const cedarSchemaLanguageConfig: languages.LanguageConfiguration = {
 };
 
 export const cedarSchemaMonarchLanguage: languages.IMonarchLanguage = {
-  keywords: ['namespace', 'type', 'entity', 'action', 'appliesTo', 'in', 'enum', 'tags'],
+  keywords: [
+    'namespace',
+    'type',
+    'entity',
+    'action',
+    'appliesTo',
+    'in',
+    'enum',
+    'tags',
+    'external',
+    'principal',
+    'resource',
+    'context',
+  ],
 
   typeKeywords: ['Long', 'String', 'Bool', 'Set', 'Record', 'Entity', 'Extension'],
 
@@ -40,6 +53,9 @@ export const cedarSchemaMonarchLanguage: languages.IMonarchLanguage = {
 
       // properties (identifier followed by optional ? then : but not ::)
       [/[_a-zA-Z][_a-zA-Z0-9]*(?=\??\s*:(?!:))/, 'variable.property'],
+
+      // built-in extension type names
+      [/\b(?:ipaddr|decimal|datetime|duration)\b/, 'type.identifier'],
 
       // identifiers and keywords
       [

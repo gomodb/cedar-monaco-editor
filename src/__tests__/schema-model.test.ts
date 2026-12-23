@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 
 import {
   findAction,
+  findAttributeAtPath,
   findEntityType,
+  findNestedAttributes,
   getContextAttributes,
   getEntityAttributes,
   normalizeCedarSchema,
@@ -55,14 +57,14 @@ const rawSchema = {
           principalTypes: ['User'],
           resourceTypes: ['Photo'],
         },
-        memberOf: [{ type: 'Action', id: 'read' }],
+        memberOf: [{ id: 'read' }],
       },
       admin: {
         appliesTo: {
           principalTypes: [],
           resourceTypes: [],
         },
-        memberOf: [{ type: 'Action', id: 'write' }],
+        memberOf: [{ id: 'write' }],
       },
     },
   },
@@ -87,7 +89,7 @@ describe('Cedar schema model', () => {
       tags: 'String',
       annotations: { note: 'A user' },
     });
-    expect(user?.attributes).toEqual([
+    expect(user?.attributes).toMatchObject([
       { name: 'age', type: 'Long', required: true, annotations: undefined },
       {
         name: 'department',
@@ -110,7 +112,7 @@ describe('Cedar schema model', () => {
       resourceTypes: ['App::Photo'],
       annotations: { doc: 'Read photos' },
     });
-    expect(read?.contextAttributes).toEqual([
+    expect(read?.contextAttributes).toMatchObject([
       { name: 'attrLong', type: 'Long', required: true, annotations: undefined },
     ]);
     expect(findAction(model, 'Action', 'read')).toBe(read);
@@ -163,5 +165,183 @@ describe('Cedar schema model', () => {
     expect(getContextAttributes(model, []).map((attribute) => attribute.name)).toEqual([
       'attrLong',
     ]);
+  });
+
+  it('resolves common types as entity shapes/context and exposes nested record attributes', () => {
+    const nestedModel = normalizeCedarSchema({
+      App: {
+        commonTypes: {
+          Person: {
+            type: 'Record',
+            attributes: {
+              name: { type: 'String' },
+              address: {
+                type: 'Record',
+                attributes: { city: { type: 'String' } },
+              },
+            },
+          },
+          ReusedContext: {
+            type: 'Record',
+            attributes: {
+              auth: { type: 'Boolean' },
+              meta: {
+                type: 'Record',
+                attributes: {
+                  photo: {
+                    type: 'Record',
+                    attributes: { file_size: { type: 'Long' } },
+                  },
+                },
+              },
+            },
+          },
+        },
+        entityTypes: {
+          Employee: { shape: { type: 'Person' } },
+          User: {
+            shape: {
+              type: 'Record',
+              attributes: {
+                profile: { type: 'Person' },
+                extra: {
+                  type: 'Record',
+                  attributes: {
+                    flags: {
+                      type: 'Record',
+                      attributes: { active: { type: 'Boolean' } },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+        actions: {
+          view: {
+            appliesTo: {
+              principalTypes: ['Employee'],
+              resourceTypes: ['User'],
+              context: { type: 'ReusedContext' },
+            },
+          },
+        },
+      },
+    });
+
+    const employee = findEntityType(nestedModel, 'App::Employee');
+    expect(employee?.attributes.map((attribute) => attribute.name)).toEqual(['address', 'name']);
+    expect(employee?.attributes[0].type).toContain('Record { city: String }');
+    expect(
+      findNestedAttributes(employee?.attributes ?? [], ['address'])?.map(
+        (attribute) => attribute.name,
+      ),
+    ).toEqual(['city']);
+    expect(findAttributeAtPath(employee?.attributes ?? [], ['address', 'city'])?.type).toBe(
+      'String',
+    );
+
+    const user = findEntityType(nestedModel, 'App::User');
+    expect(
+      findNestedAttributes(user?.attributes ?? [], ['profile'])?.map((attribute) => attribute.name),
+    ).toEqual(['address', 'name']);
+    expect(findAttributeAtPath(user?.attributes ?? [], ['extra', 'flags', 'active'])?.type).toBe(
+      'Boolean',
+    );
+    expect(findNestedAttributes(user?.attributes ?? [], ['missing'])).toBeNull();
+
+    const view = findAction(nestedModel, 'App::Action', 'view');
+    expect(view?.contextAttributes.map((attribute) => attribute.name)).toEqual(['auth', 'meta']);
+    expect(
+      findNestedAttributes(view?.contextAttributes ?? [], ['meta', 'photo'])?.map(
+        (attribute) => attribute.name,
+      ),
+    ).toEqual(['file_size']);
+
+    const entityOrCommon = normalizeCedarSchema({
+      App: {
+        commonTypes: {
+          Person: { type: 'Record', attributes: { age: { type: 'Long' } } },
+        },
+        entityTypes: {
+          Employee: { shape: { type: 'EntityOrCommon', name: 'Person' } },
+          Unknown: { shape: { type: 'EntityOrCommon', name: 'Missing' } },
+        },
+        actions: {},
+      },
+    });
+    expect(
+      findEntityType(entityOrCommon, 'App::Employee')?.attributes.map(
+        (attribute) => attribute.name,
+      ),
+    ).toEqual(['age']);
+    expect(findEntityType(entityOrCommon, 'App::Unknown')?.attributes).toEqual([]);
+  });
+
+  it('resolves unqualified root entity types and action types from namespaces', () => {
+    const model = normalizeCedarSchema({
+      '': {
+        entityTypes: {
+          User: {
+            shape: {
+              type: 'Record',
+              attributes: { department: { type: 'String' } },
+            },
+          },
+          Group: { shape: { type: 'Record', attributes: {} } },
+        },
+        actions: {
+          rootGroup: {
+            appliesTo: { principalTypes: ['User'], resourceTypes: ['Group'] },
+          },
+        },
+      },
+      App: {
+        entityTypes: {
+          Photo: {
+            memberOfTypes: ['Group'],
+            shape: { type: 'Record', attributes: {} },
+          },
+          Profile: {
+            shape: {
+              type: 'Record',
+              attributes: { owner: { type: 'Entity', name: 'User' } },
+            },
+          },
+        },
+        actions: {
+          read: {
+            memberOf: [{ type: 'Action', id: 'rootGroup' }],
+            appliesTo: {
+              principalTypes: ['User'],
+              resourceTypes: ['Photo'],
+            },
+          },
+          write: {
+            memberOf: [{ id: 'read' }],
+            appliesTo: {
+              principalTypes: ['User'],
+              resourceTypes: ['Photo'],
+            },
+          },
+        },
+      },
+    });
+
+    expect(findEntityType(model, 'App::Photo')?.memberOfTypes).toEqual(['Group']);
+    expect(findEntityType(model, 'App::Profile')?.attributes[0].type).toBe('User');
+    const read = findAction(model, 'App::Action', 'read');
+    expect(read?.principalTypes).toEqual(['User']);
+    expect(read?.resourceTypes).toEqual(['App::Photo']);
+    expect(read?.memberOf).toEqual(['Action::"rootGroup"']);
+    expect(findAction(model, 'App::Action', 'write')?.memberOf).toEqual(['App::Action::"read"']);
+    expect(
+      getEntityAttributes(model, read ? [read] : [], 'principal').map(
+        (attribute) => attribute.name,
+      ),
+    ).toEqual(['department']);
+    const rootGroup = findAction(model, 'Action', 'rootGroup');
+    expect(rootGroup?.principalTypes).toEqual(['User']);
+    expect(rootGroup?.resourceTypes).toEqual(['Group']);
   });
 });

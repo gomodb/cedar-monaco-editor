@@ -1,5 +1,30 @@
 # Changelog
 
+## Unreleased
+
+Post-0.6.0 schema-intelligence follow-up; the current published release remains **0.6.0**. No breaking changes.
+
+### Added
+
+- Structured schema type resolver (`src/languages/schema-types.ts`) with `CedarTypeInfo` (primitive, entity, extension, common, set, record, unknown), namespace-qualified common-type resolution with a cycle guard, Cedar disambiguation priority (common > entity > primitive/extension), nested record attributes, `typeInfo` on `SchemaAttributeInfo`, and helpers `recordAttributes`, `findNestedAttributes`, and `findAttributeAtPath`; `schema-model.ts` imports and re-exports the resolver and types.
+- Nested attribute paths in policy completion and hover (`principal.flags.`, `context.photo.`, nested `has` checks, and hover for e.g. `context.photo.file_size`), using the new path-aware schema resolver.
+- Nested attribute completion in `CedarJsonEditor`: `context` mode follows JSON object paths into nested context records/common types and `entities` mode follows nested `attrs` records/common entity shapes, while still filtering existing keys.
+- Schema-editor completion for the `external` keyword and extension types (`ipaddr`, `decimal`, `datetime`, `duration`); the Cedarschema Monarch tokenizer highlights `external`, `principal`, `resource`, and `context` as keywords and extension type names as type identifiers.
+- Example schema expanded to exercise these constructs: JSON common type `Profile` as `User` shape with nested `address.city` and context `meta.photo.file_size`, plus Cedar-format common type `Ctx` as action context with nested `address.city`; E2E assertions cover nested policy, JSON context, and JSON entities completion (no new Playwright test count).
+
+### Fixed
+
+- Common types used as an entity `shape` or action `context` (including `EntityOrCommon`) now resolve their record attributes instead of returning none.
+- Unqualified entity type references inside namespaces now prefer the current namespace and fall back to the root namespace (for example, an `App` action with `principalTypes: ['User']` resolves root `User`, not `App::User`). This applies to entity `memberOfTypes`, action `principalTypes`/`resourceTypes`, `Entity`/`EntityOrCommon` resolution, and the default action `memberOf` type.
+- Action `memberOf` type semantics: an explicit unqualified `type: "Action"` resolves the root `Action` entity type, while omitting `type` uses the current namespace's action type, matching Cedar JSON schema semantics verified with `cedar-wasm`; the schema test fixture's `memberOf` entries were updated accordingly.
+
+### Changed
+
+- Example defaults were updated to remain valid with the new required nested fields: `DEFAULT_ENTITIES` includes `attrs.address.city` and `DEFAULT_CONTEXT` includes `meta.photo.file_size` (used by both the JSON and Cedar sample pages).
+- Unit tests increased to 78 (schema-model 5, cedar-context 6, schema-intelligence 6, json-intelligence 6, cedar-schema-intelligence 5, json-context 4, cedar-quick-fixes 5, smoke 2, SSR 4, worker-hooks 14, useCedar 7, adapter 14); Playwright remains 27 (19 dev, 2 framework, 2 Chromium production, 4 cross-browser).
+- Current unreleased build metrics: library 72.70 kB (18.92 kB gzip), worker 6.39 kB (2.07 kB gzip), example bundle 13 files / 9.48 MiB raw / 2.81 MiB gzip, package tarball 36 files. The 0.6.0 release build was 68.43 kB (17.90 kB gzip) with a 35-file tarball.
+- Scope/remaining gaps: current release remains 0.6.0; this follow-up is unreleased. Remaining gaps are external/schema linking, enum/tags, schema-symbol hover, JSON schema-mode name/action-id inference, and schema quick fixes.
+
 ## 0.6.0
 
 0.6.0 is a minor release with no breaking changes from 0.5.1.

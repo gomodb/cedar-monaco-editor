@@ -1,5 +1,5 @@
 import { expect, test } from './fixtures';
-import { expectMonacoReady, replaceEditorContent } from './helpers';
+import { expectMonacoReady, pasteEditorContent, replaceEditorContent } from './helpers';
 
 test.describe('schema-aware policy editing', () => {
   test('completes schema entity types and principal attributes', async ({ page }) => {
@@ -25,6 +25,17 @@ test.describe('schema-aware policy editing', () => {
     await expect(
       suggest.locator('.monaco-list-row').filter({ hasText: 'department' }).first(),
     ).toBeVisible();
+
+    await page.keyboard.press('Escape');
+    await pasteEditorContent(
+      page,
+      wrapper,
+      'permit(principal is App::User, action == App::Action::"read", resource) when { principal.address.',
+    );
+    await page.keyboard.press('Control+Space');
+    await expect(
+      suggest.locator('.monaco-list-row').filter({ hasText: 'city' }).first(),
+    ).toBeVisible();
   });
 
   test('converts Cedar-format schemas in the worker for completions', async ({ page }) => {
@@ -37,6 +48,17 @@ test.describe('schema-aware policy editing', () => {
     await page.keyboard.press('Control+Space');
     await expect(
       page.locator('.suggest-widget .monaco-list-row').filter({ hasText: 'App::User' }).first(),
+    ).toBeVisible();
+
+    await page.keyboard.press('Escape');
+    await pasteEditorContent(
+      page,
+      wrapper,
+      'permit(principal, action == App::Action::"read", resource) when { context.meta.photo.',
+    );
+    await page.keyboard.press('Control+Space');
+    await expect(
+      page.locator('.suggest-widget .monaco-list-row').filter({ hasText: 'file_size' }).first(),
     ).toBeVisible();
   });
 });

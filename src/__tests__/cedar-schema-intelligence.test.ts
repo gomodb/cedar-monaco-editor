@@ -38,14 +38,18 @@ function labels(textWithCursor: string): string[] {
 describe('Cedar schema editor completions', () => {
   it('offers keywords, types, and declared names in general positions', () => {
     const items = labels('entity User {}\ntype Department = String;\naction "read" {};\n‸');
-    expect(items).toEqual(expect.arrayContaining(['entity', 'type', 'appliesTo', 'String']));
+    expect(items).toEqual(
+      expect.arrayContaining(['entity', 'type', 'appliesTo', 'String', 'external', 'ipaddr']),
+    );
     expect(items).toEqual(expect.arrayContaining(['User', 'Department']));
     expect(labels('// entity Commented\n‸')).not.toContain('Commented');
   });
 
   it('offers types and declared names after a colon', () => {
     const items = labels('entity User { department: ‸');
-    expect(items).toEqual(expect.arrayContaining(['String', 'Long', 'Bool', 'Set']));
+    expect(items).toEqual(
+      expect.arrayContaining(['String', 'Long', 'Bool', 'Set', 'ipaddr', 'datetime']),
+    );
     expect(items).toEqual(expect.arrayContaining(['User']));
     expect(items).not.toContain('entity');
   });

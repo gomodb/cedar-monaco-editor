@@ -172,6 +172,81 @@ describe('Schema-aware policy hover', () => {
     expect(entityMarkdown).toContain('\\<script\\>');
   });
 
+  it('completes and documents nested record/common-type attributes', () => {
+    const nestedModel = normalizeCedarSchema({
+      App: {
+        commonTypes: {
+          Ctx: {
+            type: 'Record',
+            attributes: {
+              auth: { type: 'Boolean' },
+              photo: {
+                type: 'Record',
+                attributes: { file_size: { type: 'Long' } },
+              },
+            },
+          },
+        },
+        entityTypes: {
+          User: {
+            shape: {
+              type: 'Record',
+              attributes: {
+                profile: {
+                  type: 'Record',
+                  attributes: {
+                    address: {
+                      type: 'Record',
+                      attributes: { city: { type: 'String' } },
+                    },
+                    name: { type: 'String' },
+                  },
+                },
+              },
+            },
+          },
+          Photo: { shape: { type: 'Record', attributes: {} } },
+        },
+        actions: {
+          read: {
+            appliesTo: {
+              principalTypes: ['User'],
+              resourceTypes: ['Photo'],
+              context: { type: 'Ctx' },
+            },
+          },
+        },
+      },
+    });
+
+    const atPolicy = (textWithCursor: string) => {
+      const offset = textWithCursor.indexOf(MARKER);
+      const text = textWithCursor.replace(MARKER, '');
+      return buildPolicyCompletions(nestedModel, text, offset, range, kinds).map((item) =>
+        typeof item.label === 'string' ? item.label : item.label.label,
+      );
+    };
+
+    const prefix = 'permit(principal, action == App::Action::"read", resource) when { ';
+    expect(atPolicy(`${prefix}principal.profile.‸`)).toEqual(['address', 'name']);
+    expect(atPolicy(`${prefix}principal.profile.address.‸`)).toEqual(['city']);
+    expect(atPolicy(`${prefix}context.‸`)).toEqual(['auth', 'photo']);
+    expect(atPolicy(`${prefix}context.photo.‸`)).toEqual(['file_size']);
+    expect(atPolicy(`${prefix}principal.‸`)).toEqual(['profile']);
+
+    const policy = `${prefix}context.photo.file_size == 1 };`;
+    const hover = buildPolicyHover(
+      nestedModel,
+      policy,
+      policy.indexOf('file_size') + 3,
+      `when { context.photo.file_size == 1 };`,
+      1,
+      31,
+    );
+    expect(String(hover?.contents[0]?.value)).toContain('file_size');
+    expect(String(hover?.contents[0]?.value)).toContain('Long');
+  });
+
   it('returns null outside schema symbols', () => {
     expect(
       buildPolicyHover(model, 'permit(principal, action, resource);', 0, '  permit(', 1, 3),

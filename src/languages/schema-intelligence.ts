@@ -12,7 +12,9 @@ import { actionMarkdown, attributeMarkdown, entityMarkdown } from './schema-mark
 import {
   type CedarSchemaModel,
   findAction,
+  findAttributeAtPath,
   findEntityType,
+  findNestedAttributes,
   getAllAttributes,
   getContextAttributes,
   getEntityAttributes,
@@ -130,13 +132,17 @@ function attributeCandidates(
   text: string,
   offset: number,
   base: 'principal' | 'resource' | 'context' | null,
+  path: string[] = [],
 ): SchemaAttributeInfo[] {
   const actions = resolveActionScope(schemaModel, actionReferencesForText(text, offset));
-  if (base === 'context') return getContextAttributes(schemaModel, actions);
-  if (base === 'principal' || base === 'resource') {
-    return getEntityAttributes(schemaModel, actions, base);
-  }
-  return getAllAttributes(schemaModel);
+  const topLevel =
+    base === 'context'
+      ? getContextAttributes(schemaModel, actions)
+      : base === 'principal' || base === 'resource'
+        ? getEntityAttributes(schemaModel, actions, base)
+        : getAllAttributes(schemaModel);
+  if (path.length === 0) return topLevel;
+  return findNestedAttributes(topLevel, path) ?? [];
 }
 
 const POLICY_KEYWORDS: Array<{ label: string; detail: string }> = [
@@ -293,7 +299,7 @@ export function buildPolicyCompletions(
       });
     case 'attribute':
       return attributeItems(
-        attributeCandidates(schemaModel, text, offset, context.base),
+        attributeCandidates(schemaModel, text, offset, context.base, context.path),
         range,
         kinds,
       );
@@ -311,11 +317,9 @@ function resolveHoverAttribute(
   text: string,
   offset: number,
   base: 'principal' | 'resource' | 'context' | null,
-  name: string,
+  path: string[],
 ): SchemaAttributeInfo | undefined {
-  return attributeCandidates(schemaModel, text, offset, base).find(
-    (attribute) => attribute.name === name,
-  );
+  return findAttributeAtPath(attributeCandidates(schemaModel, text, offset, base), path);
 }
 
 /**
@@ -345,7 +349,7 @@ export function buildPolicyHover(
   }
 
   if (target.kind === 'attribute') {
-    const attribute = resolveHoverAttribute(schemaModel, text, offset, target.base, target.name);
+    const attribute = resolveHoverAttribute(schemaModel, text, offset, target.base, target.path);
     return attribute ? { contents: [{ value: attributeMarkdown(attribute) }], range } : null;
   }
 

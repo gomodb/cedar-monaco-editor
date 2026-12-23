@@ -1,69 +1,36 @@
 import type { SchemaInput } from '../types.js';
+import {
+  annotationsFrom,
+  asRecord,
+  asStringArray,
+  attributesFromShape,
+  type CedarActionInfo,
+  type CedarEntityInfo,
+  type CedarSchemaModel,
+  type CommonTypeDefinition,
+  displayType,
+  isRecord,
+  qualifyName,
+  resolveActionTypeName,
+  resolveEntityTypeName,
+  resolveType,
+  type SchemaAttributeInfo,
+  type TypeResolutionContext,
+  type UnknownRecord,
+} from './schema-types.js';
 
-export interface SchemaAttributeInfo {
-  name: string;
-  type: string;
-  required: boolean;
-  annotations?: Record<string, string>;
-}
+export type {
+  CedarActionInfo,
+  CedarEntityInfo,
+  CedarSchemaModel,
+  CedarTypeInfo,
+  SchemaAttributeInfo,
+} from './schema-types.js';
+export { findAttributeAtPath, findNestedAttributes, recordAttributes } from './schema-types.js';
 
-export interface CedarEntityInfo {
-  /** Fully qualified entity type name, e.g. `App::User` or `User`. */
-  name: string;
-  attributes: SchemaAttributeInfo[];
-  memberOfTypes: string[];
-  tags?: string;
-  enumValues?: string[];
-  annotations?: Record<string, string>;
-}
-
-export interface CedarActionInfo {
-  /** Action id, e.g. `read`. */
-  id: string;
-  /** Action entity type, e.g. `Action` or `App::Action`. */
-  actionType: string;
-  /** Full Cedar UID, e.g. `Action::"read"` or `App::Action::"read"`. */
-  fullName: string;
-  principalTypes: string[];
-  resourceTypes: string[];
-  contextAttributes: SchemaAttributeInfo[];
-  memberOf: string[];
-  annotations?: Record<string, string>;
-}
-
-export interface CedarSchemaModel {
-  entityTypes: CedarEntityInfo[];
-  actions: CedarActionInfo[];
-  namespaces: string[];
-}
-
-type UnknownRecord = Record<string, unknown>;
-
-function isRecord(value: unknown): value is UnknownRecord {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function asRecord(value: unknown): UnknownRecord {
-  return isRecord(value) ? value : {};
-}
-
-function asStringArray(value: unknown): string[] {
-  return Array.isArray(value)
-    ? value.filter((item): item is string => typeof item === 'string')
-    : [];
-}
-
-function annotationsFrom(value: unknown): Record<string, string> | undefined {
-  if (!isRecord(value)) return undefined;
-  const entries = Object.entries(value).filter(
-    (entry): entry is [string, string] => typeof entry[1] === 'string',
-  );
-  return entries.length > 0 ? Object.fromEntries(entries) : undefined;
-}
-
-function qualifyName(namespace: string, rawName: string): string {
-  if (!namespace || rawName.includes('::')) return rawName;
-  return `${namespace}::${rawName}`;
+interface NamespaceEntry {
+  namespace: string;
+  raw: UnknownRecord;
 }
 
 /** SchemaInput identity used by the worker/service schema cache. */
@@ -88,85 +55,6 @@ export function parseJsonSchemaInput(schema: SchemaInput): CedarSchemaModel | nu
   }
 }
 
-function describeType(
-  rawType: unknown,
-  namespace: string,
-  commonTypes: UnknownRecord,
-  entityNames: Set<string>,
-  seen = new Set<string>(),
-): string {
-  if (!isRecord(rawType)) return 'Unknown';
-  const type = typeof rawType.type === 'string' ? rawType.type : 'Unknown';
-
-  switch (type) {
-    case 'String':
-    case 'Long':
-    case 'Boolean':
-      return type;
-    case 'Entity':
-      return typeof rawType.name === 'string' ? qualifyName(namespace, rawType.name) : 'Entity';
-    case 'EntityOrCommon': {
-      if (typeof rawType.name !== 'string') return 'EntityOrCommon';
-      const common = commonTypes[rawType.name];
-      if (isRecord(common) && !seen.has(rawType.name)) {
-        const nextSeen = new Set(seen).add(rawType.name);
-        const resolved = describeType(common, namespace, commonTypes, entityNames, nextSeen);
-        return `${rawType.name} (${resolved})`;
-      }
-      return entityNames.has(qualifyName(namespace, rawType.name))
-        ? qualifyName(namespace, rawType.name)
-        : rawType.name;
-    }
-    case 'Set':
-      return `Set<${describeType(rawType.element, namespace, commonTypes, entityNames, seen)}>`;
-    case 'Record': {
-      const attributes = asRecord(rawType.attributes);
-      const fields = Object.entries(attributes).map(([name, field]) => {
-        const fieldRecord = asRecord(field);
-        const optional = fieldRecord.required === false ? '?' : '';
-        return `${name}${optional}: ${describeType(fieldRecord, namespace, commonTypes, entityNames, seen)}`;
-      });
-      return fields.length > 0 ? `Record { ${fields.join('; ')} }` : 'Record {}';
-    }
-    case 'Extension':
-      return typeof rawType.name === 'string' ? rawType.name : 'Extension';
-    default:
-      return type;
-  }
-}
-
-function attributesFromShape(
-  rawShape: unknown,
-  namespace: string,
-  commonTypes: UnknownRecord,
-  entityNames: Set<string>,
-): SchemaAttributeInfo[] {
-  if (!isRecord(rawShape)) return [];
-  let shape = rawShape;
-  if (shape.type === 'EntityOrCommon' && typeof shape.name === 'string') {
-    const common = commonTypes[shape.name];
-    if (isRecord(common)) shape = common;
-  }
-  if (shape.type !== 'Record') return [];
-  const attributes = asRecord(shape.attributes);
-  return Object.entries(attributes)
-    .map(([name, rawAttribute]) => {
-      const attribute = asRecord(rawAttribute);
-      return {
-        name,
-        type: describeType(attribute, namespace, commonTypes, entityNames),
-        required: attribute.required !== false,
-        annotations: annotationsFrom(attribute.annotations),
-      };
-    })
-    .sort((left, right) => left.name.localeCompare(right.name));
-}
-
-interface NamespaceEntry {
-  namespace: string;
-  raw: UnknownRecord;
-}
-
 function collectNamespaces(raw: unknown): NamespaceEntry[] {
   if (!isRecord(raw)) return [];
   if (isRecord(raw.entityTypes) || isRecord(raw.actions) || isRecord(raw.commonTypes)) {
@@ -187,25 +75,47 @@ function collectEntityNames(namespaces: NamespaceEntry[]): Set<string> {
   return names;
 }
 
+function collectActionTypes(namespaces: NamespaceEntry[]): Set<string> {
+  const actionTypes = new Set<string>();
+  for (const { namespace, raw } of namespaces) {
+    if (Object.keys(asRecord(raw.actions)).length > 0) {
+      actionTypes.add(qualifyName(namespace, 'Action'));
+    }
+  }
+  return actionTypes;
+}
+
+function collectCommonTypes(namespaces: NamespaceEntry[]): Map<string, CommonTypeDefinition> {
+  const commonTypes = new Map<string, CommonTypeDefinition>();
+  for (const { namespace, raw } of namespaces) {
+    for (const [name, definition] of Object.entries(asRecord(raw.commonTypes))) {
+      if (!isRecord(definition)) continue;
+      commonTypes.set(qualifyName(namespace, name), {
+        namespace,
+        raw: definition,
+      });
+    }
+  }
+  return commonTypes;
+}
+
 function normalizeEntity(
   namespace: string,
   name: string,
   rawEntity: unknown,
-  commonTypes: UnknownRecord,
-  entityNames: Set<string>,
+  context: TypeResolutionContext,
 ): CedarEntityInfo {
   const entity = asRecord(rawEntity);
   const enumValues = asStringArray(entity.enum);
-  const shape = entity.shape;
+  const tags =
+    entity.tags === undefined ? undefined : displayType(resolveType(entity.tags, context));
   return {
     name: qualifyName(namespace, name),
-    attributes:
-      enumValues.length > 0 ? [] : attributesFromShape(shape, namespace, commonTypes, entityNames),
-    memberOfTypes: asStringArray(entity.memberOfTypes).map((type) => qualifyName(namespace, type)),
-    tags:
-      entity.tags === undefined
-        ? undefined
-        : describeType(entity.tags, namespace, commonTypes, entityNames),
+    attributes: enumValues.length > 0 ? [] : attributesFromShape(entity.shape, context),
+    memberOfTypes: asStringArray(entity.memberOfTypes).map((type) =>
+      resolveEntityTypeName(type, context),
+    ),
+    tags,
     enumValues: enumValues.length > 0 ? enumValues : undefined,
     annotations: annotationsFrom(entity.annotations),
   };
@@ -215,8 +125,7 @@ function normalizeAction(
   namespace: string,
   id: string,
   rawAction: unknown,
-  commonTypes: UnknownRecord,
-  entityNames: Set<string>,
+  context: TypeResolutionContext,
 ): CedarActionInfo {
   const action = asRecord(rawAction);
   const appliesTo = asRecord(action.appliesTo);
@@ -225,10 +134,13 @@ function normalizeAction(
     .map((entry) => {
       const reference = asRecord(entry);
       if (typeof reference.id !== 'string') return null;
+      // An explicit unqualified `type` names the root `Action` entity type;
+      // omitting it means the current namespace's action type (JSON schema
+      // docs: omit `type` for same-namespace groups).
       const type =
         typeof reference.type === 'string'
-          ? qualifyName(namespace, reference.type)
-          : qualifyName(namespace, 'Action');
+          ? reference.type
+          : resolveActionTypeName('Action', context);
       return `${type}::"${reference.id}"`;
     })
     .filter((value): value is string => value !== null);
@@ -238,12 +150,12 @@ function normalizeAction(
     actionType,
     fullName: `${actionType}::"${id}"`,
     principalTypes: asStringArray(appliesTo.principalTypes).map((type) =>
-      qualifyName(namespace, type),
+      resolveEntityTypeName(type, context),
     ),
     resourceTypes: asStringArray(appliesTo.resourceTypes).map((type) =>
-      qualifyName(namespace, type),
+      resolveEntityTypeName(type, context),
     ),
-    contextAttributes: attributesFromShape(appliesTo.context, namespace, commonTypes, entityNames),
+    contextAttributes: attributesFromShape(appliesTo.context, context),
     memberOf,
     annotations: annotationsFrom(action.annotations),
   };
@@ -256,16 +168,23 @@ function normalizeAction(
 export function normalizeCedarSchema(raw: unknown): CedarSchemaModel {
   const namespaces = collectNamespaces(raw);
   const entityNames = collectEntityNames(namespaces);
+  const commonTypes = collectCommonTypes(namespaces);
+  const actionTypes = collectActionTypes(namespaces);
   const entityTypes: CedarEntityInfo[] = [];
   const actions: CedarActionInfo[] = [];
 
   for (const { namespace, raw: definition } of namespaces) {
-    const commonTypes = asRecord(definition.commonTypes);
+    const context: TypeResolutionContext = {
+      namespace,
+      commonTypes,
+      entityNames,
+      actionTypes,
+    };
     for (const [name, entity] of Object.entries(asRecord(definition.entityTypes))) {
-      entityTypes.push(normalizeEntity(namespace, name, entity, commonTypes, entityNames));
+      entityTypes.push(normalizeEntity(namespace, name, entity, context));
     }
     for (const [id, action] of Object.entries(asRecord(definition.actions))) {
-      actions.push(normalizeAction(namespace, id, action, commonTypes, entityNames));
+      actions.push(normalizeAction(namespace, id, action, context));
     }
   }
 
@@ -346,6 +265,7 @@ function mergeAttributes(attributes: SchemaAttributeInfo[]): SchemaAttributeInfo
       ...existing,
       type: [...types].join(' | '),
       required: existing.required && attribute.required,
+      typeInfo: existing.type === attribute.type ? existing.typeInfo : undefined,
     });
   }
   return [...merged.values()].sort((left, right) => left.name.localeCompare(right.name));
