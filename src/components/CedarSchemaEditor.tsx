@@ -3,6 +3,7 @@ import React, { useCallback, useEffect, useRef } from 'react';
 
 import { useCedarEditorHandle } from '../hooks/useCedarEditorHandle.js';
 import { useLatest } from '../hooks/useLatest.js';
+import { bindSchemaIntelligence } from '../languages/schema-intelligence.js';
 import { useOptionalCedarRuntime } from '../provider.js';
 import type { CedarEditorDiagnostic, CedarEditorHandle, MonacoApi } from '../types.js';
 import { MonacoEditor } from './MonacoEditor.js';
@@ -21,6 +22,8 @@ export interface CedarSchemaEditorProps {
   readOnly?: boolean;
   /** Debounce before validation runs; defaults to 300ms. */
   debounceMs?: number;
+  /** Enable Cedar schema language completion and keyword hover. Defaults to true. */
+  schemaIntelligence?: boolean;
   loadingText?: string;
   errorText?: string;
   options?: editor.IStandaloneEditorConstructionOptions;
@@ -40,6 +43,7 @@ export const CedarSchemaEditor: React.FC<CedarSchemaEditorProps> = ({
   ariaLabel,
   readOnly,
   debounceMs,
+  schemaIntelligence = true,
   loadingText,
   errorText,
   options,
@@ -57,6 +61,8 @@ export const CedarSchemaEditor: React.FC<CedarSchemaEditorProps> = ({
   const valueRef = useLatest(value);
   const onValidateRef = useLatest(onValidate);
   const onChangeRef = useLatest(onChange);
+  const schemaIntelligenceRef = useLatest(schemaIntelligence);
+  const runtimeRef = useLatest(runtime);
 
   const setMarkers = useCallback(
     (diagnostics: CedarEditorDiagnostic[]) => {
@@ -89,13 +95,28 @@ export const CedarSchemaEditor: React.FC<CedarSchemaEditorProps> = ({
     [runtime, validate, setMarkers],
   );
 
-  const handleMount = useCallback((ed: editor.IStandaloneCodeEditor, monaco: MonacoApi) => {
-    editorRef.current = ed;
-    monacoRef.current = monaco;
-  }, []);
+  const unbindSchemaRef = useRef<(() => void) | null>(null);
+  const handleMount = useCallback(
+    (ed: editor.IStandaloneCodeEditor, monaco: MonacoApi) => {
+      editorRef.current = ed;
+      monacoRef.current = monaco;
+      const model = ed.getModel();
+      if (model) {
+        unbindSchemaRef.current?.();
+        unbindSchemaRef.current = bindSchemaIntelligence(model, {
+          getSchema: () => undefined,
+          getService: () => runtimeRef.current?.service ?? null,
+          isEnabled: () => schemaIntelligenceRef.current,
+        });
+      }
+    },
+    [runtimeRef, schemaIntelligenceRef],
+  );
 
   useEffect(
     () => () => {
+      unbindSchemaRef.current?.();
+      unbindSchemaRef.current = null;
       editorRef.current = null;
       monacoRef.current = null;
     },

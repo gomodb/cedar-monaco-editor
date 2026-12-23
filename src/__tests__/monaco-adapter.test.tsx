@@ -173,7 +173,15 @@ function createFakeMonaco() {
 
   const monaco = {
     languages: {
-      CompletionItemKind: { Keyword: 17, Class: 5, Function: 3, Property: 9, Variable: 4 },
+      CompletionItemKind: {
+        Keyword: 17,
+        Class: 5,
+        Function: 3,
+        Property: 9,
+        Variable: 4,
+        Value: 12,
+        TypeParameter: 25,
+      },
       getLanguages: vi.fn(() => [...registeredLanguages].map((id) => ({ id }))),
       register: vi.fn(({ id }: { id: string }) => {
         registeredLanguages.add(id);

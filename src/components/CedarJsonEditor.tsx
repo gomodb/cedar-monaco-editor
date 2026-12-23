@@ -4,6 +4,10 @@ import React, { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useCedarEditorHandle } from '../hooks/useCedarEditorHandle.js';
 import { useLatest } from '../hooks/useLatest.js';
 import { useStableSchema } from '../hooks/useStableSchema.js';
+import {
+  bindSchemaIntelligence,
+  primeSchemaIntelligence,
+} from '../languages/schema-intelligence.js';
 import { useOptionalCedarRuntime } from '../provider.js';
 import type {
   CedarEditorDiagnostic,
@@ -32,6 +36,8 @@ export interface CedarJsonEditorProps {
   readOnly?: boolean;
   /** Debounce before validation runs; defaults to 300ms. */
   debounceMs?: number;
+  /** Enable schema-aware completions for this JSON editor. Defaults to true. */
+  schemaIntelligence?: boolean;
   loadingText?: string;
   errorText?: string;
   options?: editor.IStandaloneEditorConstructionOptions;
@@ -53,6 +59,7 @@ export const CedarJsonEditor: React.FC<CedarJsonEditorProps> = ({
   ariaLabel,
   readOnly,
   debounceMs,
+  schemaIntelligence = true,
   loadingText,
   errorText,
   options,
@@ -112,6 +119,10 @@ export const CedarJsonEditor: React.FC<CedarJsonEditorProps> = ({
   }, [mode.type, actionType, actionId]);
 
   const stableSchema = useStableSchema(schema);
+  const schemaIntelligenceRef = useLatest(schemaIntelligence);
+  const runtimeRef = useLatest(runtime);
+  const stableSchemaRef = useLatest(stableSchema);
+  const modeRef = useLatest(mode);
 
   const runValidation = useCallback(
     (content: string) => {
@@ -121,13 +132,30 @@ export const CedarJsonEditor: React.FC<CedarJsonEditorProps> = ({
     [runtime, stableSchema, validateMode, validate, setMarkers],
   );
 
-  const handleMount = useCallback((ed: editor.IStandaloneCodeEditor, monaco: MonacoApi) => {
-    editorRef.current = ed;
-    monacoRef.current = monaco;
-  }, []);
+  const unbindSchemaRef = useRef<(() => void) | null>(null);
+  const handleMount = useCallback(
+    (ed: editor.IStandaloneCodeEditor, monaco: MonacoApi) => {
+      editorRef.current = ed;
+      monacoRef.current = monaco;
+      const model = ed.getModel();
+      if (model) {
+        unbindSchemaRef.current?.();
+        unbindSchemaRef.current = bindSchemaIntelligence(model, {
+          getSchema: () => stableSchemaRef.current,
+          getService: () => runtimeRef.current?.service ?? null,
+          isEnabled: () => schemaIntelligenceRef.current,
+          getMode: () => modeRef.current,
+        });
+        primeSchemaIntelligence(model);
+      }
+    },
+    [modeRef, runtimeRef, schemaIntelligenceRef, stableSchemaRef],
+  );
 
   useEffect(
     () => () => {
+      unbindSchemaRef.current?.();
+      unbindSchemaRef.current = null;
       editorRef.current = null;
       monacoRef.current = null;
     },
@@ -146,6 +174,12 @@ export const CedarJsonEditor: React.FC<CedarJsonEditorProps> = ({
   useEffect(() => {
     runValidation(valueRef.current);
   }, [runValidation, valueRef]);
+
+  useEffect(() => {
+    if (!schemaIntelligence) return;
+    const model = editorRef.current?.getModel();
+    if (model) primeSchemaIntelligence(model);
+  }, [stableSchema, schemaIntelligence]);
 
   return (
     <MonacoEditor

@@ -1,0 +1,159 @@
+import { describe, expect, it } from 'vitest';
+
+import { buildJsonCompletions } from '../languages/json-intelligence.js';
+import { normalizeCedarSchema } from '../languages/schema-model.js';
+
+const MARKER = '‸';
+const range = {
+  startLineNumber: 1,
+  startColumn: 1,
+  endLineNumber: 1,
+  endColumn: 1,
+};
+
+const kinds = {
+  Keyword: 17,
+  Class: 5,
+  Function: 3,
+  Property: 9,
+  Variable: 4,
+  Value: 12,
+  TypeParameter: 25,
+} as never;
+
+const schemaModel = normalizeCedarSchema({
+  App: {
+    entityTypes: {
+      User: {
+        shape: {
+          type: 'Record',
+          attributes: {
+            age: { type: 'Long' },
+            department: { type: 'String' },
+          },
+        },
+      },
+      Photo: {
+        shape: { type: 'Record', attributes: { caption: { type: 'String' } } },
+      },
+    },
+    actions: {
+      read: {
+        appliesTo: {
+          principalTypes: ['User'],
+          resourceTypes: ['Photo'],
+          context: {
+            type: 'Record',
+            attributes: {
+              attrLong: { type: 'Long' },
+              attrString: { type: 'String' },
+            },
+          },
+        },
+      },
+    },
+  },
+});
+
+function completions(
+  mode:
+    | { type: 'json' }
+    | { type: 'schema' }
+    | { type: 'entities' }
+    | { type: 'context'; action: { actionType: string; id: string } },
+  textWithCursor: string,
+  model = schemaModel,
+) {
+  const offset = textWithCursor.indexOf(MARKER);
+  expect(offset).toBeGreaterThanOrEqual(0);
+  const text = textWithCursor.replace(MARKER, '');
+  return buildJsonCompletions({ mode, schemaModel: model, text, offset, range, kinds });
+}
+
+function labels(items: ReturnType<typeof completions>): string[] {
+  return items.map((item) => (typeof item.label === 'string' ? item.label : item.label.label));
+}
+
+describe('Cedar JSON editor completions', () => {
+  it('suggests context attributes and filters existing keys', () => {
+    const mode = {
+      type: 'context' as const,
+      action: { actionType: 'App::Action', id: 'read' },
+    };
+    expect(labels(completions(mode, '{‸'))).toEqual(['attrLong', 'attrString']);
+    expect(labels(completions(mode, '{ "‸'))).toEqual(['attrLong', 'attrString']);
+    expect(labels(completions(mode, '{ "attrLong": 55, "‸'))).toEqual(['attrString']);
+    expect(completions(mode, '{‸')[0].insertText).toBe('"attrLong": ');
+    expect(completions(mode, '{ "‸')[0].insertText).toBe('attrLong');
+    expect(completions(mode, '{"attrLong": 55‸')).toEqual([]);
+  });
+
+  it('suggests entity structure, uid fields, and schema attributes', () => {
+    const mode = { type: 'entities' as const };
+    expect(labels(completions(mode, '[{"‸'))).toEqual(['uid', 'attrs', 'parents', 'tags']);
+    expect(labels(completions(mode, '[{"uid":{"‸'))).toEqual(['type', 'id']);
+    expect(labels(completions(mode, '[{"uid":{"type":"App::User"},"attrs":{"‸'))).toEqual([
+      'age',
+      'department',
+    ]);
+    expect(labels(completions(mode, '[{"uid":{"type":"App::User"},"attrs":{"age": 1, "‸'))).toEqual(
+      ['department'],
+    );
+    expect(labels(completions(mode, '[{"uid":{"type":"App::User‸'))).toEqual([
+      'App::Photo',
+      'App::User',
+    ]);
+    expect(labels(completions(mode, '[{"uid":{"type":"‸'))).toEqual(['App::Photo', 'App::User']);
+    expect(completions(mode, '[{"uid":{"type":"‸')[0].insertText).toBe('App::Photo');
+    expect(completions(mode, '[{"uid":{"type":‸')[0].insertText).toBe('"App::Photo"');
+  });
+
+  it('falls back to all entity attributes when the entity type is not known', () => {
+    const items = completions({ type: 'entities' }, '[{"attrs":{"‸');
+    expect(labels(items)).toEqual(expect.arrayContaining(['age', 'caption', 'department']));
+  });
+
+  it('suggests Cedar JSON schema keys and type values', () => {
+    const mode = { type: 'schema' as const };
+    expect(labels(completions(mode, '{"App":{‸'))).toEqual([
+      'entityTypes',
+      'actions',
+      'commonTypes',
+      'annotations',
+    ]);
+    expect(labels(completions(mode, '{"App":{"entityTypes":{"User":{"‸'))).toEqual([
+      'shape',
+      'memberOfTypes',
+      'tags',
+      'annotations',
+    ]);
+    expect(labels(completions(mode, '{"App":{"actions":{"read":{"‸'))).toEqual([
+      'appliesTo',
+      'memberOf',
+      'annotations',
+    ]);
+    const appliesToItems = labels(completions(mode, '{"App":{"actions":{"read":{"appliesTo":{"‸'));
+    expect(appliesToItems).toEqual(['principalTypes', 'resourceTypes', 'context']);
+    expect(labels(completions(mode, '{"App":{"entityTypes":{"User":{"shape":{"‸'))).toEqual([
+      'type',
+      'attributes',
+      'additionalAttributes',
+    ]);
+    expect(
+      labels(
+        completions(mode, '{"App":{"entityTypes":{"User":{"shape":{"attributes":{"department":{‸'),
+      ),
+    ).toEqual(expect.arrayContaining(['type', 'required', 'annotations']));
+    const typeValues = labels(completions(mode, '{"App":{"commonTypes":{"Dept":{"type":"‸'));
+    expect(typeValues).toEqual(
+      expect.arrayContaining(['String', 'Long', 'Boolean', 'Record', 'Entity']),
+    );
+  });
+
+  it('returns no suggestions for plain JSON mode or non-key positions', () => {
+    expect(completions({ type: 'json' }, '{ "‸')).toEqual([]);
+    expect(
+      completions({ type: 'schema' }, '{"App":{"entityTypes":{"User":{"shape":{"type":"Record"‸'),
+    ).toEqual([]);
+  });
+});

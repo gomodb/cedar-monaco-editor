@@ -384,3 +384,7 @@ export function getAllAttributes(model: CedarSchemaModel): SchemaAttributeInfo[]
     ...model.actions.flatMap((action) => action.contextAttributes),
   ]);
 }
+
+export function getAllEntityAttributes(model: CedarSchemaModel): SchemaAttributeInfo[] {
+  return mergeAttributes(model.entityTypes.flatMap((entity) => entity.attributes));
+}

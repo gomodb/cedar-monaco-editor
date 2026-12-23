@@ -17,10 +17,14 @@ Current published release remains **0.5.1**; these items are implemented on `mai
 - [x] Wrapper accessibility/loading: custom `className` combined with `cedar-monaco-editor`, `role="group"` + `aria-label` when `ariaLabel` is set, `aria-busy` while loading, custom loading/error text; Monaco receives/updates `readOnly` and `ariaLabel`
 - [x] Root exports for `CedarHookValidationResult` and `CedarHookFormatResult`
 - [x] Phase 1 schema-aware policy completions/hover in `CedarPolicyEditor`: schema model normalizer (namespaces/common types/enums/tags/`appliesTo`/action groups), worker `describe-schema` via `cedarWasm.schemaToJson`, `CedarWorkerService.describeSchema` content cache/dedupe/8-entry cap, once-per-Monaco providers with `WeakMap` model binding and background preload, tolerant lexical context scanner, scope/entity/action/attribute completion contexts, escaped entity/action/attribute hover docs, `schemaIntelligence?: boolean` prop (default `true`); no new root exports
-- [x] Unit tests: 55 total (schema-model 3, cedar-context 6, schema-intelligence 5, smoke 2, SSR 4, worker-hooks 14, useCedar 7, adapter 14); dev/prod E2E 9/2 (2 new schema-aware completion tests); main bundle 13 files / 9.46 MiB raw / 2.80 MiB gzip; library 43.68 kB (11.95 kB gzip), worker 6.39 kB (2.07 kB gzip)
-- [ ] JSON/schema editor intelligence
+- [x] Phase 2 schema-aware JSON completion in `CedarJsonEditor`: tolerant `json-context.ts` path/state scanner (containers, partial strings, existing keys, enclosing objects); `context` mode action context keys (existing filtered); `entities` mode entity/uid/attrs keys and `uid.type` entity-type values (all entity attrs when type unknown); `schema` mode Cedar JSON schema structural keys/type values; in-string bare key vs `"key": ` and quoted/unquoted value insertion; provider responds only to `CedarJsonEditor` models; no JSON hover; `schemaIntelligence?: boolean` prop (default `true`)
+- [x] Phase 2 `CedarSchemaEditor` completions + hover: keywords, built-in types, declared entity/common-type/action names; general/type-after-colon/appliesTo/in-list/action-UID-string contexts; comment/string suppression; keyword/type hover only (syntactic; no schema-symbol hover); `schemaIntelligence?: boolean` prop (default `true`)
+- [x] Shared JSON/schema provider mechanics: once-per-Monaco registration and `WeakMap` model binding; `schemaIntelligence={false}` returns no completions/hover; no new root exports
+- [x] Unit tests: 69 total (schema-model 3, cedar-context 6, schema-intelligence 5, json-context 4, json-intelligence 5, cedar-schema-intelligence 5, smoke 2, SSR 4, worker-hooks 14, useCedar 7, adapter 14); dev/prod E2E 13/2 (2 policy + 4 JSON/schema intelligence tests); main bundle 13 files / 9.48 MiB raw / 2.81 MiB gzip; library 62.98 kB (16.35 kB gzip), worker 6.39 kB (2.07 kB gzip)
 - [ ] Quick fixes
 - [ ] Cross-browser/framework coverage
+
+Limitations: JSON completion has no hover yet; Cedar schema hover covers keywords/built-in types only (no schema-symbol hover); Cedar schema intelligence is syntactic; built-in Monaco JSON completion may also appear alongside schema-aware JSON suggestions.
 
 ---
 
@@ -56,7 +60,7 @@ Current published release remains **0.5.1**; these items are implemented on `mai
 ## Phase 4: Cedar Schema LSP Worker (1 day) ✅ COMPLETE
 
 ### 4.1 Cedar schema LSP server ✅
-### 4.2 Schema completion provider ✅ (historical LSP schema completion; schema-editor intelligence remains P1)
+### 4.2 Schema completion provider ✅ (historical LSP schema completion; schema-editor intelligence delivered in the Phase 2 P1 section)
 ### 4.3 Schema LSP Web Worker entry ✅
 
 ---
@@ -132,13 +136,13 @@ Current published release remains **0.5.1**; these items are implemented on `mai
 - `onValidate` callback fires with correct diagnostics
 
 ### 9.6 Unit test setup ✅
-- Vitest covers exports, SSR placeholders (including unreleased P1 wrapper class/ARIA/busy/custom loading text), the owned Monaco adapter (StrictMode, controlled value, options/theme, inline `onValidate`, React 19.2 `<Activity>`, unreleased P1 `readOnly`/`ariaLabel`/typed options/ref handle/custom error text, and Cedar JSON schema completion binding), worker reconnect/cleanup and `retry()` recovery behavior, `useCedar` retry recovery, schema model normalization (including action groups/attribute scoping), the Cedar context scanner (comments/strings, action refs, hover targets), and schema-aware completion/hover behavior. All 55 tests run unconditionally on React 19.2+ (no React 18 skip).
+- Vitest covers exports, SSR placeholders (including unreleased P1 wrapper class/ARIA/busy/custom loading text), the owned Monaco adapter (StrictMode, controlled value, options/theme, inline `onValidate`, React 19.2 `<Activity>`, unreleased P1 `readOnly`/`ariaLabel`/typed options/ref handle/custom error text, and Cedar JSON schema completion binding), worker reconnect/cleanup and `retry()` recovery behavior, `useCedar` retry recovery, schema model normalization (including action groups/attribute scoping), the Cedar context scanner (comments/strings, action refs, hover targets), schema-aware policy completion/hover, JSON path/context and completion behavior (context/entities/schema modes, existing-key filtering, unknown-type fallback), and Cedar schema language completions/hover (keywords/types/declared names, contexts, comment suppression). All 69 tests run unconditionally on React 19.2+ (no React 18 skip).
 - CI runs the suite on both the React 19.3.1 main leg and the React 19.2.0 minimum-peer job.
 
 ### 9.7 CI setup ✅
 - GitHub Actions uses `actions/checkout@v7`, `pnpm/setup@v3` (Node 24 + pnpm + store cache), and `pnpm install --frozen-lockfile` (the workspace install covers `examples/basic`) in two jobs:
-  - **React 19 (main, 19.3.1):** `pnpm lint`, `pnpm test` (55 tests), `pnpm build`, `pnpm check:package`, `pnpm check:publint`, `pnpm check:types`, `pnpm check:consumer`, example typecheck/build, `pnpm check:bundle` (13 files / 9.46 MiB raw / 2.80 MiB gzip), and dev + production Playwright E2E (9/2) via pnpm.
-  - **React 19.2.0 (minimum):** React 19.2.0 overrides via `pnpm add`, then tests (54), typecheck, build, `pnpm check:package`, example typecheck/build, and `pnpm check:bundle` (13 files / 9.42 MiB raw / 2.79 MiB gzip); no E2E.
+  - **React 19 (main, 19.3.1):** `pnpm lint`, `pnpm test` (69 tests), `pnpm build`, `pnpm check:package`, `pnpm check:publint`, `pnpm check:types`, `pnpm check:consumer`, example typecheck/build, `pnpm check:bundle` (13 files / 9.48 MiB raw / 2.81 MiB gzip), and dev + production Playwright E2E (13/2) via pnpm.
+  - **React 19.2.0 (minimum):** React 19.2.0 overrides via `pnpm add`, then tests (69), typecheck, build, `pnpm check:package`, example typecheck/build, and `pnpm check:bundle` (13 files / 9.42 MiB raw / 2.79 MiB gzip); no E2E.
 - Publishing: a GitHub Release `published` event runs `.github/workflows/publish.yml` (guarded to `gomodb/cedar-monaco-editor`, `actions/checkout@v7` + `pnpm/setup@v3` + `pnpm install --frozen-lockfile`), which runs `pnpm test`, `pnpm lint`, `pnpm build`, `pnpm check:package`, `pnpm check:publint`, `pnpm check:types`, `pnpm check:consumer`, and `pnpm publish --no-git-checks` via npm trusted publishing; first-publish bootstrap (`--tag bootstrap --no-provenance`) and `pnpm deprecate` rollback are documented in `RELEASING.md`. The published tarball has 25 files including `CHANGELOG.md`.
 
 ---

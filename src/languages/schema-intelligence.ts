@@ -1,6 +1,6 @@
 import type { editor, languages } from 'monaco-editor';
 
-import type { MonacoApi, SchemaInput } from '../types.js';
+import type { CedarJsonEditorMode, MonacoApi, SchemaInput } from '../types.js';
 import type { CedarWorkerService } from '../workers/cedar-service.js';
 import {
   type CedarActionReference,
@@ -27,6 +27,8 @@ export interface SchemaIntelligenceBinding {
   getSchema: () => SchemaInput | undefined;
   getService: () => CedarWorkerService | null;
   isEnabled: () => boolean;
+  /** Present for JSON editor bindings: which Cedar JSON mode is active. */
+  getMode?: () => CedarJsonEditorMode | null;
 }
 
 const modelBindings = new WeakMap<editor.ITextModel, SchemaIntelligenceBinding>();
@@ -78,7 +80,9 @@ function startSchemaLoad(schema: SchemaInput, service: CedarWorkerService | null
  * starting a background conversion (worker for Cedar text) on a cache miss.
  * Completion/hover therefore never block on worker initialization.
  */
-function getCachedSchemaModel(binding: SchemaIntelligenceBinding): CedarSchemaModel | null {
+export function getSchemaModelForBinding(
+  binding: SchemaIntelligenceBinding,
+): CedarSchemaModel | null {
   if (!binding.isEnabled()) return null;
   const schema = binding.getSchema();
   if (!schema) return null;
@@ -107,10 +111,14 @@ export function bindSchemaIntelligence(
   };
 }
 
+export function getModelBinding(model: editor.ITextModel): SchemaIntelligenceBinding | undefined {
+  return modelBindings.get(model);
+}
+
 /** Starts schema conversion for a model without waiting for the result. */
 export function primeSchemaIntelligence(model: editor.ITextModel): void {
   const binding = modelBindings.get(model);
-  if (binding) getCachedSchemaModel(binding);
+  if (binding) getSchemaModelForBinding(binding);
 }
 
 function actionReferencesForText(text: string, offset: number): CedarActionReference[] {
@@ -387,9 +395,9 @@ export function ensureSchemaIntelligenceRegistered(monaco: MonacoApi): void {
   monaco.languages.registerCompletionItemProvider('cedar', {
     triggerCharacters: ['.', ':', '"'],
     provideCompletionItems(model, position) {
-      const binding = modelBindings.get(model);
+      const binding = getModelBinding(model);
       if (!binding || !binding.isEnabled()) return { suggestions: [] };
-      const schemaModel = getCachedSchemaModel(binding);
+      const schemaModel = getSchemaModelForBinding(binding);
       const offset = model.getOffsetAt(position);
       const text = model.getValue();
       const context = getCedarCompletionContext(text, offset);
@@ -407,9 +415,9 @@ export function ensureSchemaIntelligenceRegistered(monaco: MonacoApi): void {
 
   monaco.languages.registerHoverProvider('cedar', {
     provideHover(model, position) {
-      const binding = modelBindings.get(model);
+      const binding = getModelBinding(model);
       if (!binding || !binding.isEnabled()) return null;
-      const schemaModel = getCachedSchemaModel(binding);
+      const schemaModel = getSchemaModelForBinding(binding);
       if (!schemaModel) return null;
       const lineText = model.getLineContent(position.lineNumber);
       return buildPolicyHover(

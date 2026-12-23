@@ -1,0 +1,342 @@
+import type { editor, languages } from 'monaco-editor';
+
+import type { CedarJsonEditorMode, MonacoApi } from '../types.js';
+import { getJsonCompletionContext, type JsonCompletionContext } from './json-context.js';
+import { getModelBinding, getSchemaModelForBinding } from './schema-intelligence.js';
+import { attributeMarkdown } from './schema-markdown.js';
+import {
+  type CedarSchemaModel,
+  findAction,
+  findEntityType,
+  getAllEntityAttributes,
+  getContextAttributes,
+  type SchemaAttributeInfo,
+} from './schema-model.js';
+
+const ENTITY_OBJECT_KEYS = ['uid', 'attrs', 'parents', 'tags'] as const;
+const UID_KEYS = ['type', 'id'] as const;
+const SCHEMA_NAMESPACE_KEYS = ['entityTypes', 'actions', 'commonTypes', 'annotations'] as const;
+const SCHEMA_ENTITY_KEYS = ['shape', 'memberOfTypes', 'tags', 'annotations'] as const;
+const SCHEMA_ACTION_KEYS = ['appliesTo', 'memberOf', 'annotations'] as const;
+const SCHEMA_APPLIES_TO_KEYS = ['principalTypes', 'resourceTypes', 'context'] as const;
+const SCHEMA_SHAPE_KEYS = ['type', 'attributes', 'additionalAttributes'] as const;
+const SCHEMA_TYPE_KEYS = [
+  'type',
+  'attributes',
+  'additionalAttributes',
+  'element',
+  'name',
+  'annotations',
+] as const;
+const SCHEMA_ATTRIBUTE_TYPE_KEYS = [...SCHEMA_TYPE_KEYS, 'required'] as const;
+const SCHEMA_TYPE_VALUES = [
+  'String',
+  'Long',
+  'Boolean',
+  'Set',
+  'Record',
+  'Entity',
+  'EntityOrCommon',
+  'Extension',
+] as const;
+
+const KEY_DOCS: Record<string, string> = {
+  uid: 'Entity UID object (`type` and `id`).',
+  attrs: 'Entity attributes, keyed by schema attribute name.',
+  parents: 'Array of parent entity UIDs.',
+  tags: 'Optional entity tags, keyed by tag name.',
+  type: 'Entity type name or Cedar schema type kind.',
+  id: 'Entity id string.',
+  entityTypes: 'Entity type definitions in this namespace.',
+  actions: 'Action definitions in this namespace.',
+  commonTypes: 'Common type definitions in this namespace.',
+  annotations: 'Schema annotations.',
+  shape: 'Entity attribute shape (`type: "Record"`, `attributes`).',
+  memberOfTypes: 'Parent entity types.',
+  appliesTo: 'Principal/resource types and context for this action.',
+  memberOf: 'Parent action UIDs (or type/id objects in Cedar JSON schema).',
+  principalTypes: 'Entity types allowed as principal.',
+  resourceTypes: 'Entity types allowed as resource.',
+  context: 'Context shape for this action.',
+  attributes: 'Record attribute definitions.',
+  additionalAttributes: 'Whether additional attributes are allowed.',
+  element: 'Element type for a Set.',
+  name: 'Entity or common type name.',
+};
+
+const KEY_INSERT_ORDER = new Map<string, number>();
+const jsonProvidersRegistered = new WeakSet<MonacoApi>();
+
+function orderedKeys(keys: readonly string[]): string[] {
+  for (const [index, key] of keys.entries()) {
+    if (!KEY_INSERT_ORDER.has(key)) KEY_INSERT_ORDER.set(key, index);
+  }
+  return [...keys];
+}
+
+function createKeyItem(
+  key: string,
+  context: JsonCompletionContext,
+  range: languages.CompletionItem['range'],
+  kinds: typeof languages.CompletionItemKind,
+  documentation?: string,
+): languages.CompletionItem {
+  const inString = context.inString;
+  return {
+    label: key,
+    kind: kinds.Property,
+    insertText: inString ? key : `${JSON.stringify(key)}: `,
+    filterText: key,
+    detail: 'property',
+    documentation: documentation ? { value: documentation } : undefined,
+    range,
+    sortText: `1_${(KEY_INSERT_ORDER.get(key) ?? 99).toString().padStart(3, '0')}`,
+  };
+}
+
+function attributeKeys(
+  attributes: SchemaAttributeInfo[],
+  context: JsonCompletionContext,
+  range: languages.CompletionItem['range'],
+  kinds: typeof languages.CompletionItemKind,
+): languages.CompletionItem[] {
+  const existing = new Set(context.existingKeys);
+  return attributes
+    .filter((attribute) => !existing.has(attribute.name))
+    .map((attribute) => ({
+      label: attribute.name,
+      kind: kinds.Property,
+      insertText: context.inString ? attribute.name : `${JSON.stringify(attribute.name)}: `,
+      filterText: attribute.name,
+      detail: attribute.type,
+      documentation: { value: attributeMarkdown(attribute) },
+      range,
+      sortText: `2_${attribute.name}`,
+    }));
+}
+
+function structuralKeys(
+  keys: readonly string[],
+  context: JsonCompletionContext,
+  range: languages.CompletionItem['range'],
+  kinds: typeof languages.CompletionItemKind,
+): languages.CompletionItem[] {
+  const existing = new Set(context.existingKeys);
+  return orderedKeys(keys.filter((key) => !existing.has(key))).map((key) =>
+    createKeyItem(key, context, range, kinds, KEY_DOCS[key]),
+  );
+}
+
+function currentEntityType(text: string, context: JsonCompletionContext): string | null {
+  const entityObject = context.enclosingObjects.find((object) => object.path.length === 1);
+  if (!entityObject) return null;
+  const objectText = text.slice(entityObject.start, entityObject.end);
+  const match =
+    /"uid"\s*:\s*\{[^{}]*?"type"\s*:\s*"([^"]+)"/.exec(objectText) ??
+    /"uid"\s*:\s*"([^"]+)"/.exec(objectText);
+  return match?.[1] ?? null;
+}
+
+function isUidObjectPath(path: string[]): boolean {
+  if (path.length === 2 && path[1] === 'uid') return true;
+  return path.length >= 2 && path[path.length - 2] === 'parents';
+}
+
+function schemaKeyCandidates(path: string[]): string[] {
+  if (path.length === 0) return [];
+  if (path.length === 1) return [...SCHEMA_NAMESPACE_KEYS];
+  if (path.length === 2) return [];
+  if (path.length === 3) {
+    if (path[1] === 'entityTypes') return [...SCHEMA_ENTITY_KEYS];
+    if (path[1] === 'actions') return [...SCHEMA_ACTION_KEYS];
+    if (path[1] === 'commonTypes') return [...SCHEMA_TYPE_KEYS];
+    return [];
+  }
+
+  const last = path[path.length - 1];
+  const previous = path[path.length - 2];
+
+  if (path[1] === 'entityTypes' && last === 'shape') return [...SCHEMA_SHAPE_KEYS];
+  if (path[1] === 'actions' && last === 'appliesTo') return [...SCHEMA_APPLIES_TO_KEYS];
+  if (path[1] === 'actions' && path[3] === 'memberOf' && path.length >= 5) return ['type', 'id'];
+  if (last === 'shape' || last === 'context') return [...SCHEMA_SHAPE_KEYS];
+  if (previous === 'attributes') return [...SCHEMA_ATTRIBUTE_TYPE_KEYS];
+  if (last === 'element' || last === 'tags') return [...SCHEMA_TYPE_KEYS];
+  return [];
+}
+
+function schemaValueCandidates(
+  context: JsonCompletionContext,
+  schemaModel: CedarSchemaModel | null,
+): string[] {
+  const { path, key } = context;
+  if (key === 'type' && path.length >= 3) {
+    if (path[1] === 'actions' && path[3] === 'memberOf') return ['Action'];
+    return [...SCHEMA_TYPE_VALUES];
+  }
+  const last = path[path.length - 1];
+  if (key === 'principalTypes' || key === 'resourceTypes' || key === 'memberOfTypes') {
+    return schemaModel ? schemaModel.entityTypes.map((entity) => entity.name) : [];
+  }
+  if (last === 'principalTypes' || last === 'resourceTypes' || last === 'memberOfTypes') {
+    return schemaModel ? schemaModel.entityTypes.map((entity) => entity.name) : [];
+  }
+  return [];
+}
+
+function valueItems(
+  values: string[],
+  context: JsonCompletionContext,
+  range: languages.CompletionItem['range'],
+  kinds: typeof languages.CompletionItemKind,
+  detail: string,
+): languages.CompletionItem[] {
+  return values.map((value, index) => ({
+    label: value,
+    kind: kinds.Value,
+    insertText: context.inString ? value : JSON.stringify(value),
+    filterText: value,
+    detail,
+    range,
+    sortText: `3_${index.toString().padStart(3, '0')}`,
+  }));
+}
+
+function contextModeAttributes(
+  schemaModel: CedarSchemaModel | null,
+  mode: Extract<CedarJsonEditorMode, { type: 'context' }>,
+): SchemaAttributeInfo[] {
+  if (!schemaModel) return [];
+  const action = findAction(schemaModel, mode.action.actionType, mode.action.id);
+  return getContextAttributes(schemaModel, action ? [action] : []);
+}
+
+function entityModeItems(
+  context: JsonCompletionContext,
+  schemaModel: CedarSchemaModel | null,
+  text: string,
+  range: languages.CompletionItem['range'],
+  kinds: typeof languages.CompletionItemKind,
+): languages.CompletionItem[] {
+  if (context.kind === 'value') {
+    if (context.key !== 'type' || !isUidObjectPath(context.path)) return [];
+    const entityTypes = schemaModel ? schemaModel.entityTypes.map((entity) => entity.name) : [];
+    return valueItems(entityTypes, context, range, kinds, 'entity type');
+  }
+  if (context.kind !== 'key') return [];
+
+  if (context.path.length === 1) {
+    return structuralKeys(ENTITY_OBJECT_KEYS, context, range, kinds);
+  }
+  if (isUidObjectPath(context.path)) {
+    return structuralKeys(UID_KEYS, context, range, kinds);
+  }
+  if (context.path.length === 2 && context.path[1] === 'attrs') {
+    const entityType = currentEntityType(text, context);
+    const entity = entityType && schemaModel ? findEntityType(schemaModel, entityType) : undefined;
+    if (entity) {
+      return attributeKeys(entity.attributes, context, range, kinds);
+    }
+    if (schemaModel) {
+      return attributeKeys(getAllEntityAttributes(schemaModel), context, range, kinds);
+    }
+  }
+  return [];
+}
+
+function schemaModeItems(
+  context: JsonCompletionContext,
+  schemaModel: CedarSchemaModel | null,
+  range: languages.CompletionItem['range'],
+  kinds: typeof languages.CompletionItemKind,
+): languages.CompletionItem[] {
+  if (context.kind === 'key') {
+    return structuralKeys(schemaKeyCandidates(context.path), context, range, kinds);
+  }
+  if (context.kind === 'value') {
+    return valueItems(
+      schemaValueCandidates(context, schemaModel),
+      context,
+      range,
+      kinds,
+      'schema value',
+    );
+  }
+  return [];
+}
+
+/**
+ * Builds schema-aware completion items for `CedarJsonEditor`. Exported for
+ * unit tests; production calls it from the JSON completion provider.
+ */
+export function buildJsonCompletions(options: {
+  mode: CedarJsonEditorMode;
+  schemaModel: CedarSchemaModel | null;
+  text: string;
+  offset: number;
+  range: languages.CompletionItem['range'];
+  kinds: typeof languages.CompletionItemKind;
+}): languages.CompletionItem[] {
+  const { mode, schemaModel, text, offset, range, kinds } = options;
+  if (mode.type === 'json') return [];
+  const context = getJsonCompletionContext(text, offset);
+  if (context.kind === 'none') return [];
+
+  switch (mode.type) {
+    case 'context': {
+      if (context.kind !== 'key' || context.path.length !== 0) return [];
+      return attributeKeys(contextModeAttributes(schemaModel, mode), context, range, kinds);
+    }
+    case 'entities':
+      return entityModeItems(context, schemaModel, text, range, kinds);
+    case 'schema':
+      return schemaModeItems(context, schemaModel, range, kinds);
+  }
+}
+
+function completionRange(
+  model: editor.ITextModel,
+  position: { lineNumber: number; column: number },
+): languages.CompletionItem['range'] {
+  const word = model.getWordUntilPosition(position);
+  return {
+    startLineNumber: position.lineNumber,
+    startColumn: word.startColumn,
+    endLineNumber: position.lineNumber,
+    endColumn: word.endColumn,
+  };
+}
+
+/**
+ * Registers schema-aware completion for `CedarJsonEditor` models. The provider
+ * only responds for models bound by the component, so unrelated JSON editors
+ * are untouched.
+ */
+export function ensureJsonIntelligenceRegistered(monaco: MonacoApi): void {
+  if (jsonProvidersRegistered.has(monaco)) return;
+  jsonProvidersRegistered.add(monaco);
+
+  monaco.languages.registerCompletionItemProvider('json', {
+    triggerCharacters: ['"', ':'],
+    provideCompletionItems(model, position) {
+      const binding = getModelBinding(model);
+      if (!binding || !binding.isEnabled()) return { suggestions: [] };
+      const mode = binding.getMode?.();
+      if (!mode || mode.type === 'json') return { suggestions: [] };
+
+      const schemaModel = getSchemaModelForBinding(binding);
+      const text = model.getValue();
+      const offset = model.getOffsetAt(position);
+      return {
+        suggestions: buildJsonCompletions({
+          mode,
+          schemaModel,
+          text,
+          offset,
+          range: completionRange(model, position),
+          kinds: monaco.languages.CompletionItemKind,
+        }),
+      };
+    },
+  });
+}
