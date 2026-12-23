@@ -65,6 +65,7 @@
     "test": "vitest run",
     "test:e2e": "playwright test",
     "test:e2e:prod": "playwright test --config playwright.prod.config.ts",
+    "test:e2e:cross-browser": "playwright test --config playwright.cross-browser.config.ts",
     "typecheck": "tsc --noEmit",
     "framework:typecheck": "pnpm --dir examples/frameworks/nextjs typecheck && pnpm --dir examples/frameworks/webpack typecheck",
     "framework:build": "pnpm --dir examples/frameworks/nextjs build && pnpm --dir examples/frameworks/webpack build",

@@ -8,6 +8,7 @@ playwright-report
 test-results
 test-results-prod
 test-results-frameworks
+test-results-cross-browser
 *.tgz
 .next
 next-env.d.ts

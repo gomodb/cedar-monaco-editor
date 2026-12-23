@@ -84,7 +84,7 @@ If a placeholder is undesirable, you can publish the real version once, then pub
 ## Cutting a release
 
 1. On a branch, bump `version` in `package.json` to the new semver (for example, `0.5.2`) **and** update `VERSION` in `src/index.ts` to match. Refresh lockfile metadata if needed with `pnpm install --lockfile-only`. Commit as `chore: release vX.Y.Z`.
-2. Open a PR to `main`. CI (using `pnpm install --frozen-lockfile`) must pass: tests, lint, build, `check:package`, `check:publint`, `check:types`, `check:consumer`, example checks, bundle guard, `framework:build`/`framework:typecheck`, and framework + dev + production E2E on the main React 19.3.1 leg, plus the React 19.2.0 minimum-peer job (which does not run framework fixtures). Merge.
+2. Open a PR to `main`. CI (using `pnpm install --frozen-lockfile`) must pass: tests, lint, build, `check:package`, `check:publint`, `check:types`, `check:consumer`, example checks, bundle guard, `framework:build`/`framework:typecheck`, and framework + dev + production E2E on the main React 19.3.1 leg; the dedicated cross-browser job (`pnpm test:e2e:cross-browser`, Firefox 2 + WebKit 2 production smoke); and the React 19.2.0 minimum-peer job (which does not run E2E or framework fixtures). Merge.
 3. On GitHub, go to **Releases → Draft a new release**:
    - **Tag**: `vX.Y.Z` (matching the `package.json` version, create on publish)
    - **Target**: `main`

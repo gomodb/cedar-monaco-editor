@@ -19,6 +19,7 @@ export default defineConfig([
     'test-results',
     'test-results-prod',
     'test-results-frameworks',
+    'test-results-cross-browser',
     '**/.next/**',
     'examples/frameworks/**/node_modules',
     'examples/frameworks/**/dist',

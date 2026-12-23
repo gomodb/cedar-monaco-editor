@@ -4,7 +4,7 @@
 [![CI](https://github.com/gomodb/cedar-monaco-editor/actions/workflows/ci.yml/badge.svg)](https://github.com/gomodb/cedar-monaco-editor/actions/workflows/ci.yml)
 [![license](https://img.shields.io/npm/l/@gomodb/cedar-monaco-editor.svg)](https://github.com/gomodb/cedar-monaco-editor/blob/main/LICENSE)
 
-> **Community fork.** `@gomodb/cedar-monaco-editor` is a community fork of [`cedar-policy/cedar-monaco-editor`](https://github.com/cedar-policy/cedar-monaco-editor) (npm: [`@cedar-policy/cedar-monaco-editor`](https://www.npmjs.com/package/@cedar-policy/cedar-monaco-editor)), maintained by [gomodb](https://github.com/gomodb). It is **not** affiliated with or endorsed by the Cedar Policy project, Amazon, or the upstream maintainers. This fork is based on the upstream 0.5.0 line and keeps the upstream `@cedar-policy/cedar-wasm` peer dependency. Current fork release: **0.5.1** — see [CHANGELOG.md](./CHANGELOG.md) and [Upgrading to 0.5.1](#upgrading-to-051). Unreleased next-minor additions (P1 API/a11y increment, schema-aware policy/JSON/Cedar schema editor intelligence, verified policy quick fixes, and Next.js/Webpack 5 framework coverage) are marked **(unreleased)** below. See [NOTICE](./NOTICE) for attribution and [Migrating from the upstream package](#migrating-from-the-upstream-package) for the package-name change.
+> **Community fork.** `@gomodb/cedar-monaco-editor` is a community fork of [`cedar-policy/cedar-monaco-editor`](https://github.com/cedar-policy/cedar-monaco-editor) (npm: [`@cedar-policy/cedar-monaco-editor`](https://www.npmjs.com/package/@cedar-policy/cedar-monaco-editor)), maintained by [gomodb](https://github.com/gomodb). It is **not** affiliated with or endorsed by the Cedar Policy project, Amazon, or the upstream maintainers. This fork is based on the upstream 0.5.0 line and keeps the upstream `@cedar-policy/cedar-wasm` peer dependency. Current fork release: **0.5.1** — see [CHANGELOG.md](./CHANGELOG.md) and [Upgrading to 0.5.1](#upgrading-to-051). Unreleased next-minor additions (P1 API/a11y increment, schema-aware policy/JSON/Cedar schema editor intelligence, verified policy quick fixes, Next.js/Webpack 5 framework coverage, and Firefox/WebKit cross-browser production smoke) are marked **(unreleased)** below. See [NOTICE](./NOTICE) for attribution and [Migrating from the upstream package](#migrating-from-the-upstream-package) for the package-name change.
 
 React components for editing [Cedar](https://www.cedarpolicy.com/) policies, schemas, and context using [Monaco Editor](https://microsoft.github.io/monaco-editor/). The package provides a thin internal Monaco adapter, a `CedarProvider` that owns a single shared Cedar worker, and three editor components; your app supplies and bundles its own Monaco instance. No third-party React Monaco wrapper is required.
 
@@ -28,6 +28,7 @@ React components for editing [Cedar](https://www.cedarpolicy.com/) policies, sch
 - **Cedar schema completions & hover (unreleased, next minor)** — `CedarSchemaEditor` suggests keywords, built-in types, and declared entity/common-type/action names in the right positions, and documents keywords and built-in types on hover; syntactic only; controlled by `schemaIntelligence` (default `true`)
 - **Verified policy quick fixes (unreleased, next minor)** — `CedarPolicyEditor` offers schema-provided entity/action/attribute typo replacements and EOF missing-semicolon/closer/quote fixes, each verified through the Cedar worker before being shown; controlled by `quickFixes` (default `true`, suppressed by `readOnly`)
 - **Framework coverage (unreleased)** — production smoke fixtures for Next.js 16 App Router/Turbopack and Webpack 5, each exercised by a dedicated Playwright framework E2E suite
+- **Cross-browser production smoke (unreleased)** — Playwright runs the production smoke suite in Firefox and WebKit (approximating Safari) in addition to the Chromium dev/framework/production suites
 - **Code quality** — ESLint 10 flat config with React Doctor's recommended rules (566 rules), React hooks rules, import sorting, and Prettier integration, plus Prettier 3; `pnpm lint` (including Prettier diagnostics) runs in CI
 - **React Compiler compatible** — source components and hooks compile cleanly under the Oxc React Compiler; the compiler itself is not enabled in the build or CI
 
@@ -76,9 +77,9 @@ Keep `@cedar-policy/cedar-wasm` unchanged — it is a separate upstream package 
 
 ## Requirements
 
-- **Runtime**: React 19.2+ (`react`/`react-dom` `^19.2.0`; minimum 19.2.0 verified, dev/CI use 19.3.1), `monaco-editor` ^0.58.0, and `@cedar-policy/cedar-wasm` ^4.16.0 (peer dependencies); the package is ESM-only (see [Module Formats](#module-formats)); plus a bundler that supports Web Workers and WebAssembly assets. Vite 8.4.5 is the primary example/E2E toolchain, with Next.js 16 App Router/Turbopack and Webpack 5 smoke fixtures also tested; see [Bundler Configuration](#bundler-configuration) and [Framework Coverage](#framework-coverage).
+- **Runtime**: React 19.2+ (`react`/`react-dom` `^19.2.0`; minimum 19.2.0 verified, dev/CI use 19.3.1), `monaco-editor` ^0.58.0, and `@cedar-policy/cedar-wasm` ^4.16.0 (peer dependencies); the package is ESM-only (see [Module Formats](#module-formats)); plus a bundler that supports Web Workers and WebAssembly assets. Vite 8.4.5 is the primary example/E2E toolchain, with Next.js 16 App Router/Turbopack and Webpack 5 smoke fixtures also tested; production smoke also runs in Firefox and WebKit. See [Bundler Configuration](#bundler-configuration), [Framework Coverage](#framework-coverage), and [Cross-browser Coverage](#cross-browser-coverage).
 - **Package manager**: pnpm 12.30.1 or newer, enforced by `packageManager` (`pnpm@12.30.1`) and `engines.pnpm` (`>=12.30.1`). Root, `examples/basic`, and the Next.js/Webpack framework fixtures form one pnpm workspace with a single `pnpm-lock.yaml`; the examples depend on the package via `workspace:*`. The Node requirement is unchanged.
-- **Repository toolchain**: Vite 8.4.5 (root + example), Next.js 16.5.3 and Webpack 5.114.2 (framework fixtures; swc-loader + @swc/core 1.16.32, css-loader/style-loader), Vitest 5.1.2, TypeScript 6.0.3 (`~6.0.3`, root + examples), ESLint 10.17.0 (flat config) with typescript-eslint 8.77.0 and eslint-plugin-react-doctor 0.9.23, Prettier 3.10.3, and `@vitejs/plugin-react` 6.3.1 (example). TypeScript is pinned to `~6.0.3` because typescript-eslint 8.77 supports `<6.1`; TypeScript 7 would require a dual-compiler setup and is a future follow-up. Node `^22.12.0 || ^24.0.0 || >=26.0.0` is required by Vitest 5.1.2; Vite 8.4.5 alone supports `^20.19.0 || >=22.12.0`. CI and the current development environment use Node 24. The package declares no Node `engines` constraint, so npm consumers only need a Node version supported by their own build tooling; pnpm users should use pnpm 12.30.1+ as required by `engines.pnpm`.
+- **Repository toolchain**: Vite 8.4.5 (root + example), Next.js 16.5.3 and Webpack 5.114.2 (framework fixtures; swc-loader + @swc/core 1.16.32, css-loader/style-loader), Playwright Chromium/Firefox/WebKit (`@playwright/test`), Vitest 5.1.2, TypeScript 6.0.3 (`~6.0.3`, root + examples), ESLint 10.17.0 (flat config) with typescript-eslint 8.77.0 and eslint-plugin-react-doctor 0.9.23, Prettier 3.10.3, and `@vitejs/plugin-react` 6.3.1 (example). TypeScript is pinned to `~6.0.3` because typescript-eslint 8.77 supports `<6.1`; TypeScript 7 would require a dual-compiler setup and is a future follow-up. Node `^22.12.0 || ^24.0.0 || >=26.0.0` is required by Vitest 5.1.2; Vite 8.4.5 alone supports `^20.19.0 || >=22.12.0`. CI and the current development environment use Node 24. The package declares no Node `engines` constraint, so npm consumers only need a Node version supported by their own build tooling; pnpm users should use pnpm 12.30.1+ as required by `engines.pnpm`.
 
 ## Setup
 
@@ -343,9 +344,9 @@ Without a usable schema, scope/expression positions fall back to scope variables
 
 Hovering an entity type, action UID (including inside `action ==`/`in`), or attribute chain shows schema-derived Markdown documentation (entity membership/tags, action `appliesTo`/context, attribute types/optionality). Markdown content is escaped. Hover is suppressed inside comments and non-action strings. Without a usable schema model, no schema hover is shown.
 
-**Limits and remaining P1 work**
+**Limits**
 
-- Schema-aware intelligence also covers `CedarJsonEditor` (completion only; no JSON hover yet) and `CedarSchemaEditor` (completions plus keyword/type hover; no schema-symbol hover); see [Schema-aware JSON and Cedar schema authoring](#schema-aware-json-and-cedar-schema-authoring-unreleased). Verified quick fixes cover `CedarPolicyEditor` diagnostics only (see [Quick fixes](#quick-fixes-unreleased)); JSON/schema-editor quick fixes and cross-browser coverage remain P1 work.
+- Schema-aware intelligence also covers `CedarJsonEditor` (completion only; no JSON hover yet) and `CedarSchemaEditor` (completions plus keyword/type hover; no schema-symbol hover); see [Schema-aware JSON and Cedar schema authoring](#schema-aware-json-and-cedar-schema-authoring-unreleased). Verified quick fixes cover `CedarPolicyEditor` diagnostics only (see [Quick fixes](#quick-fixes-unreleased)); JSON/schema-editor quick fixes remain limitations. P1 is complete — next step is 0.6.0 release prep.
 - There is no full semantic parser: context detection and action scoping rely on heuristics over recognized `action ==`/`in` references, so ambiguous or unusual policy shapes may offer a broader/narrower set or fall back to keyword-only suggestions.
 - Hover documentation comes from the schema model only (no arbitrary semantic analysis).
 
@@ -463,7 +464,7 @@ Schema editing cannot use the schema being edited as its own source of truth, so
 - `schemaIntelligence={false}` suppresses the editor's schema-aware completions and hover (JSON has no hover).
 - JSON completion is cursor-path heuristic (not a full JSON parser) and JSON has no hover. Cedar schema intelligence is syntactic only: keywords/types/declared names and keyword/type hover (hover suppressed in comments and non-action strings; declared names ignore comments), with no schema-symbol hover, semantic validation, or quick fixes.
 - Built-in Monaco JSON completion may appear in addition to Cedar schema-aware JSON suggestions.
-- Remaining P1 work: cross-browser coverage (Firefox/WebKit; plus JSON hover and schema-symbol hover if added later).
+- P1 is complete (cross-browser production smoke is covered; see [Cross-browser Coverage](#cross-browser-coverage)); JSON hover and schema-symbol hover remain limitations.
 
 ### Quick fixes (unreleased)
 
@@ -492,12 +493,12 @@ Fix types:
 - Every candidate is applied to a copy and re-validated through the Cedar worker. It is shown only when the candidate has **strictly fewer diagnostics** than the current text and the service snapshot is still ready after validation. This prevents stale ranges, fail-open zero-diagnostic false positives, and fixes that do not actually improve the policy.
 - `quickFixes={false}`, `readOnly`, stale diagnostics, ambiguous candidates, and unsupported syntax errors suppress or reject actions.
 
-**Limits and remaining P1 work**
+**Limits**
 
 - Only `CedarPolicyEditor` has quick fixes; `CedarJsonEditor` and `CedarSchemaEditor` quick fixes are not implemented yet.
 - Only EOF termination is handled: missing mid-file or multi-policy semicolons, other non-EOF syntax errors, and ambiguous diagnostics are not fixed.
 - Candidates are heuristic; worker verification is the safety gate, so a fix that does not strictly reduce the diagnostic count is not offered.
-- Remaining P1 work: cross-browser coverage (Firefox/WebKit).
+- P1 is complete (including cross-browser production smoke; see [Cross-browser Coverage](#cross-browser-coverage)); next step is 0.6.0 release prep.
 
 ### Loading and error states
 
@@ -692,7 +693,32 @@ pnpm test:e2e:frameworks   # framework smoke E2E (requires pnpm build + framewor
 - `playwright.frameworks.config.ts` defines `nextjs` (port 5301, `next start`) and `webpack` (port 5302, static server) projects, each with its own `webServer` and Chromium. `e2e/frameworks/smoke.spec.ts` runs one shared smoke test per project: Monaco renders, the initial diagnostics show `No issues found.`, at least one Web Worker starts, and pasting an invalid policy produces Cedar worker diagnostics and a squiggle. The suite runs **2 tests** (one per project).
 - Both fixtures consume the local package via `workspace:*`; the root `pnpm install` includes them.
 - CI's main React 19.3.1 leg runs `pnpm framework:build` and `pnpm framework:typecheck` after the package/example build and `pnpm check:bundle`, and runs `pnpm test:e2e:frameworks` after installing Chromium and before the dev E2E suite. The React 19.2.0 minimum job does not run framework fixtures (they pin React 19.3.1).
-- Remaining P1 coverage: cross-browser coverage (Firefox/WebKit).
+- Cross-browser production smoke is covered (see [Cross-browser Coverage](#cross-browser-coverage)); P1 is complete.
+
+## Cross-browser Coverage
+
+Cross-browser production smoke coverage (unreleased; part of P1) runs the existing production smoke suite (`e2e/production`, 2 tests) in Firefox and WebKit against `vite preview` of `examples/basic`:
+
+| Browser/project | Engine | Coverage |
+| --- | --- | --- |
+| Chromium | Chromium | Full matrix: 19 dev E2E + 2 framework E2E + 2 production E2E |
+| Firefox | Playwright Desktop Firefox | 2 production smoke tests |
+| WebKit | Playwright Desktop Safari (WebKit) | 2 production smoke tests |
+
+The cross-browser production suite is **4 tests** (2 Firefox + 2 WebKit): the production main page (real Monaco + bundled Cedar worker/WASM diagnostics) and the production React 19.2 `<Activity>` hide/show flow. Together with Chromium's suites, the repository has **27 Playwright tests** (19 dev + 2 framework + 2 production + 4 cross-browser).
+
+```bash
+pnpm build
+pnpm --dir examples/basic build
+pnpm exec playwright install firefox webkit   # CI: --with-deps firefox webkit
+pnpm test:e2e:cross-browser                  # Firefox 2 + WebKit 2
+```
+
+- **Config:** `playwright.cross-browser.config.ts` reuses `e2e/production` with `firefox` (Desktop Firefox) and `webkit` (Desktop Safari) projects, serving `vite preview` of `examples/basic` on `127.0.0.1:5201`, outputting to `test-results-cross-browser`. Root script: `test:e2e:cross-browser`.
+- **CI:** a dedicated `cross-browser` job (ubuntu-latest, 20-minute timeout) runs checkout, pnpm setup, `pnpm install --frozen-lockfile`, root build, example build, Playwright browser cache, `pnpm exec playwright install --with-deps firefox webkit`, and `pnpm test:e2e:cross-browser`. Chromium remains the full matrix in the main React 19.3.1 job (framework E2E 2 + dev E2E 19 + production E2E 2); the cross-browser job adds Firefox 2 + WebKit 2 = 4.
+- **Verification status:** Firefox production smoke plus WebKit production smoke in the Playwright v1.66.1 Ubuntu container were verified locally (2 passed each). Running WebKit directly on this Arch host still requires `libgtk-4`/`libicu74`/`libxml2`; CI installs them with `--with-deps` before running the same 4 tests.
+- **Scope/limits:** cross-browser coverage is production smoke only — the full 19-test dev suite, 2 framework tests, and 2 Chromium production tests remain Chromium-only. Playwright WebKit approximates Safari; it is not a real Safari/iOS test. Coverage is Linux CI only (no Windows/macOS-specific browser coverage).
+- **P1 status:** P1 is complete with this increment; the next step is 0.6.0 release prep.
 
 ## Upgrading to 0.5.1
 
@@ -779,6 +805,7 @@ pnpm check:consumer     # pack tarball + temporary consumer smoke test
 pnpm framework:typecheck # Next.js + Webpack fixture typecheck
 pnpm framework:build     # Next.js (Turbopack) + Webpack 5 production builds
 pnpm test:e2e:frameworks # framework smoke E2E (requires pnpm build + framework:build)
+pnpm test:e2e:cross-browser # Firefox 2 + WebKit 2 production smoke (requires build + example build)
 ```
 
 `pnpm build` emits the ESM library bundle and the single Cedar worker (`dist/workers/cedar.worker.js`) with Vite 8, and generates TypeScript declarations using `tsconfig.build.json`. That config extends `tsconfig.json` (which sets `rootDir: "src"`) and excludes `src/__tests__`, so test declarations are not published in `dist`.
@@ -787,7 +814,7 @@ The current `main` build (unreleased next minor) is a single ESM library bundle 
 
 `pnpm check:package` imports the built ESM entry, asserts the package is ESM-only (no `dist/cedar-monaco-editor.cjs` and no `require` export), checks the public exports (`CedarProvider`, editors, `useCedar`, `registerCedarLanguages`, `VERSION`), verifies `VERSION` matches `package.json`, and server-renders each editor placeholder. CI runs the `Check built package ESM SSR` step after the package build on the React 19 leg.
 
-The 74 unit tests include the unreleased P1 coverage: API/a11y tests for wrapper classes/ARIA/busy state/custom loading text, `readOnly`, `ariaLabel`, typed `options`, the `ref`/`CedarEditorHandle` API, and custom error text; schema-model tests (namespaces, common types, enums, tags, action groups); the Cedar context scanner and schema-intelligence tests (policy completions, action-scoped attributes, hover, keyword fallback); JSON context/intelligence tests (path tracking, context/entities/schema-mode completions, existing-key filtering); Cedar schema intelligence tests (keywords, types, declared names, contexts, hover); and quick-fix tests (entity/action typo replacement, trailing attribute-only edit, EOF semicolon/closer/quote insertion, trailing whitespace/comments, and rejection of unclear/unverified fixes). Dev E2E has 19 tests (including 6 quick-fix tests), the new framework E2E suite has 2 tests (Next.js and Webpack 5, one shared smoke test per project), and production E2E remains 2 tests.
+The 74 unit tests include the unreleased P1 coverage: API/a11y tests for wrapper classes/ARIA/busy state/custom loading text, `readOnly`, `ariaLabel`, typed `options`, the `ref`/`CedarEditorHandle` API, and custom error text; schema-model tests (namespaces, common types, enums, tags, action groups); the Cedar context scanner and schema-intelligence tests (policy completions, action-scoped attributes, hover, keyword fallback); JSON context/intelligence tests (path tracking, context/entities/schema-mode completions, existing-key filtering); Cedar schema intelligence tests (keywords, types, declared names, contexts, hover); and quick-fix tests (entity/action typo replacement, trailing attribute-only edit, EOF semicolon/closer/quote insertion, trailing whitespace/comments, and rejection of unclear/unverified fixes). Playwright coverage totals **27 tests**: 19 dev E2E (including 6 quick-fix tests), 2 framework E2E (Next.js and Webpack 5), 2 Chromium production E2E, and 4 cross-browser production smoke tests (Firefox 2 + WebKit 2).
 
 Package validation runs after `pnpm build`:
 
@@ -814,15 +841,16 @@ The repository uses ESLint 10's flat config (`eslint.config.js`, adapted from `c
 
 ### Browser E2E
 
-Playwright tests live in [`e2e/`](./e2e) and run in Chromium. The dev and production suites start their own server through Playwright using the workspace pnpm scripts (`pnpm run dev` for the dev suite and `pnpm run preview` for the production suite); the framework suite starts each fixture's production server:
+Playwright tests live in [`e2e/`](./e2e). Chromium runs the dev, production, and framework suites; Firefox and WebKit run the production smoke suite. The dev and production suites start their own server through Playwright using the workspace pnpm scripts (`pnpm run dev` for the dev suite and `pnpm run preview` for the production suite); the framework suite starts each fixture's production server; the cross-browser suite runs `vite preview` of the example on port 5201:
 
 - **Dev suite (`pnpm test:e2e`, 19 tests)** — `playwright.config.ts` runs the example's Vite dev server on `127.0.0.1:5199` serving `/` and `/activity.html`, and ignores `e2e/production/`. It covers the example main page (4 tests: real Monaco rendering, Policy/Schema/Entities/Context tabs on both sample pages, invalid-policy diagnostics, and invalid content/diagnostics surviving a tab round trip), the React 19.2 `<Activity>` demo, Format Document (`Shift+Alt+F`) policy formatting, the JSON editor's Cedar diagnostic, two unreleased schema-aware policy-editing tests (JSON schema completions; Cedar text schema completion via the worker), four unreleased JSON/Cedar-schema intelligence tests (context keys, entity attributes from `uid.type`, Cedar JSON schema namespace keys, and Cedar schema built-in types after `:`), and six unreleased quick-fix tests (missing semicolon, entity typo, unfinished delimiters, attribute typo, unterminated string, trailing comment). Worker assertions verify the unified `/cedar.worker` and that the removed per-editor `cedar-policy`/`cedar-schema`/`cedar-json` workers never load. The JSON test asserts a single `.squiggly-error` marker (Monaco JSON diagnostics are disabled in `examples/basic/src/monaco.ts`) and that `editor.worker` + `json.worker` still load for Monaco while validation uses `cedar.worker`.
 - **Production suite (`pnpm test:e2e:prod`, 2 tests)** — `playwright.prod.config.ts` runs `e2e/production/` against `vite preview` of `examples/basic/dist` on `127.0.0.1:5200`. It requires the example production build and covers the production main page (real bundled-worker Cedar diagnostics) and the production React 19.2 Activity hide/show flow; both assert the unified bundled `cedar.worker` and no legacy Cedar workers.
 - **Framework suite (`pnpm test:e2e:frameworks`, 2 tests)** — `playwright.frameworks.config.ts` runs `e2e/frameworks/smoke.spec.ts` once per project: `nextjs` on `127.0.0.1:5301` (`next start` of the Next.js 16 App Router/Turbopack build) and `webpack` on `127.0.0.1:5302` (static server for the Webpack 5 production build). Each run asserts Monaco renders, initial diagnostics show `No issues found.`, at least one Web Worker starts, and an invalid policy produces Cedar worker diagnostics plus a squiggle. See [Framework Coverage](#framework-coverage).
+- **Cross-browser suite (`pnpm test:e2e:cross-browser`, 4 tests)** — `playwright.cross-browser.config.ts` runs `e2e/production/` (2 tests) in Firefox and WebKit against `vite preview` of `examples/basic` on `127.0.0.1:5201`. It covers production main-page diagnostics from the bundled Cedar worker/WASM and the production React 19.2 Activity hide/show flow in both browsers. See [Cross-browser Coverage](#cross-browser-coverage).
 
 The Activity demo at `examples/basic/activity.html` hides and shows the policy editor inside React 19.2's `<Activity>` (imported directly from `react`; there is no availability probing or React 18 fallback). Hiding runs editor effect cleanups (disposing the Monaco editor/model) while the provider-owned shared Cedar worker remains available; showing recreates the editor and recomputes diagnostics from the same worker. The invalid policy and its validation errors survive the round trip. Activity unit and E2E tests run unconditionally; nothing is skipped.
 
-Make sure the workspace is installed and the library is built (see [Example](#example)), and install Chromium for Playwright if you have not already. The production suite additionally needs the example production build; the framework suite needs both framework fixture production builds:
+Make sure the workspace is installed and the library is built (see [Example](#example)), and install the Playwright browsers you need (Chromium for dev/production/framework, Firefox and WebKit for cross-browser). The production and cross-browser suites additionally need the example production build; the framework suite needs both framework fixture production builds:
 
 ```bash
 pnpm install --frozen-lockfile
@@ -838,11 +866,15 @@ pnpm test:e2e:prod                # production suite (preview build)
 pnpm framework:build              # Next.js + Webpack 5 production fixture builds
 pnpm framework:typecheck          # fixture TypeScript checks
 pnpm test:e2e:frameworks          # framework smoke suite (2 tests)
+
+pnpm exec playwright install firefox webkit   # CI: --with-deps firefox webkit
+pnpm test:e2e:cross-browser       # Firefox 2 + WebKit 2 production smoke
 ```
 
-See `playwright.config.ts`, `playwright.prod.config.ts`, and `playwright.frameworks.config.ts` for the browser and server setup. CI uses two jobs, both on Node 24 with `actions/checkout@v7`, `pnpm/setup@v3` (installs Node 24 and pnpm, caches the pnpm store), and `pnpm install --frozen-lockfile` (the workspace install covers `examples/basic` and the framework fixtures):
+See `playwright.config.ts`, `playwright.prod.config.ts`, `playwright.frameworks.config.ts`, and `playwright.cross-browser.config.ts` for the browser and server setup. CI uses three jobs, all on Node 24 with `actions/checkout@v7`, `pnpm/setup@v3` (installs Node 24 and pnpm, caches the pnpm store), and `pnpm install --frozen-lockfile` (the workspace install covers `examples/basic` and the framework fixtures):
 
 - **React 19 (main)** — React 19.3.1: unit tests (all 74 tests, no skips), `pnpm lint`, `pnpm build`, `pnpm check:package`, `pnpm check:publint`, `pnpm check:types`, `pnpm check:consumer`, `pnpm --dir examples/basic typecheck`, `pnpm --dir examples/basic build`, `pnpm check:bundle` (13 files / 9.48 MiB raw / 2.81 MiB gzip), `pnpm framework:build`, and `pnpm framework:typecheck`. It then installs bundled Chromium (`pnpm exec playwright install --with-deps chromium`) and runs `pnpm test:e2e:frameworks` (2 tests), `pnpm test:e2e` (19 tests), and `pnpm test:e2e:prod` (2 tests).
+- **Cross-browser production smoke** — dedicated job: `pnpm install --frozen-lockfile`, `pnpm build`, example build, cached Playwright browsers, `pnpm exec playwright install --with-deps firefox webkit`, and `pnpm test:e2e:cross-browser` (4 tests: Firefox 2 + WebKit 2).
 - **React 19.2.0 (minimum)** — installs React 19.2.0 via `pnpm add` overrides and runs unit tests (74), typecheck, build, `pnpm check:package`, example typecheck/build, and `pnpm check:bundle` (13 files / 9.42 MiB raw / 2.79 MiB gzip); no E2E or framework-fixture job on this leg (fixtures pin React 19.3.1).
 
 ## React Compiler compatibility
@@ -867,9 +899,10 @@ Contributions are welcome! Node `^22.12.0 || ^24.0.0 || >=26.0.0` and pnpm 12.30
 6. If you touched the example, run `pnpm --dir examples/basic typecheck` and `pnpm --dir examples/basic build`, then `pnpm check:bundle` from the repository root; root `lint`/`format:check` also cover the example sources
 7. If you touched the framework fixtures, bundler/worker setup, or the built package, run `pnpm framework:typecheck` and `pnpm framework:build`, then `pnpm test:e2e:frameworks`
 8. Run `pnpm test:e2e` if you touched the example, the provider, the Cedar worker/service, Monaco imports, or React 19.2 `<Activity>` behavior; also build the example and run `pnpm test:e2e:prod` if you touched the worker/WASM loading, build configuration, Monaco imports, or bundling (see [Testing](#testing))
-9. Submit a pull request
+9. If you touched production smoke behavior, worker/WASM loading, or browser compatibility, run `pnpm test:e2e:cross-browser` (install Firefox/WebKit with `pnpm exec playwright install firefox webkit` or `--with-deps`)
+10. Submit a pull request
 
-CI runs two jobs: the main React 19.3.1 leg (tests, lint, build, package/type/export/packed-consumer checks, example checks, bundle guard, framework build/typecheck, then framework, dev, and production Playwright E2E in Chromium) and a React 19.2.0 minimum-peer job (tests, typecheck, build, package check, example checks, and bundle guard; no E2E or framework fixtures).
+CI runs three jobs: the main React 19.3.1 leg (tests, lint, build, package/type/export/packed-consumer checks, example checks, bundle guard, framework build/typecheck, then framework, dev, and production Playwright E2E in Chromium), a dedicated cross-browser production-smoke job (Firefox 2 + WebKit 2), and a React 19.2.0 minimum-peer job (tests, typecheck, build, package check, example checks, and bundle guard; no E2E or framework fixtures).
 
 ## License
 
