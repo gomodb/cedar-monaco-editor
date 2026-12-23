@@ -3,6 +3,7 @@ import React, { useCallback, useEffect, useRef } from 'react';
 
 import { useCedarEditorHandle } from '../hooks/useCedarEditorHandle.js';
 import { useLatest } from '../hooks/useLatest.js';
+import { bindCedarQuickFixes } from '../languages/cedar-quick-fixes.js';
 import { bindSchemaIntelligence } from '../languages/schema-intelligence.js';
 import { useOptionalCedarRuntime } from '../provider.js';
 import type { CedarEditorDiagnostic, CedarEditorHandle, MonacoApi } from '../types.js';
@@ -24,6 +25,8 @@ export interface CedarSchemaEditorProps {
   debounceMs?: number;
   /** Enable Cedar schema language completion and keyword hover. Defaults to true. */
   schemaIntelligence?: boolean;
+  /** Enable verified structural quick fixes for Cedar schema diagnostics. Defaults to true. */
+  quickFixes?: boolean;
   loadingText?: string;
   errorText?: string;
   options?: editor.IStandaloneEditorConstructionOptions;
@@ -44,6 +47,7 @@ export const CedarSchemaEditor: React.FC<CedarSchemaEditorProps> = ({
   readOnly,
   debounceMs,
   schemaIntelligence = true,
+  quickFixes = true,
   loadingText,
   errorText,
   options,
@@ -62,7 +66,11 @@ export const CedarSchemaEditor: React.FC<CedarSchemaEditorProps> = ({
   const onValidateRef = useLatest(onValidate);
   const onChangeRef = useLatest(onChange);
   const schemaIntelligenceRef = useLatest(schemaIntelligence);
+  const quickFixesRef = useLatest(quickFixes);
+  const readOnlyRef = useLatest(readOnly);
   const runtimeRef = useLatest(runtime);
+  const diagnosticsRef = useRef<CedarEditorDiagnostic[]>([]);
+  const validatedContentRef = useRef('');
 
   const setMarkers = useCallback(
     (diagnostics: CedarEditorDiagnostic[]) => {
@@ -90,12 +98,20 @@ export const CedarSchemaEditor: React.FC<CedarSchemaEditorProps> = ({
   const runValidation = useCallback(
     (content: string) => {
       if (!runtime) return;
-      validate(content).then(setMarkers);
+      validate(content).then((diagnostics) => {
+        const currentContent = editorRef.current?.getModel()?.getValue();
+        if (currentContent === undefined || currentContent === content) {
+          validatedContentRef.current = content;
+          diagnosticsRef.current = diagnostics;
+        }
+        setMarkers(diagnostics);
+      });
     },
     [runtime, validate, setMarkers],
   );
 
   const unbindSchemaRef = useRef<(() => void) | null>(null);
+  const unbindQuickFixesRef = useRef<(() => void) | null>(null);
   const handleMount = useCallback(
     (ed: editor.IStandaloneCodeEditor, monaco: MonacoApi) => {
       editorRef.current = ed;
@@ -108,15 +124,27 @@ export const CedarSchemaEditor: React.FC<CedarSchemaEditorProps> = ({
           getService: () => runtimeRef.current?.service ?? null,
           isEnabled: () => schemaIntelligenceRef.current,
         });
+        unbindQuickFixesRef.current?.();
+        unbindQuickFixesRef.current = bindCedarQuickFixes(model, {
+          getState: () => ({
+            content: validatedContentRef.current,
+            diagnostics: diagnosticsRef.current,
+          }),
+          getService: () => runtimeRef.current?.service ?? null,
+          getSchema: () => undefined,
+          isEnabled: () => quickFixesRef.current && !readOnlyRef.current,
+        });
       }
     },
-    [runtimeRef, schemaIntelligenceRef],
+    [quickFixesRef, readOnlyRef, runtimeRef, schemaIntelligenceRef],
   );
 
   useEffect(
     () => () => {
       unbindSchemaRef.current?.();
       unbindSchemaRef.current = null;
+      unbindQuickFixesRef.current?.();
+      unbindQuickFixesRef.current = null;
       editorRef.current = null;
       monacoRef.current = null;
     },

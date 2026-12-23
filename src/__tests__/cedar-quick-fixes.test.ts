@@ -188,6 +188,30 @@ describe('Cedar quick fix candidates', () => {
     );
   });
 
+  it('fixes Cedar schema missing semicolons and unclosed braces', () => {
+    const semicolonText = 'entity User { department: String }';
+    const semicolonFixes = buildCedarQuickFixes(semicolonText, [
+      endDiagnostic(
+        semicolonText,
+        'failed to parse schema from string: error parsing schema: unexpected end of input',
+      ),
+    ]);
+    expect(semicolonFixes).toHaveLength(1);
+    expect(semicolonFixes[0].title).toBe('Add missing semicolon');
+    expect(applyFix(semicolonText, semicolonFixes[0].edits)).toBe(`${semicolonText};`);
+
+    const braceText = 'entity User { department: String';
+    const braceFixes = buildCedarQuickFixes(braceText, [
+      endDiagnostic(
+        braceText,
+        'failed to parse schema from string: error parsing schema: unexpected end of input',
+      ),
+    ]);
+    expect(braceFixes).toHaveLength(1);
+    expect(braceFixes[0].title).toContain('Insert missing closing characters');
+    expect(applyFix(braceText, braceFixes[0].edits)).toBe('entity User { department: String};');
+  });
+
   it('does not offer unverified/unclear fixes', () => {
     const text = 'permit(principal, action, resource);\nwhen { true }';
     expect(

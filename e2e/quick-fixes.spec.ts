@@ -144,3 +144,48 @@ test.describe('Cedar policy quick fixes', () => {
     await expect(page.locator('.diagnostics')).toContainText('No issues found.');
   });
 });
+
+test.describe('Cedar schema quick fixes', () => {
+  test('adds a missing schema semicolon from the code action menu', async ({ page }) => {
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Full Sample with Cedar Schema' }).click();
+    await page.getByRole('button', { name: 'Schema', exact: true }).click();
+    const wrapper = await expectMonacoReady(page);
+    await expect(page.locator('.diagnostics')).toContainText('No issues found.');
+
+    await pasteEditorContent(page, wrapper, 'entity User { department: String }');
+    await expect(page.locator('.diagnostics')).toContainText('unexpected end of input');
+
+    await page.keyboard.press('Control+.');
+    const widget = page.locator('.action-widget').filter({ hasText: 'Quick Fix' });
+    const action = widget.locator('.monaco-list-row').filter({ hasText: 'Add missing semicolon' });
+    await expect(widget).toBeVisible();
+    await expect(action.first()).toBeVisible();
+    await action.first().click();
+
+    await expect(page.locator('.diagnostics')).toContainText('No issues found.');
+  });
+
+  test('closes unfinished schema braces from the code action menu', async ({ page }) => {
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Full Sample with Cedar Schema' }).click();
+    await page.getByRole('button', { name: 'Schema', exact: true }).click();
+    const wrapper = await expectMonacoReady(page);
+    await expect(page.locator('.diagnostics')).toContainText('No issues found.');
+
+    await pasteEditorContent(page, wrapper, 'entity User { department: String');
+    await expect(page.locator('.diagnostics')).toContainText('unexpected end of input');
+
+    await page.keyboard.press('Control+.');
+    const widget = page.locator('.action-widget').filter({ hasText: 'Quick Fix' });
+    const action = widget
+      .locator('.monaco-list-row')
+      .filter({ hasText: 'Insert missing closing characters' })
+      .first();
+    await expect(widget).toBeVisible();
+    await expect(action).toBeVisible();
+    await action.click();
+
+    await expect(page.locator('.diagnostics')).toContainText('No issues found.');
+  });
+});

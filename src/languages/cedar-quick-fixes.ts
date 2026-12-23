@@ -294,15 +294,22 @@ function actionList(actions: languages.CodeAction[]): languages.CodeActionList {
 }
 
 /**
- * Registers verified Cedar quick fixes (missing semicolon/closers and
- * schema-provided "did you mean" replacements) for policy editors.
+ * Registers verified Cedar quick fixes for policy editors (missing
+ * semicolon/closers and schema-provided "did you mean" replacements) and
+ * structural fixes (missing semicolon/closers) for Cedar schema editors.
  */
 export function ensureCedarQuickFixesRegistered(monaco: MonacoApi): void {
   if (codeActionProvidersRegistered.has(monaco)) return;
   codeActionProvidersRegistered.add(monaco);
 
+  for (const language of ['cedar', 'cedarschema'] as const) {
+    registerQuickFixProvider(monaco, language);
+  }
+}
+
+function registerQuickFixProvider(monaco: MonacoApi, language: 'cedar' | 'cedarschema'): void {
   monaco.languages.registerCodeActionProvider(
-    'cedar',
+    language,
     {
       async provideCodeActions(model) {
         const binding = quickFixBindings.get(model);
@@ -324,9 +331,12 @@ export function ensureCedarQuickFixesRegistered(monaco: MonacoApi): void {
           candidates.map(async (candidate) => {
             const candidateText = applyQuickFixEdits(text, candidate.edits);
             if (candidateText === text) return null;
-            const diagnostics = await service.validatePolicy(candidateText, schema);
+            const diagnostics =
+              language === 'cedarschema'
+                ? await service.validateSchema(candidateText)
+                : await service.validatePolicy(candidateText, schema);
             // A failed/disposed worker fails open with zero diagnostics; never
-            // treat that as proof that the candidate fixed the policy.
+            // treat that as proof that the candidate fixed the document.
             if (!service.getSnapshot().isReady) return null;
             return diagnostics.length < currentCount ? candidate : null;
           }),

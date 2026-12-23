@@ -10,7 +10,7 @@ This repository is a community fork of [`cedar-policy/cedar-monaco-editor`](http
 
 **0.6.0 is the current published release.** It was published via the existing trusted-publishing workflow described below (GitHub Release `v0.6.0`, target `main`), with no changes to `.github/workflows/publish.yml`. The 0.6.0 release facts are historical: package tarball 35 files, 74 unit tests, library 68.43 kB (17.90 kB gzip), example bundle 13 files / 9.48 MiB / 2.81 MiB, and 27 Playwright tests. `pnpm check:package` passes with 0.6.0.
 
-The next release is the unreleased schema-intelligence follow-up on `main`, including namespace/root resolution, explicit action `memberOf` review fixes, enum EID completion, and external declaration awareness (current `package.json`/`VERSION` remain 0.6.0 until the version bump). It has 80 unit tests and 27 Playwright tests (unchanged), and its `pnpm pack` tarball contains **36 files** (0.6.0 shipped 35); publish it as the next GitHub Release using the same trusted-publishing workflow.
+The next release is the unreleased schema-intelligence follow-up on `main`, including namespace/root resolution, explicit action `memberOf` review fixes, enum EID completion, external declaration awareness, and Cedar schema structural quick fixes (current `package.json`/`VERSION` remain 0.6.0 until the version bump). It has 81 unit tests and 29 Playwright tests (21 dev, 2 framework, 2 Chromium production, 4 cross-browser), and its `pnpm pack` tarball contains **36 files** (0.6.0 shipped 35); publish it as the next GitHub Release using the same trusted-publishing workflow.
 
 ## How publishing is wired up
 
