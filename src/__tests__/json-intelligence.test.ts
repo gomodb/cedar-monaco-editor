@@ -123,6 +123,7 @@ describe('Cedar JSON editor completions', () => {
     ]);
     expect(labels(completions(mode, '{"App":{"entityTypes":{"User":{"‸'))).toEqual([
       'shape',
+      'enum',
       'memberOfTypes',
       'tags',
       'annotations',
@@ -177,6 +178,7 @@ describe('Cedar JSON editor completions', () => {
         },
         entityTypes: {
           User: { shape: { type: 'Person' } },
+          Group: { enum: ['G1', 'G2'] },
         },
         actions: {
           read: {
@@ -211,6 +213,12 @@ describe('Cedar JSON editor completions', () => {
         ),
       ),
     ).toEqual([]);
+    expect(
+      labels(completions(entityMode, '[{"uid":{"type":"App::Group","id":"‸', nestedModel)),
+    ).toEqual(['G1', 'G2']);
+    expect(labels(completions(entityMode, '[{"uid":{"type":"Group","id":"‸', nestedModel))).toEqual(
+      [],
+    );
   });
 
   it('returns no suggestions for plain JSON mode or non-key positions', () => {

@@ -27,6 +27,7 @@ export interface CedarEntityInfo {
   memberOfTypes: string[];
   tags?: string;
   enumValues?: string[];
+  external?: boolean;
   annotations?: Record<string, string>;
 }
 
@@ -41,6 +42,7 @@ export interface CedarActionInfo {
   resourceTypes: string[];
   contextAttributes: SchemaAttributeInfo[];
   memberOf: string[];
+  external?: boolean;
   annotations?: Record<string, string>;
 }
 

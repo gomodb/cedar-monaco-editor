@@ -53,6 +53,7 @@ const DEFAULT_JSON_SCHEMA = JSON.stringify(
       entityTypes: {
         T1: { memberOfTypes: [], shape: { type: 'Record', attributes: {} } },
         T2: { memberOfTypes: [], shape: { type: 'Record', attributes: {} } },
+        Color: { enum: ['red', 'blue'] },
         User: {
           memberOfTypes: [],
           shape: { type: 'Profile' },
@@ -76,6 +77,7 @@ const DEFAULT_CEDAR_SCHEMA = `namespace App {
   };
   entity T1 {};
   entity T2 {};
+  entity Color enum ["red", "blue"];
   entity User {
     department: String,
     address: {

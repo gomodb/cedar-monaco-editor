@@ -344,4 +344,22 @@ describe('Cedar schema model', () => {
     expect(rootGroup?.principalTypes).toEqual(['User']);
     expect(rootGroup?.resourceTypes).toEqual(['Group']);
   });
+
+  it('preserves external entity/action declarations', () => {
+    const model = normalizeCedarSchema({
+      App: {
+        entityTypes: {
+          Group: { external: true },
+          Team: { external: true, memberOfTypes: ['Group'] },
+        },
+        actions: { Read: { external: true } },
+      },
+    });
+    expect(findEntityType(model, 'App::Team')).toMatchObject({
+      external: true,
+      memberOfTypes: ['App::Group'],
+    });
+    expect(findEntityType(model, 'App::Group')?.external).toBe(true);
+    expect(findAction(model, 'App::Action', 'Read')?.external).toBe(true);
+  });
 });

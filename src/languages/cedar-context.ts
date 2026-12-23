@@ -19,6 +19,7 @@ export type CedarCompletionContext =
   | { kind: 'none' }
   | { kind: 'scope-variable' }
   | { kind: 'entity-type' }
+  | { kind: 'entity-eid'; entityType: string }
   | { kind: 'action'; inString: boolean; actionType?: string }
   | { kind: 'attribute'; base: CedarAttributeBase | null; path: string[] }
   | { kind: 'expression' };
@@ -170,28 +171,21 @@ function scanCedar(text: string, limit: number): ScanResult {
 }
 
 /**
- * If the tokens end in an action UID prefix such as `Action::` or
- * `Ns::Action::` immediately before an opening string, return the action type.
+ * If the tokens end in an action/entity UID prefix such as `Action::` or
+ * `Ns::User::` immediately before an opening string, return the UID type.
  */
-function actionTypeBeforeString(tokens: LexToken[]): string | undefined {
-  if (tokens.length < 2) return undefined;
+function typeBeforeString(tokens: LexToken[]): { typeName: string; isAction: boolean } | undefined {
   const last = tokens[tokens.length - 1];
-  if (last.type !== 'punct' || last.value !== '::') return undefined;
-
-  let index = tokens.length - 2;
+  if (tokens.length < 2 || last?.type !== 'punct' || last.value !== '::') return undefined;
   const parts: string[] = [];
-  while (index >= 0) {
-    const token = tokens[index];
-    if (token.type !== 'ident') return undefined;
-    parts.unshift(token.value);
-    if (index - 1 < 0) break;
+  let index = tokens.length - 2;
+  while (index >= 0 && tokens[index].type === 'ident') {
+    parts.unshift(tokens[index].value);
     const separator = tokens[index - 1];
-    if (separator.type !== 'punct' || separator.value !== '::') break;
+    if (separator?.type !== 'punct' || separator.value !== '::') break;
     index -= 2;
   }
-
-  if (parts[parts.length - 1] !== 'Action') return undefined;
-  return parts.join('::');
+  return { typeName: parts.join('::'), isAction: parts[parts.length - 1] === 'Action' };
 }
 
 function lastToken(tokens: LexToken[]): LexToken | undefined {
@@ -291,8 +285,11 @@ export function getCedarCompletionContext(text: string, offset: number): CedarCo
   if (scan.inComment) return { kind: 'none' };
 
   if (scan.inString) {
-    const actionType = actionTypeBeforeString(scan.tokens);
-    return actionType ? { kind: 'action', inString: true, actionType } : { kind: 'none' };
+    const reference = typeBeforeString(scan.tokens);
+    if (!reference) return { kind: 'none' };
+    return reference.isAction
+      ? { kind: 'action', inString: true, actionType: reference.typeName }
+      : { kind: 'entity-eid', entityType: reference.typeName };
   }
 
   const last = lastToken(scan.tokens);

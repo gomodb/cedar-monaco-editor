@@ -36,6 +36,13 @@ test.describe('schema-aware policy editing', () => {
     await expect(
       suggest.locator('.monaco-list-row').filter({ hasText: 'city' }).first(),
     ).toBeVisible();
+
+    await page.keyboard.press('Escape');
+    await pasteEditorContent(page, wrapper, 'permit(principal is App::Color::"');
+    await page.keyboard.press('Control+Space');
+    await expect(
+      suggest.locator('.monaco-list-row').filter({ hasText: 'red' }).first(),
+    ).toBeVisible();
   });
 
   test('converts Cedar-format schemas in the worker for completions', async ({ page }) => {

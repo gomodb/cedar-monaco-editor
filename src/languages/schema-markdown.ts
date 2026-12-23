@@ -17,6 +17,7 @@ function attributeLines(attributes: SchemaAttributeInfo[]): string[] {
 
 export function entityMarkdown(entity: CedarEntityInfo): string {
   const lines = [`**Entity type** ${inlineCode(entity.name)}`];
+  if (entity.external) lines.push('', 'External declaration: defined by another linked schema.');
   if (entity.enumValues) {
     lines.push(`Values: ${entity.enumValues.map(inlineCode).join(', ')}`);
   } else if (entity.attributes.length > 0) {
@@ -39,6 +40,7 @@ export function entityMarkdown(entity: CedarEntityInfo): string {
 
 export function actionMarkdown(action: CedarActionInfo): string {
   const lines = [`**Action** ${inlineCode(action.fullName)}`];
+  if (action.external) lines.push('', 'External declaration: defined by another linked schema.');
   if (action.principalTypes.length > 0 || action.resourceTypes.length > 0) {
     lines.push(
       '',

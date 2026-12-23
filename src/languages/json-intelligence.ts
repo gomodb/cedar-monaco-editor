@@ -17,7 +17,7 @@ import {
 const ENTITY_OBJECT_KEYS = ['uid', 'attrs', 'parents', 'tags'] as const;
 const UID_KEYS = ['type', 'id'] as const;
 const SCHEMA_NAMESPACE_KEYS = ['entityTypes', 'actions', 'commonTypes', 'annotations'] as const;
-const SCHEMA_ENTITY_KEYS = ['shape', 'memberOfTypes', 'tags', 'annotations'] as const;
+const SCHEMA_ENTITY_KEYS = ['shape', 'enum', 'memberOfTypes', 'tags', 'annotations'] as const;
 const SCHEMA_ACTION_KEYS = ['appliesTo', 'memberOf', 'annotations'] as const;
 const SCHEMA_APPLIES_TO_KEYS = ['principalTypes', 'resourceTypes', 'context'] as const;
 const SCHEMA_SHAPE_KEYS = ['type', 'attributes', 'additionalAttributes'] as const;
@@ -220,6 +220,16 @@ function entityModeItems(
   kinds: typeof languages.CompletionItemKind,
 ): languages.CompletionItem[] {
   if (context.kind === 'value') {
+    if (context.key === 'id' && context.path.length === 2 && context.path[1] === 'uid') {
+      const entityType = currentEntityType(text, context);
+      const entity =
+        entityType && schemaModel
+          ? schemaModel.entityTypes.find((candidate) => candidate.name === entityType)
+          : undefined;
+      return entity?.enumValues
+        ? valueItems(entity.enumValues, context, range, kinds, `enum value for ${entity.name}`)
+        : [];
+    }
     if (context.key !== 'type' || !isUidObjectPath(context.path)) return [];
     const entityTypes = schemaModel ? schemaModel.entityTypes.map((entity) => entity.name) : [];
     return valueItems(entityTypes, context, range, kinds, 'entity type');

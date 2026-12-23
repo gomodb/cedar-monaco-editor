@@ -117,6 +117,7 @@ function normalizeEntity(
     ),
     tags,
     enumValues: enumValues.length > 0 ? enumValues : undefined,
+    external: entity.external === true || undefined,
     annotations: annotationsFrom(entity.annotations),
   };
 }
@@ -157,6 +158,7 @@ function normalizeAction(
     ),
     contextAttributes: attributesFromShape(appliesTo.context, context),
     memberOf,
+    external: action.external === true || undefined,
     annotations: annotationsFrom(action.annotations),
   };
 }

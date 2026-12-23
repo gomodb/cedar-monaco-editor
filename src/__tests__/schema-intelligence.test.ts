@@ -247,6 +247,52 @@ describe('Schema-aware policy hover', () => {
     expect(String(hover?.contents[0]?.value)).toContain('Long');
   });
 
+  it('completes enum entity EIDs and marks external declarations on hover', () => {
+    const enumModel = normalizeCedarSchema({
+      App: {
+        entityTypes: {
+          Group: { enum: ['G1', 'G2'] },
+          Team: { external: true },
+        },
+        actions: {
+          Read: { external: true },
+        },
+      },
+    });
+    const atPolicy = (textWithCursor: string) => {
+      const offset = textWithCursor.indexOf(MARKER);
+      const text = textWithCursor.replace(MARKER, '');
+      return buildPolicyCompletions(enumModel, text, offset, range, kinds).map((item) =>
+        typeof item.label === 'string' ? item.label : item.label.label,
+      );
+    };
+    expect(atPolicy('permit(principal is App::Group::"‸')).toEqual(['G1', 'G2']);
+    expect(atPolicy('permit(principal is App::Group::"G‸')).toEqual(['G1', 'G2']);
+    expect(atPolicy('permit(principal is Group::"‸')).toEqual([]);
+
+    const entityLine = '  principal is App::Team,';
+    const entityHover = buildPolicyHover(
+      enumModel,
+      'permit(principal is App::Team, action, resource);',
+      'permit(principal is App::Team, action, resource);'.indexOf('App::Team') + 4,
+      entityLine,
+      1,
+      entityLine.indexOf('App::Team') + 1,
+    );
+    expect(String(entityHover?.contents[0]?.value)).toContain('External declaration');
+
+    const actionLine = '  action == App::Action::"Read",';
+    const actionHover = buildPolicyHover(
+      enumModel,
+      'permit(principal, action == App::Action::"Read", resource);',
+      'permit(principal, action == App::Action::"Read", resource);'.indexOf('App::Action') + 5,
+      actionLine,
+      1,
+      actionLine.indexOf('Read') + 1,
+    );
+    expect(String(actionHover?.contents[0]?.value)).toContain('External declaration');
+  });
+
   it('returns null outside schema symbols', () => {
     expect(
       buildPolicyHover(model, 'permit(principal, action, resource);', 0, '  permit(', 1, 3),

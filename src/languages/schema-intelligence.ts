@@ -192,7 +192,7 @@ function entityItems(
     label: entity.name,
     kind: kinds.Class,
     insertText: entity.name,
-    detail: 'entity type',
+    detail: entity.external ? 'external entity type' : 'entity type',
     documentation: { value: entityMarkdown(entity) },
     range,
     sortText: `1_${index.toString().padStart(3, '0')}`,
@@ -215,12 +215,14 @@ function actionItems(
   const actions = candidates.length > 0 ? candidates : schemaModel.actions;
   return actions.map((action, index) => {
     const label = options.inString ? action.id : action.fullName;
+    let detail = options.inString ? action.fullName : 'action';
+    if (action.external) detail = 'external action';
     return {
       label,
       kind: kinds.Function,
       insertText: label,
       filterText: action.id,
-      detail: options.inString ? action.fullName : 'action',
+      detail,
       documentation: { value: actionMarkdown(action) },
       range,
       sortText: `2_${index.toString().padStart(3, '0')}`,
@@ -297,6 +299,24 @@ export function buildPolicyCompletions(
         inString: context.inString,
         actionType: context.actionType,
       });
+    case 'entity-eid': {
+      // Entity UID types are namespace-sensitive: do not fall back to a short
+      // name for an entity that only exists in another namespace.
+      const entity = schemaModel.entityTypes.find(
+        (candidate) => candidate.name === context.entityType,
+      );
+      if (!entity?.enumValues) return [];
+      return entity.enumValues.map((value, index) => ({
+        label: value,
+        kind: kinds.Value,
+        insertText: value,
+        filterText: value,
+        detail: `enum value for ${entity.name}`,
+        documentation: { value: `**Enum value** \`${value.replace(/`/g, '\\`')}\`` },
+        range,
+        sortText: `2_${index.toString().padStart(3, '0')}`,
+      }));
+    }
     case 'attribute':
       return attributeItems(
         attributeCandidates(schemaModel, text, offset, context.base, context.path),
