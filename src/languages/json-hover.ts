@@ -36,6 +36,26 @@ function hover(markdown: string, range: languages.Hover['range']): languages.Hov
   return { contents: [{ value: markdown }], range };
 }
 
+function entityTagHover(
+  schemaModel: CedarSchemaModel,
+  text: string,
+  context: JsonCompletionContext,
+  range: languages.Hover['range'],
+): languages.Hover | null {
+  if (context.path[1] !== 'tags') return null;
+  const entityType = currentEntityType(text, context);
+  const entity = entityType ? exactEntity(schemaModel, entityType) : undefined;
+  if (!entity?.tags) return null;
+  return hover(
+    [
+      `**Entity tags** \`${entity.name}\``,
+      '',
+      `Tag values are validated against the entity's tags type: \`${entity.tags}\`.`,
+    ].join('\n'),
+    range,
+  );
+}
+
 function entityAttributeHover(
   schemaModel: CedarSchemaModel,
   text: string,
@@ -113,6 +133,8 @@ export function buildJsonHover(options: JsonHoverOptions): languages.Hover | nul
     if (context.kind === 'key' || context.kind === 'value') {
       const attributeHover = entityAttributeHover(schemaModel, text, context, key, range);
       if (attributeHover) return attributeHover;
+      const tagHover = entityTagHover(schemaModel, text, context, range);
+      if (tagHover) return tagHover;
     }
     if (context.kind === 'value' && string) {
       return uidValueHover(schemaModel, text, context, string.value, range);

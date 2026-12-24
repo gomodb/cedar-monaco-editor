@@ -18,10 +18,10 @@ import { tagMethodCompletions } from './policy-tag-intelligence.js';
 import { actionMarkdown, entityMarkdown } from './schema-markdown.js';
 import {
   type CedarSchemaModel,
+  extensionTypeName,
   findAttributeAtPath,
   normalizeCedarSchema,
   parseJsonSchemaInput,
-  type SchemaAttributeInfo,
   schemaInputKey,
 } from './schema-model.js';
 
@@ -232,19 +232,6 @@ function keywordOnlyCompletions(
   return keywordItems(range, kinds);
 }
 
-/**
- * Builds policy completion items. Exported for unit tests; production calls it
- * from the registered Monaco completion provider.
- */
-function extensionTypeName(typeInfo: SchemaAttributeInfo['typeInfo']): string | null {
-  if (!typeInfo) return null;
-  if (typeInfo.kind === 'extension') return typeInfo.name;
-  if (typeInfo.kind === 'common' && typeInfo.resolved) {
-    return extensionTypeName(typeInfo.resolved);
-  }
-  return null;
-}
-
 function extensionMethodItems(
   typeName: string,
   range: languages.CompletionItem['range'],
@@ -262,6 +249,10 @@ function extensionMethodItems(
   }));
 }
 
+/**
+ * Builds policy completion items. Exported for unit tests; production calls it
+ * from the registered Monaco completion provider.
+ */
 export function buildPolicyCompletions(
   schemaModel: CedarSchemaModel | null,
   text: string,

@@ -103,6 +103,15 @@ export function qualifyName(namespace: string, rawName: string): string {
   return `${namespace}::${rawName}`;
 }
 
+export function extensionTypeName(typeInfo: CedarTypeInfo | undefined): string | null {
+  if (!typeInfo) return null;
+  if (typeInfo.kind === 'extension') return typeInfo.name;
+  if (typeInfo.kind === 'common' && typeInfo.resolved) {
+    return extensionTypeName(typeInfo.resolved);
+  }
+  return null;
+}
+
 export function displayType(typeInfo: CedarTypeInfo): string {
   switch (typeInfo.kind) {
     case 'primitive':

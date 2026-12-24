@@ -387,6 +387,27 @@ describe('Cedar JSON editor completions', () => {
     expect(String(contextHover?.contents[0]?.value)).toContain('**Attribute** `attrLong`');
     expect(String(contextHover?.contents[0]?.value)).toContain('Long');
 
+    const tagModel = normalizeCedarSchema({
+      App: {
+        entityTypes: {
+          User: {
+            shape: {
+              type: 'Record',
+              attributes: { department: { type: 'String' } },
+            },
+            tags: { type: 'String' },
+          },
+        },
+        actions: {},
+      },
+    });
+    const tagText = '[{"uid":{"type":"App::User","id":"alice"},"attrs":{},"tags":{"env":"prod"}}]';
+    const tagKeyHover = hoverAt(entitiesMode, tagText, 'env', tagModel);
+    expect(String(tagKeyHover?.contents[0]?.value)).toContain('**Entity tags** `App::User`');
+    expect(String(tagKeyHover?.contents[0]?.value)).toContain('String');
+    const tagValueHover = hoverAt(entitiesMode, tagText, 'prod', tagModel);
+    expect(String(tagValueHover?.contents[0]?.value)).toContain('**Entity tags** `App::User`');
+
     expect(hoverAt({ type: 'schema' }, entityText, 'department')).toBeNull();
   });
 

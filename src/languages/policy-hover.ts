@@ -2,7 +2,12 @@ import type { languages } from 'monaco-editor';
 
 import { getCedarHoverTarget } from './cedar-context.js';
 import { policyAttributeCandidates } from './policy-attribute-intelligence.js';
-import { findPolicyExtensionFunction, policyFunctionMarkdown } from './policy-language-data.js';
+import {
+  extensionMethodsForType,
+  findPolicyExtensionFunction,
+  policyFunctionMarkdown,
+  policyMethodMarkdown,
+} from './policy-language-data.js';
 import { buildPolicyTagHover } from './policy-tag-intelligence.js';
 import {
   actionMarkdown,
@@ -12,6 +17,7 @@ import {
 } from './schema-markdown.js';
 import {
   type CedarSchemaModel,
+  extensionTypeName,
   findAction,
   findAttributeAtPath,
   findEntityType,
@@ -73,6 +79,17 @@ export function buildPolicyHover(
   if (target.kind === 'attribute') {
     const attribute = resolveHoverAttribute(schemaModel, text, offset, target.base, target.path);
     if (attribute) return { contents: [{ value: attributeMarkdown(attribute) }], range };
+    if (target.path.length >= 2) {
+      const parent = findAttributeAtPath(
+        policyAttributeCandidates(schemaModel, text, offset, target.base),
+        target.path.slice(0, -1),
+      );
+      const extensionType = extensionTypeName(parent?.typeInfo);
+      const method = extensionType
+        ? extensionMethodsForType(extensionType).find((candidate) => candidate.name === target.name)
+        : undefined;
+      if (method) return { contents: [{ value: policyMethodMarkdown(method) }], range };
+    }
     if (target.base === 'principal' || target.base === 'resource') {
       return buildPolicyTagHover(schemaModel, text, offset, target.base, target.path, range);
     }

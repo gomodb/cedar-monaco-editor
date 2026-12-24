@@ -404,6 +404,19 @@ describe('Schema-aware policy hover', () => {
       expect.arrayContaining(['toMilliseconds', 'toSeconds', 'toMinutes', 'toHours', 'toDays']),
     );
     expect(labels('permit(principal, action, resource) when { principal.age.‸')).toEqual([]);
+
+    const methodLine = ') when { principal.srcIp.isIpv4() };';
+    const methodPolicy = 'permit(principal, action, resource) when { principal.srcIp.isIpv4() };';
+    const methodHover = buildPolicyHover(
+      extensionModel,
+      methodPolicy,
+      methodPolicy.indexOf('isIpv4') + 2,
+      methodLine,
+      1,
+      methodLine.indexOf('isIpv4') + 2,
+    );
+    expect(String(methodHover?.contents[0]?.value)).toContain('**Extension method** `isIpv4`');
+    expect(String(methodHover?.contents[0]?.value)).toContain('isIpv4()');
   });
 
   it('suggests and documents hasTag/getTag on tagged entities', () => {

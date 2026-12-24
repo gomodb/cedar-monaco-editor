@@ -28,7 +28,12 @@ export type {
   CedarTypeInfo,
   SchemaAttributeInfo,
 } from './schema-types.js';
-export { findAttributeAtPath, findNestedAttributes, recordAttributes } from './schema-types.js';
+export {
+  extensionTypeName,
+  findAttributeAtPath,
+  findNestedAttributes,
+  recordAttributes,
+} from './schema-types.js';
 
 interface NamespaceEntry {
   namespace: string;
