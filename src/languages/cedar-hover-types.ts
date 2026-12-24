@@ -24,6 +24,8 @@ export type CedarHoverTarget =
       name: string;
       start: number;
       end: number;
+      /** Extension type of the receiver when inferred from an extension-function chain. */
+      receiverType?: string;
     }
   | {
       kind: 'identifier';

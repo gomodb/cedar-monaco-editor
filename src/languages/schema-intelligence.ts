@@ -323,6 +323,10 @@ export function buildPolicyCompletions(
       }));
     }
     case 'attribute': {
+      if (context.receiverType) {
+        return extensionMethodItems(context.receiverType, range, kinds);
+      }
+      if (context.base === null) return [];
       const items = policyAttributeItems(
         policyAttributeCandidates(schemaModel, text, offset, context.base, context.path),
         range,

@@ -379,6 +379,8 @@ describe('Schema-aware policy hover', () => {
                 rate: { type: 'decimal' },
                 createdAt: { type: 'datetime' },
                 ttl: { type: 'duration' },
+                // Deliberately collides with an ipaddr extension method name.
+                isIpv4: { type: 'Boolean' },
               },
             },
           },
@@ -409,6 +411,78 @@ describe('Schema-aware policy hover', () => {
       expect.arrayContaining(['toMilliseconds', 'toSeconds', 'toMinutes', 'toHours', 'toDays']),
     );
     expect(labels('permit(principal, action, resource) when { principal.age.‸')).toEqual([]);
+
+    // Extension-function values and chained extension calls carry their result type.
+    expect(labels('permit(principal, action, resource) when { ip("127.0.0.1").‸')).toEqual(
+      expect.arrayContaining(['isIpv4', 'isIpv6', 'isInRange']),
+    );
+    expect(labels('permit(principal, action, resource) when { decimal("1.5").‸')).toEqual(
+      expect.arrayContaining(['lessThan', 'lessThanOrEqual']),
+    );
+    expect(
+      labels('permit(principal, action, resource) when { datetime("2024-01-01T00:00:00Z").‸'),
+    ).toEqual(expect.arrayContaining(['offset', 'toDate', 'toTime']));
+    expect(labels('permit(principal, action, resource) when { duration("1h").‸')).toEqual(
+      expect.arrayContaining(['toMilliseconds', 'toSeconds']),
+    );
+    expect(
+      labels(
+        'permit(principal, action, resource) when { datetime("2024-01-01T00:00:00Z").offset(duration("1h")).‸',
+      ),
+    ).toEqual(expect.arrayContaining(['offset', 'toDate', 'toTime']));
+    expect(
+      labels(
+        'permit(principal, action, resource) when { datetime("2024-01-01T00:00:00Z").toTime().‸',
+      ),
+    ).toEqual(expect.arrayContaining(['toMilliseconds', 'toSeconds']));
+    expect(labels('permit(principal, action, resource) when { ip("127.0.0.1").isIpv4().‸')).toEqual(
+      [],
+    );
+    expect(
+      labels('permit(principal, action, resource) when { duration("1h").toSeconds().‸'),
+    ).toEqual([]);
+
+    const callPolicy = 'permit(principal, action, resource) when { ip("127.0.0.1").isIpv4() };';
+    const callLine = ') when { ip("127.0.0.1").isIpv4() };';
+    const callHover = buildPolicyHover(
+      extensionModel,
+      callPolicy,
+      callPolicy.indexOf('isIpv4') + 2,
+      callLine,
+      1,
+      callLine.indexOf('isIpv4') + 2,
+    );
+    expect(String(callHover?.contents[0]?.value)).toContain('**Extension method** `isIpv4`');
+
+    const chainPolicy =
+      'permit(principal, action, resource) when { datetime("2024-01-01T00:00:00Z").offset(duration("1h")).toDate() };';
+    const chainLine =
+      ') when { datetime("2024-01-01T00:00:00Z").offset(duration("1h")).toDate() };';
+    const chainHover = buildPolicyHover(
+      extensionModel,
+      chainPolicy,
+      chainPolicy.indexOf('toDate') + 2,
+      chainLine,
+      1,
+      chainLine.indexOf('toDate') + 2,
+    );
+    expect(String(chainHover?.contents[0]?.value)).toContain('**Extension method** `toDate`');
+
+    // Extension-chain hover wins over unrelated global attributes, and an
+    // unknown expression base is not resolved against all schema attributes.
+    const unknownChainPolicy = 'permit(principal, action, resource) when { foo.srcIp == "x" };';
+    const unknownChainLine = ') when { foo.srcIp == "x" };';
+    expect(
+      buildPolicyHover(
+        extensionModel,
+        unknownChainPolicy,
+        unknownChainPolicy.indexOf('srcIp') + 2,
+        unknownChainLine,
+        1,
+        unknownChainLine.indexOf('srcIp') + 2,
+      ),
+    ).toBeNull();
+    expect(labels('permit(principal, action, resource) when { foo().‸')).toEqual([]);
 
     const methodLine = ') when { principal.srcIp.isIpv4() };';
     const methodPolicy = 'permit(principal, action, resource) when { principal.srcIp.isIpv4() };';

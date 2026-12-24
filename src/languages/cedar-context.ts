@@ -13,7 +13,9 @@ import {
   tokenAtOffset,
 } from '../core/cedar/index.js';
 import type { CedarAttributeBase } from './cedar-attribute-types.js';
+import { type AttributeChain, chainFromExpression } from './cedar-attribute-types.js';
 import type { CedarHoverTarget } from './cedar-hover-types.js';
+import { extensionMethodReturnType } from './policy-language-data.js';
 
 export type { CedarAttributeBase } from './cedar-attribute-types.js';
 export type { CedarHoverTarget } from './cedar-hover-types.js';
@@ -31,55 +33,15 @@ export type CedarCompletionContext =
   | { kind: 'entity-type' }
   | { kind: 'entity-eid'; entityType: string }
   | { kind: 'action'; inString: boolean; actionType?: string }
-  | { kind: 'attribute'; base: CedarAttributeBase | null; path: string[] }
+  | {
+      kind: 'attribute';
+      base: CedarAttributeBase | null;
+      path: string[];
+      receiverType?: string;
+    }
   | { kind: 'expression' };
 
 const SCOPE_VARIABLES = new Set(['principal', 'resource', 'action']);
-const VARIABLES = new Set(['principal', 'resource', 'context']);
-
-interface ChainSegment {
-  name: string;
-  start: number;
-  end: number;
-}
-
-interface AttributeChain {
-  base: CedarAttributeBase | null;
-  baseSpan?: { start: number; end: number };
-  segments: ChainSegment[];
-}
-
-function segmentStart(node: CedarNode, name: string): number | null {
-  const index = node.text.lastIndexOf(`.${name}`);
-  if (index === -1) return null;
-  return node.span.start + index + 1;
-}
-
-function chainFromExpression(node: CedarNode | undefined): AttributeChain | null {
-  if (!node) return null;
-  const segments: ChainSegment[] = [];
-  let current: CedarNode | undefined = node;
-  while (current && (current.kind === 'attribute' || current.kind === 'methodCall')) {
-    const name = current.attrs?.name;
-    if (typeof name === 'string' && name.length > 0) {
-      const start = segmentStart(current, name);
-      if (start !== null) {
-        segments.unshift({ name, start, end: start + name.length });
-      }
-    }
-    current = current.children[0];
-  }
-  if (!current) return null;
-  let base: CedarAttributeBase | null = null;
-  if (current.kind === 'identifier') {
-    const name = current.attrs?.name;
-    if (typeof name === 'string' && VARIABLES.has(name)) {
-      base = name as CedarAttributeBase;
-    }
-  }
-  return { base, baseSpan: current.span, segments };
-}
-
 function deepestNode<T extends string>(
   path: CedarNode[],
   kinds: readonly T[],
@@ -165,6 +127,7 @@ function attributeCompletionContext(
         kind: 'attribute',
         base: chain.base,
         path: chain.segments.map((segment) => segment.name),
+        receiverType: chain.receiverType,
       };
     }
   }
@@ -177,6 +140,7 @@ function attributeCompletionContext(
         kind: 'attribute',
         base: chain.base,
         path: chain.segments.map((segment) => segment.name),
+        receiverType: chain.receiverType,
       };
     }
   }
@@ -330,8 +294,9 @@ function baseIdentifierTarget(chain: AttributeChain): CedarHoverTarget | null {
 function attributeHoverTarget(path: CedarNode[], offset: number): CedarHoverTarget | null {
   const chainNode = deepestNode(path, ['attribute', 'methodCall'] as const);
   const fromChain = chainNode ? chainFromExpression(chainNode) : null;
-  if (fromChain && fromChain.base) {
+  if (fromChain && (fromChain.base || fromChain.baseType)) {
     if (
+      fromChain.base &&
       fromChain.baseSpan &&
       offset >= fromChain.baseSpan.start &&
       offset <= fromChain.baseSpan.end
@@ -339,6 +304,7 @@ function attributeHoverTarget(path: CedarNode[], offset: number): CedarHoverTarg
       return baseIdentifierTarget(fromChain);
     }
     let prefix: string[] = [];
+    let receiverType = fromChain.baseType;
     for (const segment of fromChain.segments) {
       prefix = [...prefix, segment.name];
       if (offset >= segment.start && offset <= segment.end) {
@@ -349,7 +315,13 @@ function attributeHoverTarget(path: CedarNode[], offset: number): CedarHoverTarg
           name: segment.name,
           start: segment.start,
           end: segment.end,
+          receiverType,
         };
+      }
+      if (receiverType && segment.kind === 'method') {
+        receiverType = extensionMethodReturnType(receiverType, segment.name);
+      } else {
+        receiverType = undefined;
       }
     }
   }

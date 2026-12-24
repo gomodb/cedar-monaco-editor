@@ -77,8 +77,26 @@ export function buildPolicyHover(
   }
 
   if (target.kind === 'attribute') {
+    if (target.base === null) {
+      // Base-null targets come from extension-function chains (e.g.
+      // `ip(...).isIpv4()`); do not resolve them against unrelated global
+      // schema attributes.
+      if (target.receiverType) {
+        const method = extensionMethodsForType(target.receiverType).find(
+          (candidate) => candidate.name === target.name,
+        );
+        if (method) return { contents: [{ value: policyMethodMarkdown(method) }], range };
+      }
+      return null;
+    }
     const attribute = resolveHoverAttribute(schemaModel, text, offset, target.base, target.path);
     if (attribute) return { contents: [{ value: attributeMarkdown(attribute) }], range };
+    if (target.receiverType) {
+      const method = extensionMethodsForType(target.receiverType).find(
+        (candidate) => candidate.name === target.name,
+      );
+      if (method) return { contents: [{ value: policyMethodMarkdown(method) }], range };
+    }
     if (target.path.length >= 2) {
       const parent = findAttributeAtPath(
         policyAttributeCandidates(schemaModel, text, offset, target.base),
