@@ -57,6 +57,7 @@ const DEFAULT_JSON_SCHEMA = JSON.stringify(
         User: {
           memberOfTypes: [],
           shape: { type: 'Profile' },
+          tags: { type: 'String' },
         },
       },
     },
@@ -83,7 +84,7 @@ const DEFAULT_CEDAR_SCHEMA = `namespace App {
     address: {
       city: String,
     },
-  };
+  } tags String;
   action "read" appliesTo {
     principal: User,
     resource: [T1, T2],

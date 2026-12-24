@@ -293,6 +293,85 @@ describe('Schema-aware policy hover', () => {
     expect(String(actionHover?.contents[0]?.value)).toContain('External declaration');
   });
 
+  it('suggests and documents hasTag/getTag on tagged entities', () => {
+    const tagModel = normalizeCedarSchema({
+      App: {
+        entityTypes: {
+          User: {
+            shape: { type: 'Record', attributes: { department: { type: 'String' } } },
+            tags: { type: 'String' },
+          },
+          Photo: {
+            shape: { type: 'Record', attributes: {} },
+            tags: { type: 'Long' },
+          },
+        },
+        actions: {
+          read: {
+            appliesTo: {
+              principalTypes: ['User'],
+              resourceTypes: ['Photo'],
+            },
+          },
+        },
+      },
+    });
+    const labelsForTags = (textWithCursor: string) => {
+      const { text, offset } = at(textWithCursor);
+      return buildPolicyCompletions(tagModel, text, offset, range, kinds).map((item) =>
+        typeof item.label === 'string' ? item.label : item.label.label,
+      );
+    };
+    expect(
+      labelsForTags(
+        'permit(principal, action == App::Action::"read", resource) when { principal.‸',
+      ),
+    ).toEqual(expect.arrayContaining(['department', 'hasTag', 'getTag']));
+    expect(
+      labelsForTags('permit(principal, action == App::Action::"read", resource) when { resource.‸'),
+    ).toEqual(expect.arrayContaining(['hasTag', 'getTag']));
+    expect(
+      labelsForTags('permit(principal, action == App::Action::"read", resource) when { context.‸'),
+    ).not.toContain('hasTag');
+
+    const policy =
+      'permit(principal, action == App::Action::"read", resource) when { principal.hasTag("foo") };';
+    const hover = buildPolicyHover(
+      tagModel,
+      policy,
+      policy.indexOf('hasTag') + 1,
+      policy,
+      1,
+      policy.indexOf('hasTag') + 1,
+    );
+    expect(String(hover?.contents[0]?.value)).toContain('Tag function');
+    expect(String(hover?.contents[0]?.value)).toContain('hasTag');
+    expect(String(hover?.contents[0]?.value)).toContain('String');
+
+    const resourcePolicy =
+      'permit(principal, action == App::Action::"read", resource) when { resource.getTag("foo") };';
+    const resourceHover = buildPolicyHover(
+      tagModel,
+      resourcePolicy,
+      resourcePolicy.indexOf('getTag') + 1,
+      resourcePolicy,
+      1,
+      resourcePolicy.indexOf('getTag') + 1,
+    );
+    expect(String(resourceHover?.contents[0]?.value)).toContain('getTag');
+    expect(String(resourceHover?.contents[0]?.value)).toContain('Long');
+
+    const untaggedHover = buildPolicyHover(
+      model,
+      policy,
+      policy.indexOf('hasTag') + 1,
+      policy,
+      1,
+      policy.indexOf('hasTag') + 1,
+    );
+    expect(untaggedHover).toBeNull();
+  });
+
   it('returns null outside schema symbols', () => {
     expect(
       buildPolicyHover(model, 'permit(principal, action, resource);', 0, '  permit(', 1, 3),

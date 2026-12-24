@@ -56,7 +56,10 @@ describe('Cedar schema editor completions', () => {
     expect(items).not.toContain('entity');
   });
 
-  it('offers appliesTo keys and in-list names', () => {
+  it('offers types after tags and appliesTo keys plus in-list names', () => {
+    const tagItems = labels('entity User tags ‸');
+    expect(tagItems).toEqual(expect.arrayContaining(['String', 'Long', 'Set']));
+    expect(tagItems).not.toContain('entity');
     expect(labels('action "read" appliesTo { ‸')).toEqual(['principal', 'resource', 'context']);
     const inItems = labels('action "read" {};\nentity User {}\nentity Group {}\nentity User in [‸');
     expect(inItems).toEqual(expect.arrayContaining(['User', 'Group', 'Action::"read"']));

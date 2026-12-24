@@ -306,22 +306,42 @@ function mergeAttributes(attributes: SchemaAttributeInfo[]): SchemaAttributeInfo
   return [...merged.values()].sort((left, right) => left.name.localeCompare(right.name));
 }
 
+function entitiesForVariable(
+  model: CedarSchemaModel,
+  actions: CedarActionInfo[],
+  variable: 'principal' | 'resource',
+): CedarEntityInfo[] {
+  const typeNames = actions.flatMap((action) =>
+    variable === 'principal' ? action.principalTypes : action.resourceTypes,
+  );
+  return actions.length > 0
+    ? typeNames
+        .map((name) => findEntityType(model, name))
+        .filter((entity): entity is CedarEntityInfo => entity !== undefined)
+    : model.entityTypes;
+}
+
 /** Attributes available on `principal` or `resource` for the scoped actions. */
 export function getEntityAttributes(
   model: CedarSchemaModel,
   actions: CedarActionInfo[],
   variable: 'principal' | 'resource',
 ): SchemaAttributeInfo[] {
-  const typeNames = actions.flatMap((action) =>
-    variable === 'principal' ? action.principalTypes : action.resourceTypes,
+  return mergeAttributes(
+    entitiesForVariable(model, actions, variable).flatMap((entity) => entity.attributes),
   );
-  const entities =
-    actions.length > 0
-      ? typeNames
-          .map((name) => findEntityType(model, name))
-          .filter((entity): entity is CedarEntityInfo => entity !== undefined)
-      : model.entityTypes;
-  return mergeAttributes(entities.flatMap((entity) => entity.attributes));
+}
+
+/** Tag value types available on `principal` or `resource` for scoped actions. */
+export function getEntityTags(
+  model: CedarSchemaModel,
+  actions: CedarActionInfo[],
+  variable: 'principal' | 'resource',
+): string[] {
+  const tags = entitiesForVariable(model, actions, variable)
+    .map((entity) => entity.tags)
+    .filter((tag): tag is string => tag !== undefined);
+  return [...new Set(tags)];
 }
 
 /** Context attributes for the scoped actions (or all actions without a scope). */

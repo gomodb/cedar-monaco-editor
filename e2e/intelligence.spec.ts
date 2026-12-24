@@ -25,6 +25,9 @@ test.describe('schema-aware policy editing', () => {
     await expect(
       suggest.locator('.monaco-list-row').filter({ hasText: 'department' }).first(),
     ).toBeVisible();
+    await expect(
+      suggest.locator('.monaco-list-row').filter({ hasText: 'hasTag' }).first(),
+    ).toBeVisible();
 
     await page.keyboard.press('Escape');
     await pasteEditorContent(

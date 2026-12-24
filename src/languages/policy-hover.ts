@@ -1,0 +1,65 @@
+import type { languages } from 'monaco-editor';
+
+import { getCedarHoverTarget } from './cedar-context.js';
+import { policyAttributeCandidates } from './policy-attribute-intelligence.js';
+import { buildPolicyTagHover } from './policy-tag-intelligence.js';
+import { actionMarkdown, attributeMarkdown, entityMarkdown } from './schema-markdown.js';
+import {
+  type CedarSchemaModel,
+  findAction,
+  findAttributeAtPath,
+  findEntityType,
+} from './schema-model.js';
+
+function resolveHoverAttribute(
+  schemaModel: CedarSchemaModel,
+  text: string,
+  offset: number,
+  base: 'principal' | 'resource' | 'context' | null,
+  path: string[],
+) {
+  return findAttributeAtPath(policyAttributeCandidates(schemaModel, text, offset, base), path);
+}
+
+/**
+ * Builds a policy hover response. Exported for unit tests; production calls it
+ * from the registered Monaco hover provider.
+ */
+export function buildPolicyHover(
+  schemaModel: CedarSchemaModel,
+  text: string,
+  offset: number,
+  lineText: string,
+  lineNumber: number,
+  column: number,
+): languages.Hover | null {
+  const target = getCedarHoverTarget(lineText, column);
+  if (!target) return null;
+  const range = {
+    startLineNumber: lineNumber,
+    startColumn: target.start + 1,
+    endLineNumber: lineNumber,
+    endColumn: target.end + 1,
+  };
+
+  if (target.kind === 'action') {
+    const action = findAction(schemaModel, target.actionType, target.id);
+    return action ? { contents: [{ value: actionMarkdown(action) }], range } : null;
+  }
+
+  if (target.kind === 'attribute') {
+    const attribute = resolveHoverAttribute(schemaModel, text, offset, target.base, target.path);
+    if (attribute) return { contents: [{ value: attributeMarkdown(attribute) }], range };
+    if (target.base === 'principal' || target.base === 'resource') {
+      return buildPolicyTagHover(schemaModel, text, offset, target.base, target.path, range);
+    }
+    return null;
+  }
+
+  const entity = findEntityType(schemaModel, target.name);
+  if (entity) {
+    return { contents: [{ value: entityMarkdown(entity) }], range };
+  }
+  const action = findAction(schemaModel, 'Action', target.name);
+  return action ? { contents: [{ value: actionMarkdown(action) }], range } : null;
+}

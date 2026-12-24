@@ -81,6 +81,7 @@ function getSchemaCompletionContext(text: string, offset: number): SchemaComplet
   const trimmed = linePrefix.trim();
 
   if (/:\s*$/.test(linePrefix)) return 'type';
+  if (/\btags\s+$/.test(linePrefix)) return 'type';
   if (/\bin\s*(?:\[[^\]]*)?$/.test(linePrefix)) return 'in';
 
   if (appliesToDepth(text, offset) === 1) {

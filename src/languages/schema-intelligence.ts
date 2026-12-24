@@ -2,28 +2,22 @@ import type { editor, languages } from 'monaco-editor';
 
 import type { CedarJsonEditorMode, MonacoApi, SchemaInput } from '../types.js';
 import type { CedarWorkerService } from '../workers/cedar-service.js';
+import { getCedarCompletionContext } from './cedar-context.js';
 import {
-  type CedarActionReference,
-  getCedarActionScope,
-  getCedarCompletionContext,
-  getCedarHoverTarget,
-} from './cedar-context.js';
-import { actionMarkdown, attributeMarkdown, entityMarkdown } from './schema-markdown.js';
+  policyAttributeCandidates,
+  policyAttributeItems,
+} from './policy-attribute-intelligence.js';
+import { buildPolicyHover } from './policy-hover.js';
+import { tagMethodCompletions } from './policy-tag-intelligence.js';
+import { actionMarkdown, entityMarkdown } from './schema-markdown.js';
 import {
   type CedarSchemaModel,
-  findAction,
-  findAttributeAtPath,
-  findEntityType,
-  findNestedAttributes,
-  getAllAttributes,
-  getContextAttributes,
-  getEntityAttributes,
   normalizeCedarSchema,
   parseJsonSchemaInput,
-  resolveActionScope,
-  type SchemaAttributeInfo,
   schemaInputKey,
 } from './schema-model.js';
+
+export { buildPolicyHover } from './policy-hover.js';
 
 export interface SchemaIntelligenceBinding {
   getSchema: () => SchemaInput | undefined;
@@ -123,28 +117,6 @@ export function primeSchemaIntelligence(model: editor.ITextModel): void {
   if (binding) getSchemaModelForBinding(binding);
 }
 
-function actionReferencesForText(text: string, offset: number): CedarActionReference[] {
-  return getCedarActionScope(text, offset);
-}
-
-function attributeCandidates(
-  schemaModel: CedarSchemaModel,
-  text: string,
-  offset: number,
-  base: 'principal' | 'resource' | 'context' | null,
-  path: string[] = [],
-): SchemaAttributeInfo[] {
-  const actions = resolveActionScope(schemaModel, actionReferencesForText(text, offset));
-  const topLevel =
-    base === 'context'
-      ? getContextAttributes(schemaModel, actions)
-      : base === 'principal' || base === 'resource'
-        ? getEntityAttributes(schemaModel, actions, base)
-        : getAllAttributes(schemaModel);
-  if (path.length === 0) return topLevel;
-  return findNestedAttributes(topLevel, path) ?? [];
-}
-
 const POLICY_KEYWORDS: Array<{ label: string; detail: string }> = [
   { label: 'permit', detail: 'policy effect' },
   { label: 'forbid', detail: 'policy effect' },
@@ -230,22 +202,6 @@ function actionItems(
   });
 }
 
-function attributeItems(
-  attributes: SchemaAttributeInfo[],
-  range: languages.CompletionItem['range'],
-  kinds: CompletionKinds,
-): languages.CompletionItem[] {
-  return attributes.map((attribute, index) => ({
-    label: attribute.name,
-    kind: kinds.Property,
-    insertText: attribute.name,
-    detail: attribute.type,
-    documentation: { value: attributeMarkdown(attribute) },
-    range,
-    sortText: `3_${index.toString().padStart(3, '0')}`,
-  }));
-}
-
 function keywordOnlyCompletions(
   range: languages.CompletionItem['range'],
   kinds: CompletionKinds,
@@ -317,12 +273,20 @@ export function buildPolicyCompletions(
         sortText: `2_${index.toString().padStart(3, '0')}`,
       }));
     }
-    case 'attribute':
-      return attributeItems(
-        attributeCandidates(schemaModel, text, offset, context.base, context.path),
+    case 'attribute': {
+      const items = policyAttributeItems(
+        policyAttributeCandidates(schemaModel, text, offset, context.base, context.path),
         range,
         kinds,
       );
+      if (
+        context.path.length === 0 &&
+        (context.base === 'principal' || context.base === 'resource')
+      ) {
+        items.push(...tagMethodCompletions(schemaModel, text, offset, context.base, range, kinds));
+      }
+      return items;
+    }
     case 'expression':
       return [
         ...keywordItems(range, kinds),
@@ -330,55 +294,6 @@ export function buildPolicyCompletions(
         ...actionItems(schemaModel, range, kinds, { inString: false }),
       ];
   }
-}
-
-function resolveHoverAttribute(
-  schemaModel: CedarSchemaModel,
-  text: string,
-  offset: number,
-  base: 'principal' | 'resource' | 'context' | null,
-  path: string[],
-): SchemaAttributeInfo | undefined {
-  return findAttributeAtPath(attributeCandidates(schemaModel, text, offset, base), path);
-}
-
-/**
- * Builds a policy hover response. Exported for unit tests; production calls it
- * from the registered Monaco hover provider.
- */
-export function buildPolicyHover(
-  schemaModel: CedarSchemaModel,
-  text: string,
-  offset: number,
-  lineText: string,
-  lineNumber: number,
-  column: number,
-): languages.Hover | null {
-  const target = getCedarHoverTarget(lineText, column);
-  if (!target) return null;
-  const range = {
-    startLineNumber: lineNumber,
-    startColumn: target.start + 1,
-    endLineNumber: lineNumber,
-    endColumn: target.end + 1,
-  };
-
-  if (target.kind === 'action') {
-    const action = findAction(schemaModel, target.actionType, target.id);
-    return action ? { contents: [{ value: actionMarkdown(action) }], range } : null;
-  }
-
-  if (target.kind === 'attribute') {
-    const attribute = resolveHoverAttribute(schemaModel, text, offset, target.base, target.path);
-    return attribute ? { contents: [{ value: attributeMarkdown(attribute) }], range } : null;
-  }
-
-  const entity = findEntityType(schemaModel, target.name);
-  if (entity) {
-    return { contents: [{ value: entityMarkdown(entity) }], range };
-  }
-  const action = findAction(schemaModel, 'Action', target.name);
-  return action ? { contents: [{ value: actionMarkdown(action) }], range } : null;
 }
 
 function completionRange(
