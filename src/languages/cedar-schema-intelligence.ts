@@ -344,7 +344,11 @@ export function ensureCedarSchemaIntelligenceRegistered(monaco: MonacoApi): void
       if (!service || !service.getSnapshot().isReady) return null;
       let schema: Record<string, unknown> | null;
       try {
-        schema = await service.describeSchema({ type: 'cedarFormat', value: text });
+        const linkedSchemas = binding?.getLinkedSchemas?.() ?? [];
+        schema = await service.describeSchema(
+          { type: 'cedarFormat', value: text },
+          linkedSchemas.length > 0 ? linkedSchemas : undefined,
+        );
       } catch {
         return null;
       }

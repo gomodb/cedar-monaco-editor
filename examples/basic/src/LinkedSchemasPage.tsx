@@ -1,5 +1,5 @@
 import type { CedarEditorDiagnostic } from '@gomodb/cedar-monaco-editor';
-import { CedarJsonEditor, CedarPolicyEditor } from '@gomodb/cedar-monaco-editor';
+import { CedarJsonEditor, CedarPolicyEditor, CedarSchemaEditor } from '@gomodb/cedar-monaco-editor';
 import { useState } from 'react';
 
 import { DiagnosticsPanel } from './DiagnosticsPanel.js';
@@ -49,6 +49,15 @@ const LINKED_POLICY = `permit(
   resource is App::Folder
 ) when { resource.name == "docs" };`;
 
+const LINKED_CEDAR_SCHEMA = `namespace App {
+  external entity Folder;
+  entity User {};
+  action "read" appliesTo {
+    principal: User,
+    resource: Folder,
+  };
+}`;
+
 const LINKED_ENTITIES = JSON.stringify(
   [
     {
@@ -62,11 +71,13 @@ const LINKED_ENTITIES = JSON.stringify(
 );
 
 export function LinkedSchemasPage() {
-  const [tab, setTab] = useState<'policy' | 'entities'>('policy');
+  const [tab, setTab] = useState<'policy' | 'entities' | 'schema'>('policy');
   const [policy, setPolicy] = useState(LINKED_POLICY);
   const [entities, setEntities] = useState(LINKED_ENTITIES);
+  const [cedarSchema, setCedarSchema] = useState(LINKED_CEDAR_SCHEMA);
   const [policyDiagnostics, setPolicyDiagnostics] = useState<CedarEditorDiagnostic[]>([]);
   const [entitiesDiagnostics, setEntitiesDiagnostics] = useState<CedarEditorDiagnostic[]>([]);
+  const [schemaDiagnostics, setSchemaDiagnostics] = useState<CedarEditorDiagnostic[]>([]);
   const primarySchema = { type: 'cedarJson' as const, value: LINKED_PRIMARY_SCHEMA };
   const linkedSchemas = [{ type: 'cedarJson' as const, value: LINKED_SECONDARY_SCHEMA }];
 
@@ -84,6 +95,12 @@ export function LinkedSchemasPage() {
           onClick={() => setTab('entities')}
         >
           Entities
+        </button>
+        <button
+          className={tab === 'schema' ? 'tab active' : 'tab'}
+          onClick={() => setTab('schema')}
+        >
+          Schema
         </button>
       </div>
       {tab === 'policy' && (
@@ -111,6 +128,18 @@ export function LinkedSchemasPage() {
             height="400px"
           />
           <DiagnosticsPanel diagnostics={entitiesDiagnostics} />
+        </>
+      )}
+      {tab === 'schema' && (
+        <>
+          <CedarSchemaEditor
+            value={cedarSchema}
+            onChange={setCedarSchema}
+            linkedSchemas={linkedSchemas}
+            onValidate={setSchemaDiagnostics}
+            height="400px"
+          />
+          <DiagnosticsPanel diagnostics={schemaDiagnostics} />
         </>
       )}
     </>

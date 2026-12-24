@@ -20,6 +20,27 @@ test.describe('linked schemas', () => {
     ).toBeVisible();
   });
 
+  test('documents linked definitions in the Cedar schema editor', async ({ page }) => {
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Linked Schemas', exact: true }).click();
+    await page.getByRole('button', { name: 'Schema', exact: true }).click();
+    const wrapper = await expectMonacoReady(page);
+    await expect(page.locator('.diagnostics')).toContainText('No issues found.');
+
+    await wrapper.locator('.monaco-editor .view-lines').click();
+    await page.keyboard.press('Control+Home');
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Home');
+    for (let index = 0; index < 18; index += 1) await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('Control+K');
+    await page.keyboard.press('Control+I');
+
+    const hover = page.locator('.monaco-hover').filter({ hasText: 'Entity type' });
+    await expect(hover).toBeVisible();
+    await expect(hover).toContainText('Folder');
+    await expect(hover).toContainText('name');
+  });
+
   test('fixes policy diagnostics using linked schemas', async ({ page }) => {
     await page.goto('/');
     await page.getByRole('button', { name: 'Linked Schemas', exact: true }).click();

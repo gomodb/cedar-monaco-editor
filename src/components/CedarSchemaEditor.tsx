@@ -3,16 +3,19 @@ import React, { useCallback, useEffect, useRef } from 'react';
 
 import { useCedarEditorHandle } from '../hooks/useCedarEditorHandle.js';
 import { useLatest } from '../hooks/useLatest.js';
+import { useStableSchemas } from '../hooks/useStableSchemas.js';
 import { bindCedarQuickFixes } from '../languages/cedar-quick-fixes.js';
 import { bindSchemaIntelligence } from '../languages/schema-intelligence.js';
 import { useOptionalCedarRuntime } from '../provider.js';
-import type { CedarEditorDiagnostic, CedarEditorHandle, MonacoApi } from '../types.js';
+import type { CedarEditorDiagnostic, CedarEditorHandle, MonacoApi, SchemaInput } from '../types.js';
 import { MonacoEditor } from './MonacoEditor.js';
 import { useDebouncedValidation } from './useDebouncedValidation.js';
 
 export interface CedarSchemaEditorProps {
   ref?: React.Ref<CedarEditorHandle>;
   value: string;
+  /** Additional schemas linked with this schema for symbol hover resolution. */
+  linkedSchemas?: SchemaInput[];
   onChange?: (value: string) => void;
   onValidate?: (diagnostics: CedarEditorDiagnostic[]) => void;
   onError?: (error: unknown) => void;
@@ -37,6 +40,7 @@ const SEVERITY_MAP: Record<string, number> = { error: 8, warning: 4, info: 2 };
 export const CedarSchemaEditor: React.FC<CedarSchemaEditorProps> = ({
   ref,
   value,
+  linkedSchemas,
   onChange,
   onValidate,
   onError,
@@ -65,7 +69,9 @@ export const CedarSchemaEditor: React.FC<CedarSchemaEditorProps> = ({
   const valueRef = useLatest(value);
   const onValidateRef = useLatest(onValidate);
   const onChangeRef = useLatest(onChange);
+  const stableLinkedSchemas = useStableSchemas(linkedSchemas);
   const schemaIntelligenceRef = useLatest(schemaIntelligence);
+  const stableLinkedSchemasRef = useLatest(stableLinkedSchemas);
   const quickFixesRef = useLatest(quickFixes);
   const readOnlyRef = useLatest(readOnly);
   const runtimeRef = useLatest(runtime);
@@ -121,6 +127,7 @@ export const CedarSchemaEditor: React.FC<CedarSchemaEditorProps> = ({
         unbindSchemaRef.current?.();
         unbindSchemaRef.current = bindSchemaIntelligence(model, {
           getSchema: () => undefined,
+          getLinkedSchemas: () => stableLinkedSchemasRef.current,
           getService: () => runtimeRef.current?.service ?? null,
           isEnabled: () => schemaIntelligenceRef.current,
         });
@@ -136,7 +143,7 @@ export const CedarSchemaEditor: React.FC<CedarSchemaEditorProps> = ({
         });
       }
     },
-    [quickFixesRef, readOnlyRef, runtimeRef, schemaIntelligenceRef],
+    [quickFixesRef, readOnlyRef, runtimeRef, schemaIntelligenceRef, stableLinkedSchemasRef],
   );
 
   useEffect(
