@@ -442,6 +442,59 @@ describe('Schema-aware policy hover', () => {
       labels('permit(principal, action, resource) when { duration("1h").toSeconds().‸'),
     ).toEqual([]);
 
+    // Schema attribute values followed by extension methods continue to infer.
+    expect(
+      labels(
+        'permit(principal, action, resource) when { principal.createdAt.offset(duration("1h")).‸',
+      ),
+    ).toEqual(expect.arrayContaining(['offset', 'durationSince', 'toDate', 'toTime']));
+    expect(
+      labels(
+        'permit(principal, action, resource) when { principal.createdAt.offset(duration("1h")).toDate().‸',
+      ),
+    ).toEqual(expect.arrayContaining(['offset', 'durationSince', 'toDate', 'toTime']));
+    expect(
+      labels('permit(principal, action, resource) when { principal.createdAt.toTime().‸'),
+    ).toEqual(expect.arrayContaining(['toMilliseconds', 'toSeconds', 'toMinutes']));
+    expect(
+      labels(
+        'permit(principal, action, resource) when { principal.createdAt.offset(duration("1h")).toTime().toHours().‸',
+      ),
+    ).toEqual([]);
+    expect(labels('permit(principal, action, resource) when { principal.srcIp.isIpv4().‸')).toEqual(
+      [],
+    );
+
+    const attributeChainPolicy =
+      'permit(principal, action, resource) when { principal.createdAt.offset(duration("1h")).toDate() };';
+    const attributeChainLine = ') when { principal.createdAt.offset(duration("1h")).toDate() };';
+    const attributeChainHover = buildPolicyHover(
+      extensionModel,
+      attributeChainPolicy,
+      attributeChainPolicy.indexOf('toDate') + 2,
+      attributeChainLine,
+      1,
+      attributeChainLine.indexOf('toDate') + 2,
+    );
+    expect(String(attributeChainHover?.contents[0]?.value)).toContain(
+      '**Extension method** `toDate`',
+    );
+
+    const attributeMethodPolicy =
+      'permit(principal, action, resource) when { principal.createdAt.offset(duration("1h")) };';
+    const attributeMethodLine = ') when { principal.createdAt.offset(duration("1h")) };';
+    const attributeMethodHover = buildPolicyHover(
+      extensionModel,
+      attributeMethodPolicy,
+      attributeMethodPolicy.indexOf('offset') + 2,
+      attributeMethodLine,
+      1,
+      attributeMethodLine.indexOf('offset') + 2,
+    );
+    expect(String(attributeMethodHover?.contents[0]?.value)).toContain(
+      '**Extension method** `offset`',
+    );
+
     const callPolicy = 'permit(principal, action, resource) when { ip("127.0.0.1").isIpv4() };';
     const callLine = ') when { ip("127.0.0.1").isIpv4() };';
     const callHover = buildPolicyHover(

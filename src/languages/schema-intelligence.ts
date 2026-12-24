@@ -5,6 +5,7 @@ import type { CedarJsonEditorMode, MonacoApi, SchemaInput } from '../types.js';
 import type { CedarWorkerService } from '../workers/cedar-service.js';
 import { getCedarCompletionContext } from './cedar-context.js';
 import {
+  inferPolicyExtensionType,
   policyAttributeCandidates,
   policyAttributeItems,
 } from './policy-attribute-intelligence.js';
@@ -19,8 +20,6 @@ import { tagMethodCompletions } from './policy-tag-intelligence.js';
 import { actionMarkdown, entityMarkdown } from './schema-markdown.js';
 import {
   type CedarSchemaModel,
-  extensionTypeName,
-  findAttributeAtPath,
   normalizeCedarSchema,
   parseJsonSchemaInput,
   schemaInputKey,
@@ -333,9 +332,12 @@ export function buildPolicyCompletions(
         kinds,
       );
       if (context.path.length > 0) {
-        const topLevel = policyAttributeCandidates(schemaModel, text, offset, context.base, []);
-        const extensionType = extensionTypeName(
-          findAttributeAtPath(topLevel, context.path)?.typeInfo,
+        const extensionType = inferPolicyExtensionType(
+          schemaModel,
+          text,
+          offset,
+          context.base,
+          context.path,
         );
         if (extensionType) items.push(...extensionMethodItems(extensionType, range, kinds));
       }

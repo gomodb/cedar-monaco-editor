@@ -1,7 +1,10 @@
 import type { languages } from 'monaco-editor';
 
 import { getCedarHoverTarget } from './cedar-context.js';
-import { policyAttributeCandidates } from './policy-attribute-intelligence.js';
+import {
+  inferPolicyExtensionType,
+  policyAttributeCandidates,
+} from './policy-attribute-intelligence.js';
 import {
   extensionMethodsForType,
   findPolicyExtensionFunction,
@@ -17,7 +20,6 @@ import {
 } from './schema-markdown.js';
 import {
   type CedarSchemaModel,
-  extensionTypeName,
   findAction,
   findAttributeAtPath,
   findEntityType,
@@ -91,21 +93,19 @@ export function buildPolicyHover(
     }
     const attribute = resolveHoverAttribute(schemaModel, text, offset, target.base, target.path);
     if (attribute) return { contents: [{ value: attributeMarkdown(attribute) }], range };
-    if (target.receiverType) {
-      const method = extensionMethodsForType(target.receiverType).find(
+    // Base-variable chains infer receivers through schema attributes; base-null
+    // extension-function chains are handled above.
+    const receiverType = inferPolicyExtensionType(
+      schemaModel,
+      text,
+      offset,
+      target.base,
+      target.path.slice(0, -1),
+    );
+    if (receiverType) {
+      const method = extensionMethodsForType(receiverType).find(
         (candidate) => candidate.name === target.name,
       );
-      if (method) return { contents: [{ value: policyMethodMarkdown(method) }], range };
-    }
-    if (target.path.length >= 2) {
-      const parent = findAttributeAtPath(
-        policyAttributeCandidates(schemaModel, text, offset, target.base),
-        target.path.slice(0, -1),
-      );
-      const extensionType = extensionTypeName(parent?.typeInfo);
-      const method = extensionType
-        ? extensionMethodsForType(extensionType).find((candidate) => candidate.name === target.name)
-        : undefined;
       if (method) return { contents: [{ value: policyMethodMarkdown(method) }], range };
     }
     if (target.base === 'principal' || target.base === 'resource') {
