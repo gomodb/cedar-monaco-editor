@@ -229,6 +229,17 @@ describe('Cedar schema model', () => {
       },
     });
 
+    expect(nestedModel.commonTypes.map((commonType) => commonType.name)).toEqual([
+      'App::Person',
+      'App::ReusedContext',
+    ]);
+    expect(
+      nestedModel.commonTypes.find((commonType) => commonType.name === 'App::Person')?.type,
+    ).toContain('Record {');
+    expect(
+      nestedModel.commonTypes.find((commonType) => commonType.name === 'App::ReusedContext')?.type,
+    ).toContain('Record {');
+
     const employee = findEntityType(nestedModel, 'App::Employee');
     expect(employee?.attributes.map((attribute) => attribute.name)).toEqual(['address', 'name']);
     expect(employee?.attributes[0].type).toContain('Record { city: String }');

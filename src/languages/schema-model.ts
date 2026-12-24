@@ -5,6 +5,7 @@ import {
   asStringArray,
   attributesFromShape,
   type CedarActionInfo,
+  type CedarCommonTypeInfo,
   type CedarEntityInfo,
   type CedarSchemaModel,
   type CommonTypeDefinition,
@@ -21,6 +22,7 @@ import {
 
 export type {
   CedarActionInfo,
+  CedarCommonTypeInfo,
   CedarEntityInfo,
   CedarSchemaModel,
   CedarTypeInfo,
@@ -174,6 +176,7 @@ export function normalizeCedarSchema(raw: unknown): CedarSchemaModel {
   const actionTypes = collectActionTypes(namespaces);
   const entityTypes: CedarEntityInfo[] = [];
   const actions: CedarActionInfo[] = [];
+  const commonTypeInfos: CedarCommonTypeInfo[] = [];
 
   for (const { namespace, raw: definition } of namespaces) {
     const context: TypeResolutionContext = {
@@ -188,11 +191,41 @@ export function normalizeCedarSchema(raw: unknown): CedarSchemaModel {
     for (const [id, action] of Object.entries(asRecord(definition.actions))) {
       actions.push(normalizeAction(namespace, id, action, context));
     }
+    for (const [name, rawCommonType] of Object.entries(asRecord(definition.commonTypes))) {
+      if (!isRecord(rawCommonType)) continue;
+      const typeInfo = resolveType(rawCommonType, context);
+      commonTypeInfos.push({
+        name: qualifyName(namespace, name),
+        type: displayType(typeInfo),
+        typeInfo,
+        annotations: annotationsFrom(rawCommonType.annotations),
+      });
+    }
   }
 
   entityTypes.sort((left, right) => left.name.localeCompare(right.name));
   actions.sort((left, right) => left.fullName.localeCompare(right.fullName));
-  return { entityTypes, actions, namespaces: namespaces.map((entry) => entry.namespace) };
+  commonTypeInfos.sort((left, right) => left.name.localeCompare(right.name));
+  return {
+    entityTypes,
+    actions,
+    commonTypes: commonTypeInfos,
+    namespaces: namespaces.map((entry) => entry.namespace),
+  };
+}
+
+/** Finds a common type by full name, or by unambiguous short name. */
+export function findCommonType(
+  model: CedarSchemaModel,
+  name: string,
+): CedarCommonTypeInfo | undefined {
+  const exact = model.commonTypes.find((commonType) => commonType.name === name);
+  if (exact) return exact;
+  if (name.includes('::')) return undefined;
+  const shortMatches = model.commonTypes.filter(
+    (commonType) => commonType.name === name || commonType.name.endsWith(`::${name}`),
+  );
+  return shortMatches.length === 1 ? shortMatches[0] : undefined;
 }
 
 /** Finds an entity type by full name, or by unambiguous short name. */

@@ -31,6 +31,15 @@ export interface CedarEntityInfo {
   annotations?: Record<string, string>;
 }
 
+export interface CedarCommonTypeInfo {
+  /** Fully qualified common type name, e.g. `App::Ctx` or `Ctx`. */
+  name: string;
+  /** Display form of the resolved type. */
+  type: string;
+  typeInfo?: CedarTypeInfo;
+  annotations?: Record<string, string>;
+}
+
 export interface CedarActionInfo {
   /** Action id, e.g. `read`. */
   id: string;
@@ -49,6 +58,7 @@ export interface CedarActionInfo {
 export interface CedarSchemaModel {
   entityTypes: CedarEntityInfo[];
   actions: CedarActionInfo[];
+  commonTypes: CedarCommonTypeInfo[];
   namespaces: string[];
 }
 

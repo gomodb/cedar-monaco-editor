@@ -7,7 +7,10 @@ import {
   SCHEMA_TYPE_KEYWORDS,
   type SchemaKeywordInfo,
 } from './cedar-schema-data.js';
+import { scanState, stripComments } from './cedar-schema-lex.js';
+import { buildSchemaSymbolHover } from './cedar-schema-symbol-hover.js';
 import { getModelBinding } from './schema-intelligence.js';
+import { normalizeCedarSchema } from './schema-model.js';
 
 type SchemaCompletionKind = 'general' | 'type' | 'applies-to-key' | 'in' | 'action-string' | 'none';
 
@@ -15,46 +18,6 @@ interface DeclaredNames {
   entities: string[];
   commonTypes: string[];
   actions: string[];
-}
-
-/** Removes comments while preserving strings, so declarations in comments are ignored. */
-function stripComments(text: string): string {
-  let result = '';
-  let inString = false;
-  for (let index = 0; index < text.length; index += 1) {
-    const char = text[index];
-    if (inString) {
-      result += char;
-      if (char === '\\') {
-        result += text[index + 1] ?? '';
-        index += 1;
-      } else if (char === '"') {
-        inString = false;
-      }
-      continue;
-    }
-    if (char === '"') {
-      inString = true;
-      result += char;
-      continue;
-    }
-    if (char === '/' && text[index + 1] === '/') {
-      while (index < text.length && text[index] !== '\n') index += 1;
-      result += '\n';
-      continue;
-    }
-    if (char === '/' && text[index + 1] === '*') {
-      index += 2;
-      while (index < text.length && !(text[index] === '*' && text[index + 1] === '/')) {
-        index += 1;
-      }
-      index += 1;
-      result += ' ';
-      continue;
-    }
-    result += char;
-  }
-  return result;
 }
 
 function collectDeclaredNames(text: string): DeclaredNames {
@@ -78,62 +41,6 @@ function collectDeclaredNames(text: string): DeclaredNames {
     commonTypes: [...commonTypes].sort(),
     actions: [...actions].sort(),
   };
-}
-
-interface ScanState {
-  inComment: boolean;
-  inString: boolean;
-  stringStart: number | null;
-}
-
-function scanState(text: string, limit: number): ScanState {
-  let inString = false;
-  let stringStart: number | null = null;
-  let inLineComment = false;
-  let inBlockComment = false;
-
-  for (let index = 0; index < limit; index += 1) {
-    const char = text[index];
-    const next = text[index + 1];
-    if (inLineComment) {
-      if (char === '\n') inLineComment = false;
-      continue;
-    }
-    if (inBlockComment) {
-      if (char === '*' && next === '/') {
-        inBlockComment = false;
-        index += 1;
-      }
-      continue;
-    }
-    if (inString) {
-      if (char === '\\') {
-        index += 1;
-        continue;
-      }
-      if (char === '"') {
-        inString = false;
-        stringStart = null;
-      }
-      continue;
-    }
-    if (char === '/' && next === '/') {
-      inLineComment = true;
-      index += 1;
-      continue;
-    }
-    if (char === '/' && next === '*') {
-      inBlockComment = true;
-      index += 1;
-      continue;
-    }
-    if (char === '"') {
-      inString = true;
-      stringStart = index;
-    }
-  }
-
-  return { inComment: inLineComment || inBlockComment, inString, stringStart };
 }
 
 /** Returns the brace depth inside the most recent `appliesTo { ...` block. */
@@ -378,19 +285,53 @@ export function ensureCedarSchemaIntelligenceRegistered(monaco: MonacoApi): void
   });
 
   monaco.languages.registerHoverProvider('cedarschema', {
-    provideHover(model, position) {
+    async provideHover(model, position) {
       const binding = getModelBinding(model);
       if (binding && !binding.isEnabled()) return null;
       const word = model.getWordAtPosition(position);
       if (!word) return null;
-      return buildSchemaHover(
+      const text = model.getValue();
+      const offset = model.getOffsetAt(position);
+      const staticHover = buildSchemaHover(
         word.word,
         position.lineNumber,
         word.startColumn,
         word.endColumn,
-        model.getValue(),
-        model.getOffsetAt(position),
+        text,
+        offset,
       );
+      if (staticHover) return staticHover;
+
+      const service = binding?.getService();
+      if (!service || !service.getSnapshot().isReady) return null;
+      let schema: Record<string, unknown> | null;
+      try {
+        schema = await service.describeSchema({ type: 'cedarFormat', value: text });
+      } catch {
+        return null;
+      }
+      if (!schema || model.isDisposed() || model.getValue() !== text) return null;
+      let schemaModel;
+      try {
+        schemaModel = normalizeCedarSchema(schema);
+      } catch {
+        return null;
+      }
+      return buildSchemaSymbolHover(schemaModel, text, {
+        offset,
+        word: word.word,
+        wordStartOffset: model.getOffsetAt({
+          lineNumber: position.lineNumber,
+          column: word.startColumn,
+        }),
+        wordEndOffset: model.getOffsetAt({
+          lineNumber: position.lineNumber,
+          column: word.endColumn,
+        }),
+        lineNumber: position.lineNumber,
+        startColumn: word.startColumn,
+        endColumn: word.endColumn,
+      });
     },
   });
 }

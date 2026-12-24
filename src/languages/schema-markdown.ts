@@ -1,4 +1,9 @@
-import type { CedarActionInfo, CedarEntityInfo, SchemaAttributeInfo } from './schema-model.js';
+import type {
+  CedarActionInfo,
+  CedarCommonTypeInfo,
+  CedarEntityInfo,
+  SchemaAttributeInfo,
+} from './schema-model.js';
 
 export function escapeMarkdownText(value: string): string {
   return value.replace(/[\\`*_{}[\]()#+\-.!|<>]/g, '\\$&');
@@ -58,6 +63,21 @@ export function actionMarkdown(action: CedarActionInfo): string {
   if (action.annotations) {
     lines.push('', 'Annotations:');
     for (const [key, value] of Object.entries(action.annotations)) {
+      lines.push(`- ${inlineCode(key)}: ${escapeMarkdownText(value)}`);
+    }
+  }
+  return lines.join('\n');
+}
+
+export function commonTypeMarkdown(commonType: CedarCommonTypeInfo): string {
+  const lines = [
+    `**Common type** ${inlineCode(commonType.name)}`,
+    '',
+    `Type: ${inlineCode(commonType.type)}`,
+  ];
+  if (commonType.annotations) {
+    lines.push('', 'Annotations:');
+    for (const [key, value] of Object.entries(commonType.annotations)) {
       lines.push(`- ${inlineCode(key)}: ${escapeMarkdownText(value)}`);
     }
   }
