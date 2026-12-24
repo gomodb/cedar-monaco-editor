@@ -306,12 +306,22 @@ describe('Cedar quick fix candidates', () => {
     ]);
     expect(applyFix(objectText, objectFixes[0].edits)).toBe('{"a":[1]}');
 
-    // A mismatched closer implicitly closed the array; appending at EOF cannot
-    // repair it, so no invalid closer candidate is offered.
+    // A mismatched closer implicitly closed the array; insert the missing
+    // closer before the enclosing object's closer.
     const mismatchText = '{"a":[1}';
-    expect(
-      buildJsonQuickFixes(mismatchText, [endDiagnostic(mismatchText, 'Unexpected token }')]),
-    ).toEqual([]);
+    const mismatchFixes = buildJsonQuickFixes(mismatchText, [
+      endDiagnostic(mismatchText, 'Unexpected token }'),
+    ]);
+    expect(mismatchFixes).toHaveLength(1);
+    expect(mismatchFixes[0].title).toContain(']');
+    expect(applyFix(mismatchText, mismatchFixes[0].edits)).toBe('{"a":[1]}');
+
+    const reverseMismatchText = '[{"a":1]';
+    const reverseMismatchFixes = buildJsonQuickFixes(reverseMismatchText, [
+      endDiagnostic(reverseMismatchText, 'Unexpected token ]'),
+    ]);
+    expect(reverseMismatchFixes).toHaveLength(1);
+    expect(applyFix(reverseMismatchText, reverseMismatchFixes[0].edits)).toBe('[{"a":1}]');
 
     // Brackets inside a line comment are not container structure (the old
     // delimiter scanner would pop the array on `]` inside the comment).
