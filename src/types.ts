@@ -15,6 +15,9 @@ export interface MonacoApi {
 export type SchemaInput =
   string | { type: 'cedarJson'; value: string } | { type: 'cedarFormat'; value: string };
 
+/** Creates a fresh Cedar worker; shared by the provider and headless client. */
+export type WorkerFactory = () => Worker;
+
 export type CedarJsonEditorMode =
   | { type: 'json' }
   | { type: 'schema' }

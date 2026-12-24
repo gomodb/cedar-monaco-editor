@@ -1,5 +1,9 @@
-import type { WorkerFactory } from './provider.js';
-import type { CedarSchemaCompletenessResult, CedarSchemaLinkResult, SchemaInput } from './types.js';
+import type {
+  CedarSchemaCompletenessResult,
+  CedarSchemaLinkResult,
+  SchemaInput,
+  WorkerFactory,
+} from './types.js';
 import { CedarWorkerService } from './workers/cedar-service.js';
 
 export interface CedarStandaloneOptions {

@@ -2,10 +2,10 @@ import React, { createContext, useContext, useEffect, useRef, useState } from 'r
 
 import { CedarClient } from './core/cedar-client.js';
 import type { SchemaRegistry } from './core/schema-registry.js';
-import type { MonacoApi } from './types.js';
+import type { MonacoApi, WorkerFactory } from './types.js';
 import type { CedarWorkerService } from './workers/cedar-service.js';
 
-export type WorkerFactory = () => Worker;
+export type { WorkerFactory } from './types.js';
 
 export interface CedarProviderProps {
   /** Local Monaco instance; the package never imports Monaco itself. */

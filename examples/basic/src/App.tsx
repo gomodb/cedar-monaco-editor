@@ -1,7 +1,11 @@
 import './App.css';
 
-import type { CedarEditorDiagnostic } from '@gomodb/cedar-monaco-editor';
-import { CedarJsonEditor, CedarPolicyEditor, CedarSchemaEditor } from '@gomodb/cedar-monaco-editor';
+import type { CedarEditorDiagnostic } from '@gomodb/cedar-monaco-editor/react';
+import {
+  CedarJsonEditor,
+  CedarPolicyEditor,
+  CedarSchemaEditor,
+} from '@gomodb/cedar-monaco-editor/react';
 import { useState } from 'react';
 
 import { DiagnosticsPanel } from './DiagnosticsPanel.js';

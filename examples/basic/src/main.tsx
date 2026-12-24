@@ -1,4 +1,4 @@
-import { CedarProvider } from '@gomodb/cedar-monaco-editor';
+import { CedarProvider } from '@gomodb/cedar-monaco-editor/react';
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 

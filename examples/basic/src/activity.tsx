@@ -1,7 +1,7 @@
 import './App.css';
 
-import type { CedarEditorDiagnostic } from '@gomodb/cedar-monaco-editor';
-import { CedarPolicyEditor, CedarProvider } from '@gomodb/cedar-monaco-editor';
+import type { CedarEditorDiagnostic } from '@gomodb/cedar-monaco-editor/react';
+import { CedarPolicyEditor, CedarProvider } from '@gomodb/cedar-monaco-editor/react';
 import { Activity, StrictMode, useState } from 'react';
 import ReactDOM from 'react-dom/client';
 

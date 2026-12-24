@@ -1,4 +1,4 @@
-import type { CedarEditorDiagnostic } from '@gomodb/cedar-monaco-editor';
+import type { CedarEditorDiagnostic } from '@gomodb/cedar-monaco-editor/react';
 
 export function DiagnosticsPanel({ diagnostics }: { diagnostics: CedarEditorDiagnostic[] }) {
   if (diagnostics.length === 0) {

@@ -7,9 +7,13 @@ export default defineConfig({
     // the TypeScript output; Vite 8's default browser target is newer.
     target: 'es2020',
     lib: {
-      entry: resolve(import.meta.dirname, 'src/index.ts'),
+      entry: {
+        'cedar-monaco-editor': resolve(import.meta.dirname, 'src/index.ts'),
+        core: resolve(import.meta.dirname, 'src/core.ts'),
+        react: resolve(import.meta.dirname, 'src/react.ts'),
+      },
       formats: ['es'],
-      fileName: () => 'cedar-monaco-editor.js',
+      fileName: (_format, entryName) => `${entryName}.js`,
     },
     rolldownOptions: {
       external: [
@@ -23,6 +27,9 @@ export default defineConfig({
         '@cedar-policy/cedar-wasm',
         '@cedar-policy/cedar-wasm/web',
       ],
+      output: {
+        chunkFileNames: 'chunks/[name]-[hash].js',
+      },
     },
   },
   worker: {

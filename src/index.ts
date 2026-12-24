@@ -18,7 +18,7 @@ export { SchemaRegistry } from './core/schema-registry.js';
 export type { CedarHookFormatResult, CedarHookValidationResult } from './hooks/useCedar.js';
 export { useCedar } from './hooks/useCedar.js';
 export { registerCedarLanguages } from './languages/register.js';
-export type { CedarProviderProps, WorkerFactory } from './provider.js';
+export type { CedarProviderProps } from './provider.js';
 export { CedarProvider } from './provider.js';
 export type {
   CedarEditorDiagnostic,
@@ -29,5 +29,6 @@ export type {
   CedarSchemaLinkResult,
   MonacoApi,
   SchemaInput,
+  WorkerFactory,
 } from './types.js';
-export const VERSION = '0.6.0';
+export { VERSION } from './version.js';

@@ -1,5 +1,9 @@
-import type { WorkerFactory } from '../provider.js';
-import type { CedarEditorDiagnostic, CedarJsonEditorMode, SchemaInput } from '../types.js';
+import type {
+  CedarEditorDiagnostic,
+  CedarJsonEditorMode,
+  SchemaInput,
+  WorkerFactory,
+} from '../types.js';
 import { CedarWorkerService } from '../workers/cedar-service.js';
 import { linkIssuesToDiagnostics, mapSchemaLinkDiagnostics } from './link-issues.js';
 import { type ResolvedSchemaSet, SchemaRegistry } from './schema-registry.js';
