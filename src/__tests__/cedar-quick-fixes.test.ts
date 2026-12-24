@@ -5,6 +5,7 @@ import {
   buildCedarQuickFixes,
   type QuickFixTextEdit,
 } from '../languages/cedar-quick-fixes.js';
+import { buildJsonQuickFixes } from '../languages/json-quick-fixes.js';
 import type { CedarEditorDiagnostic } from '../types.js';
 
 function diagnostic(
@@ -210,6 +211,34 @@ describe('Cedar quick fix candidates', () => {
     expect(braceFixes).toHaveLength(1);
     expect(braceFixes[0].title).toContain('Insert missing closing characters');
     expect(applyFix(braceText, braceFixes[0].edits)).toBe('entity User { department: String};');
+  });
+
+  it('builds JSON closing-delimiter and string fixes', () => {
+    const entitiesText = '[{"uid":{"type":"App::User"},"attrs":{"department":"x"}';
+    const entitiesDiagnostics = endDiagnostic(
+      entitiesText,
+      "Expected ',' or '}' after property value in JSON",
+    );
+    const entitiesFixes = buildJsonQuickFixes(entitiesText, [entitiesDiagnostics]);
+    expect(entitiesFixes).toHaveLength(1);
+    expect(entitiesFixes[0].title).toContain('Insert missing closing characters');
+    expect(entitiesFixes[0].title).toContain('}]');
+    expect(applyFix(entitiesText, entitiesFixes[0].edits)).toBe(`${entitiesText}}]`);
+
+    const stringText = '{"note":"unterminated';
+    const stringFixes = buildJsonQuickFixes(stringText, [
+      endDiagnostic(stringText, 'Unterminated string in JSON'),
+    ]);
+    expect(stringFixes).toHaveLength(1);
+    expect(applyFix(stringText, stringFixes[0].edits)).toBe('{"note":"unterminated"}');
+
+    const backslashText = '{"note":"trailing\\';
+    const backslashFixes = buildJsonQuickFixes(backslashText, [
+      endDiagnostic(backslashText, 'Unterminated string in JSON'),
+    ]);
+    expect(applyFix(backslashText, backslashFixes[0].edits)).toBe('{"note":"trailing\\\\"}');
+
+    expect(buildJsonQuickFixes('{"a":1}', [])).toEqual([]);
   });
 
   it('does not offer unverified/unclear fixes', () => {

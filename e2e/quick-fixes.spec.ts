@@ -189,3 +189,31 @@ test.describe('Cedar schema quick fixes', () => {
     await expect(page.locator('.diagnostics')).toContainText('No issues found.');
   });
 });
+
+test.describe('Cedar JSON quick fixes', () => {
+  test('closes a truncated JSON schema from the code action menu', async ({ page }) => {
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Schema', exact: true }).click();
+    const wrapper = await expectMonacoReady(page);
+    await expect(page.locator('.diagnostics')).toContainText('No issues found.');
+
+    await pasteEditorContent(
+      page,
+      wrapper,
+      '{"App":{"entityTypes":{"User":{"shape":{"type":"Record","attributes":{}}}},"actions":{}',
+    );
+    await expect(page.locator('.diagnostics')).toContainText(/Expected|Unexpected/);
+
+    await page.keyboard.press('Control+.');
+    const widget = page.locator('.action-widget').filter({ hasText: 'Quick Fix' });
+    const action = widget
+      .locator('.monaco-list-row')
+      .filter({ hasText: 'Insert missing closing characters' })
+      .first();
+    await expect(widget).toBeVisible();
+    await expect(action).toBeVisible();
+    await action.click();
+
+    await expect(page.locator('.diagnostics')).toContainText('No issues found.');
+  });
+});
