@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { buildJsonCompletions } from '../languages/json-intelligence.js';
-import { normalizeCedarSchema } from '../languages/schema-model.js';
+import { type CedarSchemaModel, normalizeCedarSchema } from '../languages/schema-model.js';
 
 const MARKER = '‸';
 const range = {
@@ -62,7 +62,7 @@ function completions(
     | { type: 'entities' }
     | { type: 'context'; action: { actionType: string; id: string } },
   textWithCursor: string,
-  model = schemaModel,
+  model: CedarSchemaModel | null = schemaModel,
 ) {
   const offset = textWithCursor.indexOf(MARKER);
   expect(offset).toBeGreaterThanOrEqual(0);
@@ -149,6 +149,86 @@ describe('Cedar JSON editor completions', () => {
     expect(typeValues).toEqual(
       expect.arrayContaining(['String', 'Long', 'Boolean', 'Record', 'Entity']),
     );
+  });
+
+  it('infers schema entity/action names for schema-mode value completion', () => {
+    const mode = { type: 'schema' as const };
+    const namespacePrefix =
+      '{"Other":{"entityTypes":{"Admin":{}},"actions":{"manage":{}}},' +
+      '"App":{"entityTypes":{"User":{},"Photo":{}},"actions":{"read":{},"write":{},"admin":{"memberOf":[{"type":"';
+
+    expect(
+      labels(
+        completions(
+          mode,
+          '{"Other":{"entityTypes":{"Admin":{}},"actions":{"manage":{}}},"App":{"entityTypes":{"User":{},"Photo":{}},"actions":{"read":{"appliesTo":{"principalTypes":["‸',
+          null,
+        ),
+      ),
+    ).toEqual(['Other::Admin', 'User', 'Photo']);
+
+    expect(
+      labels(
+        completions(
+          mode,
+          '{"Other":{"entityTypes":{"Admin":{}},"actions":{"manage":{}}},"App":{"entityTypes":{"User":{"memberOfTypes":["‸',
+          null,
+        ),
+      ),
+    ).toEqual(['Other::Admin', 'User']);
+
+    expect(labels(completions(mode, `${namespacePrefix}‸`, null))).toEqual([
+      'App::Action',
+      'Other::Action',
+    ]);
+
+    expect(labels(completions(mode, `${namespacePrefix}App::Action","id":"‸`, null))).toEqual([
+      'read',
+      'write',
+      'admin',
+    ]);
+
+    expect(
+      labels(
+        completions(
+          mode,
+          '{"entityTypes":{"User":{}},"actions":{"read":{},"admin":{"memberOf":[{"type":"Action","id":"‸',
+          null,
+        ),
+      ),
+    ).toEqual(['read', 'admin']);
+
+    expect(
+      labels(
+        completions(
+          mode,
+          '{"entityTypes":{"User":{}},"actions":{"read":{"appliesTo":{"principalTypes":["‸',
+          null,
+        ),
+      ),
+    ).toEqual(['User']);
+
+    expect(
+      labels(
+        completions(
+          mode,
+          '{"actions":{"entityTypes":{"User":{}},"actions":{"read":{"appliesTo":{"principalTypes":["‸',
+          null,
+        ),
+      ),
+    ).toEqual(['User']);
+
+    expect(
+      labels(
+        completions(
+          mode,
+          '{"actions":{"actions":{},"read":{},"admin":{"memberOf":[{"type":"Action","id":"‸',
+          null,
+        ),
+      ),
+    ).toEqual(['actions', 'read', 'admin']);
+
+    expect(labels(completions(mode, `${namespacePrefix}Action","id":"‸`, null))).toEqual([]);
   });
 
   it('suggests nested context and entity attribute keys from record/common types', () => {

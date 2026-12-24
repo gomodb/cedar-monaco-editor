@@ -2,6 +2,13 @@ import type { editor, languages } from 'monaco-editor';
 
 import type { CedarJsonEditorMode, MonacoApi } from '../types.js';
 import { getJsonCompletionContext, type JsonCompletionContext } from './json-context.js';
+import {
+  collectSchemaNames,
+  schemaActionIdValues,
+  schemaActionTypeValues,
+  schemaEntityTypeValues,
+  schemaNamespaceFromPath,
+} from './json-schema-names.js';
 import { getModelBinding, getSchemaModelForBinding } from './schema-intelligence.js';
 import { attributeMarkdown } from './schema-markdown.js';
 import {
@@ -143,6 +150,26 @@ function isUidObjectPath(path: string[]): boolean {
   return path.length >= 2 && path[path.length - 2] === 'parents';
 }
 
+function isActionMemberOfPath(path: string[]): boolean {
+  const actionsIndex = path[0] === 'actions' ? 0 : path[1] === 'actions' ? 1 : -1;
+  return (
+    actionsIndex >= 0 && path[actionsIndex + 2] === 'memberOf' && path.length >= actionsIndex + 4
+  );
+}
+
+function selectedMemberOfType(text: string, context: JsonCompletionContext): string | undefined {
+  const object = [...context.enclosingObjects]
+    .reverse()
+    .find(
+      (candidate) =>
+        candidate.path.length === context.path.length &&
+        candidate.path.every((segment, index) => segment === context.path[index]),
+    );
+  if (!object) return undefined;
+  const match = /"type"\s*:\s*"([^"]+)"/.exec(text.slice(object.start, object.end));
+  return match?.[1];
+}
+
 function schemaKeyCandidates(path: string[]): string[] {
   if (path.length === 0) return [];
   if (path.length === 1) return [...SCHEMA_NAMESPACE_KEYS];
@@ -159,7 +186,7 @@ function schemaKeyCandidates(path: string[]): string[] {
 
   if (path[1] === 'entityTypes' && last === 'shape') return [...SCHEMA_SHAPE_KEYS];
   if (path[1] === 'actions' && last === 'appliesTo') return [...SCHEMA_APPLIES_TO_KEYS];
-  if (path[1] === 'actions' && path[3] === 'memberOf' && path.length >= 5) return ['type', 'id'];
+  if (isActionMemberOfPath(path)) return ['type', 'id'];
   if (last === 'shape' || last === 'context') return [...SCHEMA_SHAPE_KEYS];
   if (previous === 'attributes') return [...SCHEMA_ATTRIBUTE_TYPE_KEYS];
   if (last === 'element' || last === 'tags') return [...SCHEMA_TYPE_KEYS];
@@ -169,17 +196,29 @@ function schemaKeyCandidates(path: string[]): string[] {
 function schemaValueCandidates(
   context: JsonCompletionContext,
   schemaModel: CedarSchemaModel | null,
+  text: string,
 ): string[] {
   const { path, key } = context;
+  const names = collectSchemaNames(text);
+  const namespace = schemaNamespaceFromPath(names, path);
   if (key === 'type' && path.length >= 3) {
-    if (path[1] === 'actions' && path[3] === 'memberOf') return ['Action'];
+    if (isActionMemberOfPath(path)) return schemaActionTypeValues(names, namespace);
     return [...SCHEMA_TYPE_VALUES];
   }
-  const last = path[path.length - 1];
-  if (key === 'principalTypes' || key === 'resourceTypes' || key === 'memberOfTypes') {
-    return schemaModel ? schemaModel.entityTypes.map((entity) => entity.name) : [];
+  if (key === 'id' && isActionMemberOfPath(path)) {
+    return schemaActionIdValues(names, namespace, selectedMemberOfType(text, context));
   }
-  if (last === 'principalTypes' || last === 'resourceTypes' || last === 'memberOfTypes') {
+  const last = path[path.length - 1];
+  if (
+    key === 'principalTypes' ||
+    key === 'resourceTypes' ||
+    key === 'memberOfTypes' ||
+    last === 'principalTypes' ||
+    last === 'resourceTypes' ||
+    last === 'memberOfTypes'
+  ) {
+    const inferred = schemaEntityTypeValues(names, namespace);
+    if (inferred.length > 0) return inferred;
     return schemaModel ? schemaModel.entityTypes.map((entity) => entity.name) : [];
   }
   return [];
@@ -263,6 +302,7 @@ function entityModeItems(
 function schemaModeItems(
   context: JsonCompletionContext,
   schemaModel: CedarSchemaModel | null,
+  text: string,
   range: languages.CompletionItem['range'],
   kinds: typeof languages.CompletionItemKind,
 ): languages.CompletionItem[] {
@@ -271,7 +311,7 @@ function schemaModeItems(
   }
   if (context.kind === 'value') {
     return valueItems(
-      schemaValueCandidates(context, schemaModel),
+      schemaValueCandidates(context, schemaModel, text),
       context,
       range,
       kinds,
@@ -309,7 +349,7 @@ export function buildJsonCompletions(options: {
     case 'entities':
       return entityModeItems(context, schemaModel, text, range, kinds);
     case 'schema':
-      return schemaModeItems(context, schemaModel, range, kinds);
+      return schemaModeItems(context, schemaModel, text, range, kinds);
   }
 }
 
