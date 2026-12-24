@@ -7,12 +7,13 @@ import {
   SCHEMA_TYPE_KEYWORDS,
   type SchemaKeywordInfo,
 } from './cedar-schema-data.js';
-import { scanState, stripComments } from './cedar-schema-lex.js';
+import { namespaceAtOffset, scanState, stripComments } from './cedar-schema-lex.js';
 import { buildSchemaSymbolHover } from './cedar-schema-symbol-hover.js';
 import { getModelBinding } from './schema-intelligence.js';
 import { normalizeCedarSchema } from './schema-model.js';
 
-type SchemaCompletionKind = 'general' | 'type' | 'applies-to-key' | 'in' | 'action-string' | 'none';
+type SchemaCompletionKind =
+  'general' | 'type' | 'annotation' | 'applies-to-key' | 'in' | 'action-string' | 'none';
 
 interface DeclaredNames {
   entities: string[];
@@ -26,14 +27,25 @@ function collectDeclaredNames(text: string): DeclaredNames {
   const commonTypes = new Set<string>();
   const actions = new Set<string>();
 
-  for (const match of source.matchAll(/\bentity\s+([A-Za-z_]\w*(?:::[A-Za-z_]\w*)*)/g)) {
-    entities.add(match[1]);
+  const entityName = '[A-Za-z_]\\w*(?:::[A-Za-z_]\\w*)*';
+  for (const match of source.matchAll(
+    new RegExp(`\\bentity\\s+(${entityName}(?:\\s*,\\s*${entityName})*)`, 'g'),
+  )) {
+    for (const name of match[1].split(',')) entities.add(name.trim());
   }
   for (const match of source.matchAll(/\btype\s+([A-Za-z_]\w*(?:::[A-Za-z_]\w*)*)/g)) {
     commonTypes.add(match[1]);
   }
-  for (const match of source.matchAll(/\baction\s+"((?:[^"\\]|\\.)*)"/g)) {
-    actions.add(match[1]);
+  for (const match of source.matchAll(
+    /\baction\s+("(?:[^"\\]|\\.)*"(?:\s*,\s*"(?:[^"\\]|\\.)*")*)/g,
+  )) {
+    for (const action of match[1].matchAll(/"((?:[^"\\]|\\.)*)"/g)) {
+      try {
+        actions.add(JSON.parse(`"${action[1]}"`) as string);
+      } catch {
+        actions.add(action[1]);
+      }
+    }
   }
 
   return {
@@ -41,6 +53,13 @@ function collectDeclaredNames(text: string): DeclaredNames {
     commonTypes: [...commonTypes].sort(),
     actions: [...actions].sort(),
   };
+}
+
+function collectDeclaredAnnotations(text: string): string[] {
+  const source = stripComments(text);
+  const annotations = new Set<string>(['doc']);
+  for (const match of source.matchAll(/@([A-Za-z_]\w*)/g)) annotations.add(match[1]);
+  return [...annotations].sort();
 }
 
 /** Returns the brace depth inside the most recent `appliesTo { ...` block. */
@@ -75,6 +94,8 @@ function getSchemaCompletionContext(text: string, offset: number): SchemaComplet
     const beforeString = text.slice(0, state.stringStart);
     return /(?:[A-Za-z_]\w*::)*Action::$/.test(beforeString) ? 'action-string' : 'none';
   }
+
+  if (/@([A-Za-z_]\w*)?$/.test(text.slice(0, offset))) return 'annotation';
 
   const lineStart = text.lastIndexOf('\n', offset - 1) + 1;
   const linePrefix = text.slice(lineStart, offset);
@@ -150,16 +171,20 @@ function actionReferenceItems(
   names: string[],
   range: languages.CompletionItem['range'],
   kinds: CompletionKinds,
+  namespace: string,
 ): languages.CompletionItem[] {
-  return names.map((name, index) => ({
-    label: `Action::"${name}"`,
-    kind: kinds.Function,
-    insertText: `Action::"${name}"`,
-    filterText: name,
-    detail: 'action UID',
-    range,
-    sortText: `2_${index.toString().padStart(3, '0')}`,
-  }));
+  return names.map((name, index) => {
+    const reference = namespace ? `${namespace}::Action::"${name}"` : `Action::"${name}"`;
+    return {
+      label: reference,
+      kind: kinds.Function,
+      insertText: reference,
+      filterText: name,
+      detail: 'action UID',
+      range,
+      sortText: `2_${index.toString().padStart(3, '0')}`,
+    };
+  });
 }
 
 /**
@@ -174,6 +199,7 @@ export function buildSchemaCompletions(
   const context = getSchemaCompletionContext(text, offset);
   if (context === 'none') return [];
   const names = collectDeclaredNames(text);
+  const namespace = namespaceAtOffset(text, offset);
 
   switch (context) {
     case 'type':
@@ -190,10 +216,21 @@ export function buildSchemaCompletions(
         range,
         kinds,
       );
+    case 'annotation':
+      return collectDeclaredAnnotations(text).map((name, index) => ({
+        label: name,
+        kind: kinds.Property,
+        insertText: name,
+        filterText: name,
+        detail: 'schema annotation',
+        documentation: { value: `Annotate a schema declaration with \`@${name}\`.` },
+        range,
+        sortText: `2_${index.toString().padStart(3, '0')}`,
+      }));
     case 'in':
       return [
         ...nameItems(names.entities, range, kinds, kinds.Class, 'entity type'),
-        ...actionReferenceItems(names.actions, range, kinds),
+        ...actionReferenceItems(names.actions, range, kinds, namespace),
       ];
     case 'action-string':
       return names.actions.map((name, index) => ({
@@ -268,7 +305,7 @@ export function ensureCedarSchemaIntelligenceRegistered(monaco: MonacoApi): void
   schemaProvidersRegistered.add(monaco);
 
   monaco.languages.registerCompletionItemProvider('cedarschema', {
-    triggerCharacters: [':', '[', '"'],
+    triggerCharacters: [':', '[', '"', '@'],
     provideCompletionItems(model, position) {
       const binding = getModelBinding(model);
       if (binding && !binding.isEnabled()) return { suggestions: [] };

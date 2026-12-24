@@ -4,6 +4,9 @@ import type { CedarEditorDiagnostic } from '@gomodb/cedar-monaco-editor';
 import { CedarJsonEditor, CedarPolicyEditor, CedarSchemaEditor } from '@gomodb/cedar-monaco-editor';
 import { useState } from 'react';
 
+import { DiagnosticsPanel } from './DiagnosticsPanel.js';
+import { LinkedSchemasPage } from './LinkedSchemasPage.js';
+
 const DEFAULT_POLICY = `permit(
   principal,
   action == App::Action::"read",
@@ -113,69 +116,6 @@ const DEFAULT_CONTEXT = JSON.stringify(
   null,
   2,
 );
-
-const LINKED_PRIMARY_SCHEMA = JSON.stringify(
-  {
-    App: {
-      entityTypes: {
-        User: { shape: { type: 'Record', attributes: {} } },
-        Folder: { external: true },
-      },
-      actions: {
-        read: {
-          appliesTo: {
-            principalTypes: ['User'],
-            resourceTypes: ['Folder'],
-          },
-        },
-      },
-    },
-  },
-  null,
-  2,
-);
-
-const LINKED_SECONDARY_SCHEMA = JSON.stringify(
-  {
-    App: {
-      entityTypes: {
-        Folder: {
-          shape: {
-            type: 'Record',
-            attributes: { name: { type: 'String' } },
-          },
-        },
-      },
-      actions: {},
-    },
-  },
-  null,
-  2,
-);
-
-const LINKED_POLICY = `permit(
-  principal is App::User,
-  action == App::Action::"read",
-  resource is App::Folder
-) when { resource.name == "docs" };`;
-
-function DiagnosticsPanel({ diagnostics }: { diagnostics: CedarEditorDiagnostic[] }) {
-  if (diagnostics.length === 0) {
-    return <div className="diagnostics">No issues found.</div>;
-  }
-  return (
-    <div className="diagnostics">
-      {diagnostics.map((d) => (
-        <div
-          key={`${d.startLineNumber}:${d.startColumn}:${d.endLineNumber}:${d.endColumn}:${d.message}`}
-          className={d.severity}
-        >
-          [{d.startLineNumber}:{d.startColumn}] {d.severity}: {d.message}
-        </div>
-      ))}
-    </div>
-  );
-}
 
 type Tab = 'policy' | 'schema' | 'entities' | 'context';
 
@@ -337,25 +277,6 @@ function CedarSchemaPage() {
 }
 
 type Page = 'json-schema' | 'cedar-schema' | 'linked';
-
-function LinkedSchemasPage() {
-  const [policy, setPolicy] = useState(LINKED_POLICY);
-  const [diagnostics, setDiagnostics] = useState<CedarEditorDiagnostic[]>([]);
-
-  return (
-    <>
-      <CedarPolicyEditor
-        value={policy}
-        onChange={setPolicy}
-        schema={{ type: 'cedarJson', value: LINKED_PRIMARY_SCHEMA }}
-        linkedSchemas={[{ type: 'cedarJson', value: LINKED_SECONDARY_SCHEMA }]}
-        onValidate={setDiagnostics}
-        height="400px"
-      />
-      <DiagnosticsPanel diagnostics={diagnostics} />
-    </>
-  );
-}
 
 export function App() {
   const [page, setPage] = useState<Page>('json-schema');

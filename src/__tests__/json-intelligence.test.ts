@@ -127,11 +127,13 @@ describe('Cedar JSON editor completions', () => {
       'memberOfTypes',
       'tags',
       'annotations',
+      'external',
     ]);
     expect(labels(completions(mode, '{"App":{"actions":{"read":{"‸'))).toEqual([
       'appliesTo',
       'memberOf',
       'annotations',
+      'external',
     ]);
     const appliesToItems = labels(completions(mode, '{"App":{"actions":{"read":{"appliesTo":{"‸'));
     expect(appliesToItems).toEqual(['principalTypes', 'resourceTypes', 'context']);
@@ -149,6 +151,38 @@ describe('Cedar JSON editor completions', () => {
     expect(typeValues).toEqual(
       expect.arrayContaining(['String', 'Long', 'Boolean', 'Record', 'Entity']),
     );
+  });
+
+  it('completes root-schema structural keys and external flags', () => {
+    const mode = { type: 'schema' as const };
+    expect(labels(completions(mode, '{"actions":{},"‸', null))).toEqual([
+      'entityTypes',
+      'commonTypes',
+      'annotations',
+    ]);
+    expect(labels(completions(mode, '{"entityTypes":{"User":{"‸', null))).toEqual([
+      'shape',
+      'enum',
+      'memberOfTypes',
+      'tags',
+      'annotations',
+      'external',
+    ]);
+    expect(labels(completions(mode, '{"actions":{"admin":{"‸', null))).toEqual([
+      'appliesTo',
+      'memberOf',
+      'annotations',
+      'external',
+    ]);
+    expect(labels(completions(mode, '{"actions":{"admin":{"memberOf":[{"‸', null))).toEqual([
+      'type',
+      'id',
+    ]);
+    expect(labels(completions(mode, '{"entityTypes":{"User":{"shape":{"‸', null))).toEqual([
+      'type',
+      'attributes',
+      'additionalAttributes',
+    ]);
   });
 
   it('infers schema entity/action names for schema-mode value completion', () => {

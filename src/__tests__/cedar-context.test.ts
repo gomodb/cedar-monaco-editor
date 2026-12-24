@@ -174,6 +174,15 @@ describe('Cedar hover targets', () => {
     const ident = getCedarHoverTarget(identLine, identLine.indexOf('User') + 1);
     expect(ident).toMatchObject({ kind: 'identifier', name: 'App::User' });
 
+    const enumLine = '  principal is App::Group::"G1",';
+    const enumTarget = getCedarHoverTarget(enumLine, enumLine.indexOf('G1') + 1);
+    expect(enumTarget).toMatchObject({
+      kind: 'entity-eid',
+      entityType: 'App::Group',
+      id: 'G1',
+    });
+    expect(enumLine.slice(enumTarget!.start, enumTarget!.end)).toBe('App::Group::"G1"');
+
     const nestedLine = '  context.photo.file_size > 0,';
     const nested = getCedarHoverTarget(nestedLine, nestedLine.indexOf('file_size') + 1);
     expect(nested).toMatchObject({

@@ -6,6 +6,7 @@ import {
   attributeMarkdown,
   commonTypeMarkdown,
   entityMarkdown,
+  enumValueMarkdown,
 } from './schema-markdown.js';
 import {
   type CedarSchemaModel,
@@ -114,6 +115,21 @@ function stringSymbolHover(
   if (entityUid) {
     const entity = resolveEntity(model, entityUid[1], namespace);
     return entity ? hoverResult(entityMarkdown(entity), target) : null;
+  }
+
+  const enumOpen = before.lastIndexOf('enum');
+  if (enumOpen >= 0 && before.indexOf('[', enumOpen) > enumOpen) {
+    const insideList = before.lastIndexOf(']') < enumOpen;
+    const declaration =
+      /\bentity\s+(?:(?:[A-Za-z_]\w*(?:::[A-Za-z_]\w*)*)\s*,\s*)*([A-Za-z_]\w*(?:::[A-Za-z_]\w*)*)\s*$/.exec(
+        before.slice(0, enumOpen),
+      );
+    if (insideList && declaration) {
+      const entity = resolveEntity(model, declaration[1], namespace);
+      if (entity?.enumValues) {
+        return hoverResult(enumValueMarkdown(entity, range.value), target);
+      }
+    }
   }
 
   return null;

@@ -19,4 +19,68 @@ test.describe('linked schemas', () => {
       page.locator('.suggest-widget .monaco-list-row').filter({ hasText: 'name' }).first(),
     ).toBeVisible();
   });
+
+  test('fixes policy diagnostics using linked schemas', async ({ page }) => {
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Linked Schemas', exact: true }).click();
+    const wrapper = await expectMonacoReady(page);
+    await expect(page.locator('.diagnostics')).toContainText('No issues found.');
+
+    await pasteEditorContent(
+      page,
+      wrapper,
+      'permit(principal is App::User, action == App::Action::"read", resource is App::Folder) when { resource.name == "docs" }',
+    );
+    await expect(page.locator('.diagnostics')).toContainText('unexpected end of input');
+
+    await page.keyboard.press('Control+.');
+    const widget = page.locator('.action-widget').filter({ hasText: 'Quick Fix' });
+    const action = widget
+      .locator('.monaco-list-row')
+      .filter({ hasText: 'Add missing semicolon' })
+      .first();
+    await expect(widget).toBeVisible();
+    await expect(action).toBeVisible();
+    await action.click();
+
+    await expect(page.locator('.diagnostics')).toContainText('No issues found.');
+  });
+
+  test('validates, completes, and fixes linked JSON entities', async ({ page }) => {
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Linked Schemas', exact: true }).click();
+    await page.getByRole('button', { name: 'Entities', exact: true }).click();
+    const wrapper = await expectMonacoReady(page);
+    await expect(page.locator('.diagnostics')).toContainText('No issues found.');
+
+    await pasteEditorContent(
+      page,
+      wrapper,
+      '[{"uid":{"type":"App::Folder","id":"f1"},"parents":[],"attrs":{"',
+    );
+    await expect(page.locator('.diagnostics')).toContainText(/Expected|Unexpected|Unterminated/);
+    await page.keyboard.press('Control+Space');
+    await expect(
+      page.locator('.suggest-widget .monaco-list-row').filter({ hasText: 'name' }).first(),
+    ).toBeVisible();
+
+    await page.keyboard.press('Escape');
+    await pasteEditorContent(
+      page,
+      wrapper,
+      '[{"uid":{"type":"App::Folder","id":"f1"},"parents":[],"attrs":{"name":"docs"}}',
+    );
+    await expect(page.locator('.diagnostics')).toContainText(/Expected ',' or ']'/);
+    await page.keyboard.press('Control+.');
+    const widget = page.locator('.action-widget').filter({ hasText: 'Quick Fix' });
+    const action = widget
+      .locator('.monaco-list-row')
+      .filter({ hasText: 'Insert missing closing characters' })
+      .first();
+    await expect(widget).toBeVisible();
+    await expect(action).toBeVisible();
+    await action.click();
+
+    await expect(page.locator('.diagnostics')).toContainText('No issues found.');
+  });
 });

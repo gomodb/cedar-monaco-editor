@@ -24,8 +24,15 @@ import {
 const ENTITY_OBJECT_KEYS = ['uid', 'attrs', 'parents', 'tags'] as const;
 const UID_KEYS = ['type', 'id'] as const;
 const SCHEMA_NAMESPACE_KEYS = ['entityTypes', 'actions', 'commonTypes', 'annotations'] as const;
-const SCHEMA_ENTITY_KEYS = ['shape', 'enum', 'memberOfTypes', 'tags', 'annotations'] as const;
-const SCHEMA_ACTION_KEYS = ['appliesTo', 'memberOf', 'annotations'] as const;
+const SCHEMA_ENTITY_KEYS = [
+  'shape',
+  'enum',
+  'memberOfTypes',
+  'tags',
+  'annotations',
+  'external',
+] as const;
+const SCHEMA_ACTION_KEYS = ['appliesTo', 'memberOf', 'annotations', 'external'] as const;
 const SCHEMA_APPLIES_TO_KEYS = ['principalTypes', 'resourceTypes', 'context'] as const;
 const SCHEMA_SHAPE_KEYS = ['type', 'attributes', 'additionalAttributes'] as const;
 const SCHEMA_TYPE_KEYS = [
@@ -70,6 +77,7 @@ const KEY_DOCS: Record<string, string> = {
   additionalAttributes: 'Whether additional attributes are allowed.',
   element: 'Element type for a Set.',
   name: 'Entity or common type name.',
+  external: 'Declare this entity or action as external (resolved by schema linking).',
 };
 
 const KEY_INSERT_ORDER = new Map<string, number>();
@@ -170,22 +178,26 @@ function selectedMemberOfType(text: string, context: JsonCompletionContext): str
   return match?.[1];
 }
 
-function schemaKeyCandidates(path: string[]): string[] {
-  if (path.length === 0) return [];
-  if (path.length === 1) return [...SCHEMA_NAMESPACE_KEYS];
-  if (path.length === 2) return [];
-  if (path.length === 3) {
-    if (path[1] === 'entityTypes') return [...SCHEMA_ENTITY_KEYS];
-    if (path[1] === 'actions') return [...SCHEMA_ACTION_KEYS];
-    if (path[1] === 'commonTypes') return [...SCHEMA_TYPE_KEYS];
+function schemaKeyCandidates(path: string[], rootSchema: boolean): string[] {
+  if (!rootSchema && path.length === 1) return [...SCHEMA_NAMESPACE_KEYS];
+  if (rootSchema && path.length === 0) return [...SCHEMA_NAMESPACE_KEYS];
+
+  const offset = rootSchema ? 0 : 1;
+  const container = path[offset];
+  const depth = path.length - offset;
+  if (depth < 2) return [];
+  if (depth === 2) {
+    if (container === 'entityTypes') return [...SCHEMA_ENTITY_KEYS];
+    if (container === 'actions') return [...SCHEMA_ACTION_KEYS];
+    if (container === 'commonTypes') return [...SCHEMA_TYPE_KEYS];
     return [];
   }
 
   const last = path[path.length - 1];
   const previous = path[path.length - 2];
 
-  if (path[1] === 'entityTypes' && last === 'shape') return [...SCHEMA_SHAPE_KEYS];
-  if (path[1] === 'actions' && last === 'appliesTo') return [...SCHEMA_APPLIES_TO_KEYS];
+  if (container === 'entityTypes' && last === 'shape') return [...SCHEMA_SHAPE_KEYS];
+  if (container === 'actions' && last === 'appliesTo') return [...SCHEMA_APPLIES_TO_KEYS];
   if (isActionMemberOfPath(path)) return ['type', 'id'];
   if (last === 'shape' || last === 'context') return [...SCHEMA_SHAPE_KEYS];
   if (previous === 'attributes') return [...SCHEMA_ATTRIBUTE_TYPE_KEYS];
@@ -197,9 +209,9 @@ function schemaValueCandidates(
   context: JsonCompletionContext,
   schemaModel: CedarSchemaModel | null,
   text: string,
+  names = collectSchemaNames(text),
 ): string[] {
   const { path, key } = context;
-  const names = collectSchemaNames(text);
   const namespace = schemaNamespaceFromPath(names, path);
   if (key === 'type' && path.length >= 3) {
     if (isActionMemberOfPath(path)) return schemaActionTypeValues(names, namespace);
@@ -306,12 +318,18 @@ function schemaModeItems(
   range: languages.CompletionItem['range'],
   kinds: typeof languages.CompletionItemKind,
 ): languages.CompletionItem[] {
+  const names = collectSchemaNames(text);
   if (context.kind === 'key') {
-    return structuralKeys(schemaKeyCandidates(context.path), context, range, kinds);
+    return structuralKeys(
+      schemaKeyCandidates(context.path, names.rootSchema),
+      context,
+      range,
+      kinds,
+    );
   }
   if (context.kind === 'value') {
     return valueItems(
-      schemaValueCandidates(context, schemaModel, text),
+      schemaValueCandidates(context, schemaModel, text, names),
       context,
       range,
       kinds,

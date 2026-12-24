@@ -56,6 +56,20 @@ describe('Cedar schema editor completions', () => {
     expect(items).not.toContain('entity');
   });
 
+  it('handles multi-name declarations, namespace action refs, and annotations', () => {
+    expect(labels('entity UserA, UserB, UserC;\nentity Group in [‸')).toEqual(
+      expect.arrayContaining(['UserA', 'UserB', 'UserC', 'Group']),
+    );
+    expect(labels('action "read", "write";\naction "admin" in [‸')).toEqual(
+      expect.arrayContaining(['Action::"read"', 'Action::"write"']),
+    );
+    expect(labels('namespace App { action "read" {}; action "write" in [‸')).toEqual(
+      expect.arrayContaining(['App::Action::"read"']),
+    );
+    expect(labels('@custom("x")\n@‸')).toEqual(expect.arrayContaining(['doc', 'custom']));
+    expect(labels('@‸')).toContain('doc');
+  });
+
   it('offers types after tags and appliesTo keys plus in-list names', () => {
     const tagItems = labels('entity User tags ‸');
     expect(tagItems).toEqual(expect.arrayContaining(['String', 'Long', 'Set']));
@@ -103,6 +117,7 @@ describe('Cedar schema symbol hover', () => {
     },
   };
   entity Color enum ["red", "blue"];
+  entity ColorA, ColorB enum ["green", "blue"];
   action "read" appliesTo {
     principal: User,
     resource: User,
@@ -138,6 +153,8 @@ describe('Cedar schema symbol hover', () => {
           },
         },
         Color: { enum: ['red', 'blue'] },
+        ColorA: { enum: ['green', 'blue'] },
+        ColorB: { enum: ['green', 'blue'] },
       },
       actions: {
         read: {
@@ -193,6 +210,11 @@ describe('Cedar schema symbol hover', () => {
     expect(hoverMarkdown('bio')).toContain('**Attribute** `bio`');
     expect(hoverMarkdown('read')).toContain('**Action** `App::Action::"read"`');
     expect(hoverMarkdown('read', 1)).toContain('**Action** `App::Action::"read"`');
+    expect(hoverMarkdown('red')).toContain('**Enum value** `red`');
+    expect(hoverMarkdown('red')).toContain('App::Color');
+    expect(hoverMarkdown('red')).toContain('blue');
+    expect(hoverMarkdown('green')).toContain('**Enum value** `green`');
+    expect(hoverMarkdown('green')).toContain('App::ColorB');
   });
 
   it('does not document comments, annotation strings, or unknown names', () => {

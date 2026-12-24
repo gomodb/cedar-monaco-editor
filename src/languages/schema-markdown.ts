@@ -69,6 +69,17 @@ export function actionMarkdown(action: CedarActionInfo): string {
   return lines.join('\n');
 }
 
+export function enumValueMarkdown(entity: CedarEntityInfo, value: string): string {
+  const values = entity.enumValues?.map(inlineCode).join(', ') ?? '';
+  return [
+    `**Enum value** ${inlineCode(value)}`,
+    '',
+    `Entity type: ${inlineCode(entity.name)}`,
+    '',
+    `Values: ${values}`,
+  ].join('\n');
+}
+
 export function commonTypeMarkdown(commonType: CedarCommonTypeInfo): string {
   const lines = [
     `**Common type** ${inlineCode(commonType.name)}`,

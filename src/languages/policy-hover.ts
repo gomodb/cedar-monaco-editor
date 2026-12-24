@@ -3,7 +3,12 @@ import type { languages } from 'monaco-editor';
 import { getCedarHoverTarget } from './cedar-context.js';
 import { policyAttributeCandidates } from './policy-attribute-intelligence.js';
 import { buildPolicyTagHover } from './policy-tag-intelligence.js';
-import { actionMarkdown, attributeMarkdown, entityMarkdown } from './schema-markdown.js';
+import {
+  actionMarkdown,
+  attributeMarkdown,
+  entityMarkdown,
+  enumValueMarkdown,
+} from './schema-markdown.js';
 import {
   type CedarSchemaModel,
   findAction,
@@ -45,6 +50,23 @@ export function buildPolicyHover(
   if (target.kind === 'action') {
     const action = findAction(schemaModel, target.actionType, target.id);
     return action ? { contents: [{ value: actionMarkdown(action) }], range } : null;
+  }
+
+  if (target.kind === 'entity-eid') {
+    // Policy UID types are absolute/root; do not fall back to a short name for
+    // an entity that only exists in another namespace.
+    const entity = schemaModel.entityTypes.find(
+      (candidate) => candidate.name === target.entityType,
+    );
+    if (!entity) return null;
+    return {
+      contents: [
+        {
+          value: entity.enumValues ? enumValueMarkdown(entity, target.id) : entityMarkdown(entity),
+        },
+      ],
+      range,
+    };
   }
 
   if (target.kind === 'attribute') {

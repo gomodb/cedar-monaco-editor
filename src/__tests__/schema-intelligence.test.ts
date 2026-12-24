@@ -270,6 +270,32 @@ describe('Schema-aware policy hover', () => {
     expect(atPolicy('permit(principal is App::Group::"G‸')).toEqual(['G1', 'G2']);
     expect(atPolicy('permit(principal is Group::"‸')).toEqual([]);
 
+    const eidLine = '  principal is App::Group::"G1",';
+    const eidPolicy = 'permit(principal is App::Group::"G1", action, resource);';
+    const eidHover = buildPolicyHover(
+      enumModel,
+      eidPolicy,
+      eidPolicy.indexOf('G1') + 1,
+      eidLine,
+      1,
+      eidLine.indexOf('G1') + 1,
+    );
+    expect(String(eidHover?.contents[0]?.value)).toContain('**Enum value** `G1`');
+    expect(String(eidHover?.contents[0]?.value)).toContain('App::Group');
+
+    const bareEidLine = '  principal is Group::"G1",';
+    const bareEidPolicy = 'permit(principal is Group::"G1", action, resource);';
+    expect(
+      buildPolicyHover(
+        enumModel,
+        bareEidPolicy,
+        bareEidPolicy.indexOf('G1') + 1,
+        bareEidLine,
+        1,
+        bareEidLine.indexOf('G1') + 1,
+      ),
+    ).toBeNull();
+
     const entityLine = '  principal is App::Team,';
     const entityHover = buildPolicyHover(
       enumModel,

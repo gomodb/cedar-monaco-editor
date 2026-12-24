@@ -7,8 +7,13 @@
  * scope clauses, `is`/`has`/`.` positions, and action constraints.
  */
 
+import type { CedarAttributeBase } from './cedar-attribute-types.js';
+import type { CedarHoverTarget } from './cedar-hover-types.js';
+
+export type { CedarAttributeBase } from './cedar-attribute-types.js';
+export type { CedarHoverTarget } from './cedar-hover-types.js';
+
 export type CedarScopeVariable = 'principal' | 'resource' | 'action';
-export type CedarAttributeBase = 'principal' | 'resource' | 'context';
 
 export interface CedarActionReference {
   actionType: string;
@@ -23,30 +28,6 @@ export type CedarCompletionContext =
   | { kind: 'action'; inString: boolean; actionType?: string }
   | { kind: 'attribute'; base: CedarAttributeBase | null; path: string[] }
   | { kind: 'expression' };
-
-export type CedarHoverTarget =
-  | {
-      kind: 'action';
-      actionType: string;
-      id: string;
-      start: number;
-      end: number;
-    }
-  | {
-      kind: 'attribute';
-      base: CedarAttributeBase | null;
-      /** Attribute segments from the root variable, e.g. `['photo', 'file_size']`. */
-      path: string[];
-      name: string;
-      start: number;
-      end: number;
-    }
-  | {
-      kind: 'identifier';
-      name: string;
-      start: number;
-      end: number;
-    };
 
 interface LexToken {
   type: 'ident' | 'string' | 'number' | 'punct';
@@ -435,6 +416,19 @@ export function getCedarHoverTarget(lineText: string, column: number): CedarHove
         end,
       };
     }
+  }
+
+  for (const match of lineText.matchAll(/((?:[A-Za-z_]\w*::)*[A-Za-z_]\w*)::"([^"]*)"/g)) {
+    const start = match.index ?? 0;
+    const end = start + match[0].length;
+    if (offset < start || offset > end) continue;
+    return {
+      kind: 'entity-eid',
+      entityType: match[1],
+      id: match[2],
+      start,
+      end,
+    };
   }
 
   if (state.inString) return null;
