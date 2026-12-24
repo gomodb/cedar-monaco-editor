@@ -213,6 +213,27 @@ describe('CedarClient', () => {
     expect(validations).toHaveLength(2);
     expect(validations[0].schema).toMatchObject({ type: 'cedarJson' });
 
+    // Linking and completeness reuse the same registry cache/worker as validation.
+    await expect(client.linkSchemas(['entity User;', 'entity Team;'])).resolves.toEqual({
+      success: true,
+      schema: linkedSchema,
+      complete: true,
+      externalEntityTypes: [],
+      externalActions: [],
+      errors: [],
+    });
+    await expect(client.schemaCompleteness('entity User;')).resolves.toEqual({
+      success: true,
+      complete: true,
+      externalEntityTypes: [],
+      externalActions: [],
+      errors: [],
+    });
+    expect(workers[0].posted.filter((message) => message.type === 'link-schemas')).toHaveLength(1);
+    expect(workers[0].posted.filter((message) => message.type === 'describe-schema')).toHaveLength(
+      3,
+    );
+
     client.dispose();
     expect(workers[0].terminated).toBe(true);
   });

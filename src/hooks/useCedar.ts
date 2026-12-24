@@ -99,33 +99,14 @@ export function useCedar() {
   );
 
   const linkSchemas = useCallback(
-    async (schemas: SchemaInput[]): Promise<CedarSchemaLinkResult> => {
-      if (!(await service.connect())) {
-        return { success: false, errors: [notReadyMessage(service.getSnapshot().error)] };
-      }
-      const result = await service.linkSchemas(schemas);
-      const latest = service.getSnapshot();
-      if (!latest.isReady) {
-        return { success: false, errors: [notReadyMessage(latest.error)] };
-      }
-      return result;
-    },
-    [service],
+    (schemas: SchemaInput[]): Promise<CedarSchemaLinkResult> => client.linkSchemas(schemas),
+    [client],
   );
 
   const schemaCompleteness = useCallback(
-    async (schema: SchemaInput): Promise<CedarSchemaCompletenessResult> => {
-      if (!(await service.connect())) {
-        return { success: false, errors: [notReadyMessage(service.getSnapshot().error)] };
-      }
-      const result = await service.schemaCompleteness(schema);
-      const latest = service.getSnapshot();
-      if (!latest.isReady) {
-        return { success: false, errors: [notReadyMessage(latest.error)] };
-      }
-      return result;
-    },
-    [service],
+    (schema: SchemaInput): Promise<CedarSchemaCompletenessResult> =>
+      client.schemaCompleteness(schema),
+    [client],
   );
 
   const retry = useCallback(() => service.retry(), [service]);

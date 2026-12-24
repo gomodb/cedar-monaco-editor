@@ -332,8 +332,9 @@ describe('useCedar (worker-backed, provider-scoped)', () => {
       externalActions: [],
       errors: [],
     });
-    expect(worker.messagesOfType('schema-completeness')[0]).toMatchObject({
-      type: 'schema-completeness',
+    const describeRequests = worker.messagesOfType('describe-schema');
+    expect(describeRequests[describeRequests.length - 1]).toMatchObject({
+      type: 'describe-schema',
       schema: '{}',
     });
 
@@ -377,10 +378,22 @@ describe('useCedar (worker-backed, provider-scoped)', () => {
       success: false,
       formatted: 'bad',
     });
+    await expect(result.current.linkSchemas([{ type: 'cedarJson', value: '{}' }])).resolves.toEqual(
+      {
+        success: false,
+        errors: ['wasm init failed'],
+      },
+    );
+    await expect(result.current.schemaCompleteness('{}')).resolves.toEqual({
+      success: false,
+      errors: ['wasm init failed'],
+    });
 
     // Failed init fails open: no validation/format requests are ever posted.
     expect(worker.messagesOfType('validate-policy')).toHaveLength(0);
     expect(worker.messagesOfType('format-policy')).toHaveLength(0);
+    expect(worker.messagesOfType('link-schemas')).toHaveLength(0);
+    expect(worker.messagesOfType('describe-schema')).toHaveLength(0);
   });
 
   it('reports a worker failure during a request instead of a false success', async () => {

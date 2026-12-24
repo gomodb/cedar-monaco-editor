@@ -1,6 +1,8 @@
 import type {
   CedarEditorDiagnostic,
   CedarJsonEditorMode,
+  CedarSchemaCompletenessResult,
+  CedarSchemaLinkResult,
   SchemaInput,
   WorkerFactory,
 } from '../types.js';
@@ -14,6 +16,8 @@ export interface CedarClientOptions {
   /** Maximum resolved schema sets cached by the registry. Default 32. */
   schemaCacheSize?: number;
 }
+
+const notReadyMessage = (error: Error | null) => error?.message ?? 'Cedar WASM not initialized';
 
 /**
  * Framework-neutral Cedar runtime: one shared worker/service plus the schema
@@ -67,6 +71,84 @@ export class CedarClient {
   /** Resolves/link-caches schemas registered in this client's registry by id. */
   resolveSchemaById(primaryId: string, linkedIds: string[] = []): Promise<ResolvedSchemaSet> {
     return this.schemas.resolveById(primaryId, linkedIds);
+  }
+
+  /**
+   * Links schemas through the shared worker and caches the resolved set in the
+   * schema registry. Single-schema sets are converted via `describeSchema` to
+   * preserve common types; multi-schema sets merge source `commonTypes` back
+   * best-effort and share the cache with linked validation/completion.
+   */
+  linkSchemas(schemas: SchemaInput[]): Promise<CedarSchemaLinkResult> {
+    return this.runWithReady(
+      () => this.linkSchemasWithRegistry(schemas),
+      (errors) => ({ success: false, errors }),
+    );
+  }
+
+  /**
+   * Reports schema completeness through the shared worker and registry cache,
+   * preserving detailed Cedar diagnostics when conversion fails.
+   */
+  schemaCompleteness(schema: SchemaInput): Promise<CedarSchemaCompletenessResult> {
+    return this.runWithReady(
+      () => this.resolveSchemaCompleteness(schema),
+      (errors) => ({ success: false, errors }),
+    );
+  }
+
+  private async runWithReady<T>(
+    run: () => Promise<T>,
+    failOpen: (errors: string[]) => T,
+  ): Promise<T> {
+    if (!(await this.connect())) {
+      return failOpen([notReadyMessage(this.getSnapshot().error)]);
+    }
+    const result = await run();
+    const latest = this.getSnapshot();
+    if (!latest.isReady) return failOpen([notReadyMessage(latest.error)]);
+    return result;
+  }
+
+  private async linkSchemasWithRegistry(schemas: SchemaInput[]): Promise<CedarSchemaLinkResult> {
+    if (schemas.length === 0) return this.service.linkSchemas(schemas);
+    const resolved = await this.schemas.resolve(schemas[0], schemas.slice(1));
+    if (!resolved.schema) {
+      // Single-schema resolution converts through describeSchema, whose
+      // failure message is generic; use the linker for Cedar's error/issues.
+      if (schemas.length === 1) return this.service.linkSchemas(schemas);
+      return {
+        success: false,
+        errors: resolved.errors,
+        ...(resolved.issues.length > 0 ? { issues: resolved.issues } : {}),
+      };
+    }
+    return {
+      success: true,
+      schema: resolved.schema,
+      ...(resolved.complete !== undefined ? { complete: resolved.complete } : {}),
+      externalEntityTypes: resolved.externalEntityTypes,
+      externalActions: resolved.externalActions,
+      errors: resolved.errors,
+    };
+  }
+
+  private async resolveSchemaCompleteness(
+    schema: SchemaInput,
+  ): Promise<CedarSchemaCompletenessResult> {
+    const resolved = await this.schemas.resolve(schema);
+    if (!resolved.schema) {
+      // describeSchema collapses failures to null; ask the worker's dedicated
+      // operation so Cedar's errors/issues survive.
+      return this.service.schemaCompleteness(schema);
+    }
+    return {
+      success: true,
+      ...(resolved.complete !== undefined ? { complete: resolved.complete } : {}),
+      externalEntityTypes: resolved.externalEntityTypes,
+      externalActions: resolved.externalActions,
+      errors: resolved.errors,
+    };
   }
 
   /**
