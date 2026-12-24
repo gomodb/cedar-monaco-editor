@@ -183,6 +183,29 @@ function missingTail(text: string): BalanceInfo | null {
   };
 }
 
+function innerSemicolonFix(
+  text: string,
+  diagnostics: CedarEditorDiagnostic[],
+): CedarQuickFix | null {
+  for (const diagnostic of diagnostics) {
+    if (!diagnostic.message.includes('unexpected token')) continue;
+    const { start } = diagnosticRange(text, diagnostic);
+    if (start <= 0 || start >= text.length) continue;
+    if (text.slice(0, start).trimEnd().endsWith(';')) continue;
+    const token = /^(?:[A-Za-z_]\w*|[{}()[\]@])/.exec(text.slice(start))?.[0];
+    if (!token) continue;
+    const isDeclarationStart = /^(?:entity|type|action|namespace|permit|forbid|external)$/.test(
+      token,
+    );
+    if (token !== '}' && token !== '@' && !isDeclarationStart) continue;
+    return {
+      title: SEMICOLON_TITLE,
+      edits: [{ start, end: start, text: ';' }],
+    };
+  }
+  return null;
+}
+
 function tailFix(text: string, diagnostics: CedarEditorDiagnostic[]): CedarQuickFix | null {
   const tail = missingTail(text);
   if (!tail) return null;
@@ -233,6 +256,15 @@ export function buildCedarQuickFixes(
     if (seen.has(key)) continue;
     seen.add(key);
     fixes.push(fix);
+  }
+
+  const inner = innerSemicolonFix(text, diagnostics);
+  if (inner) {
+    const key = inner.edits.map((edit) => `${edit.start}:${edit.end}:${edit.text}`).join('|');
+    if (!seen.has(key)) {
+      seen.add(key);
+      fixes.push(inner);
+    }
   }
 
   const eof = tailFix(text, diagnostics);

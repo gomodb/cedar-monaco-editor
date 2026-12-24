@@ -213,6 +213,58 @@ describe('Cedar quick fix candidates', () => {
     expect(applyFix(braceText, braceFixes[0].edits)).toBe('entity User { department: String};');
   });
 
+  it('adds a missing semicolon before a following token or closing brace', () => {
+    const schemaText = 'namespace App { entity User { name: String } }';
+    const innerFixes = buildCedarQuickFixes(schemaText, [
+      diagnostic(
+        schemaText,
+        '}',
+        'failed to parse schema from string: error parsing schema: unexpected token `}`',
+      ),
+    ]);
+    expect(innerFixes).toHaveLength(1);
+    expect(innerFixes[0].title).toBe('Add missing semicolon');
+    expect(applyFix(schemaText, innerFixes[0].edits)).toBe(
+      'namespace App { entity User { name: String ;} }',
+    );
+
+    const externalText = 'entity User { name: String } external entity Team;';
+    const externalFixes = buildCedarQuickFixes(externalText, [
+      diagnostic(
+        externalText,
+        'external',
+        'failed to parse schema from string: error parsing schema: unexpected token `external`',
+      ),
+    ]);
+    expect(externalFixes).toHaveLength(1);
+    expect(applyFix(externalText, externalFixes[0].edits)).toBe(
+      'entity User { name: String } ;external entity Team;',
+    );
+
+    const annotationText = 'entity User { name: String } @doc("x") entity Photo;';
+    const annotationFixes = buildCedarQuickFixes(annotationText, [
+      diagnostic(
+        annotationText,
+        '@doc',
+        'failed to parse schema from string: error parsing schema: unexpected token `@`',
+      ),
+    ]);
+    expect(annotationFixes).toHaveLength(1);
+    expect(applyFix(annotationText, annotationFixes[0].edits)).toBe(
+      'entity User { name: String } ;@doc("x") entity Photo;',
+    );
+
+    const policyText = 'permit(principal, action, resource) permit(principal, action, resource);';
+    const policyFixes = buildCedarQuickFixes(policyText, [
+      diagnostic(
+        policyText,
+        'permit(principal, action, resource);',
+        'failed to parse policies from string: unexpected token `permit`',
+      ),
+    ]);
+    expect(policyFixes.some((fix) => fix.title === 'Add missing semicolon')).toBe(true);
+  });
+
   it('builds JSON closing-delimiter and string fixes', () => {
     const entitiesText = '[{"uid":{"type":"App::User"},"attrs":{"department":"x"}';
     const entitiesDiagnostics = endDiagnostic(
@@ -239,6 +291,39 @@ describe('Cedar quick fix candidates', () => {
     expect(applyFix(backslashText, backslashFixes[0].edits)).toBe('{"note":"trailing\\\\"}');
 
     expect(buildJsonQuickFixes('{"a":1}', [])).toEqual([]);
+  });
+
+  it('builds JSON missing-comma fixes from parser positions', () => {
+    const objectText = '{"a":1 "b":2}';
+    const objectFixes = buildJsonQuickFixes(objectText, [
+      endDiagnostic(
+        objectText,
+        "Expected ',' or '}' after property value in JSON at position 7 (line 1 column 8)",
+      ),
+    ]);
+    expect(objectFixes).toHaveLength(1);
+    expect(objectFixes[0].title).toBe('Insert missing comma');
+    expect(applyFix(objectText, objectFixes[0].edits)).toBe('{"a":1 ,"b":2}');
+
+    const arrayText = '[1 2]';
+    const arrayFixes = buildJsonQuickFixes(arrayText, [
+      endDiagnostic(
+        arrayText,
+        "Expected ',' or ']' after array element in JSON at position 3 (line 1 column 4)",
+      ),
+    ]);
+    expect(arrayFixes).toHaveLength(1);
+    expect(applyFix(arrayText, arrayFixes[0].edits)).toBe('[1 ,2]');
+
+    const firefoxFixes = buildJsonQuickFixes(objectText, [
+      endDiagnostic(
+        objectText,
+        "JSON.parse: expected ',' or '}' after property value in object at line 1 column 8 of the JSON data",
+      ),
+    ]);
+    expect(firefoxFixes).toHaveLength(1);
+    expect(firefoxFixes[0].title).toBe('Insert missing comma');
+    expect(applyFix(objectText, firefoxFixes[0].edits)).toBe('{"a":1 ,"b":2}');
   });
 
   it('does not offer unverified/unclear fixes', () => {

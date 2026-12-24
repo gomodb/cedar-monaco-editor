@@ -166,6 +166,26 @@ test.describe('Cedar schema quick fixes', () => {
     await expect(page.locator('.diagnostics')).toContainText('No issues found.');
   });
 
+  test('adds a missing inner schema semicolon from the code action menu', async ({ page }) => {
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Full Sample with Cedar Schema' }).click();
+    await page.getByRole('button', { name: 'Schema', exact: true }).click();
+    const wrapper = await expectMonacoReady(page);
+    await expect(page.locator('.diagnostics')).toContainText('No issues found.');
+
+    await pasteEditorContent(page, wrapper, 'namespace App { entity User { department: String } }');
+    await expect(page.locator('.diagnostics')).toContainText('unexpected token');
+
+    await page.keyboard.press('Control+.');
+    const widget = page.locator('.action-widget').filter({ hasText: 'Quick Fix' });
+    const action = widget.locator('.monaco-list-row').filter({ hasText: 'Add missing semicolon' });
+    await expect(widget).toBeVisible();
+    await expect(action.first()).toBeVisible();
+    await action.first().click();
+
+    await expect(page.locator('.diagnostics')).toContainText('No issues found.');
+  });
+
   test('closes unfinished schema braces from the code action menu', async ({ page }) => {
     await page.goto('/');
     await page.getByRole('button', { name: 'Full Sample with Cedar Schema' }).click();
@@ -191,6 +211,32 @@ test.describe('Cedar schema quick fixes', () => {
 });
 
 test.describe('Cedar JSON quick fixes', () => {
+  test('inserts a missing JSON comma from the code action menu', async ({ page }) => {
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Schema', exact: true }).click();
+    const wrapper = await expectMonacoReady(page);
+    await expect(page.locator('.diagnostics')).toContainText('No issues found.');
+
+    await pasteEditorContent(
+      page,
+      wrapper,
+      '{"App":{"entityTypes":{"User":{"shape":{"type":"Record","attributes":{}}}} "actions":{}}}',
+    );
+    await expect(page.locator('.diagnostics')).toContainText(/Expected/);
+
+    await page.keyboard.press('Control+.');
+    const widget = page.locator('.action-widget').filter({ hasText: 'Quick Fix' });
+    const action = widget
+      .locator('.monaco-list-row')
+      .filter({ hasText: 'Insert missing comma' })
+      .first();
+    await expect(widget).toBeVisible();
+    await expect(action).toBeVisible();
+    await action.click();
+
+    await expect(page.locator('.diagnostics')).toContainText('No issues found.');
+  });
+
   test('closes a truncated JSON schema from the code action menu', async ({ page }) => {
     await page.goto('/');
     await page.getByRole('button', { name: 'Schema', exact: true }).click();

@@ -2,6 +2,24 @@ import type { CedarEditorDiagnostic } from '../types.js';
 import type { CedarQuickFix } from './cedar-quick-fixes.js';
 
 const JSON_CLOSER_TITLE = 'Insert missing closing characters';
+const JSON_COMMA_TITLE = 'Insert missing comma';
+
+/** Extracts the 0-based error offset from V8 or SpiderMonkey JSON messages. */
+function jsonErrorOffset(text: string, message: string): number | null {
+  const position = /at position (\d+)/i.exec(message);
+  if (position) return Number.parseInt(position[1], 10);
+  const lineColumn = /at line (\d+) column (\d+)/i.exec(message);
+  if (!lineColumn) return null;
+  const targetLine = Number.parseInt(lineColumn[1], 10);
+  const targetColumn = Number.parseInt(lineColumn[2], 10);
+  let offset = 0;
+  for (let line = 1; line < targetLine; line += 1) {
+    const newline = text.indexOf('\n', offset);
+    if (newline === -1) return null;
+    offset = newline + 1;
+  }
+  return Math.min(text.length, offset + Math.max(0, targetColumn - 1));
+}
 
 /**
  * Computes closing quotes/brackets needed to finish a truncated JSON document.
@@ -56,12 +74,25 @@ export function buildJsonQuickFixes(
   diagnostics: CedarEditorDiagnostic[],
 ): CedarQuickFix[] {
   if (diagnostics.length === 0) return [];
+  const fixes: CedarQuickFix[] = [];
+  for (const diagnostic of diagnostics) {
+    if (!/expected ',' or '[}\]]'/i.test(diagnostic.message)) continue;
+    const position = jsonErrorOffset(text, diagnostic.message);
+    if (position === null || !Number.isFinite(position) || position <= 0) continue;
+    if (position >= text.length) continue;
+    if (text.slice(0, position).trimEnd().endsWith(',')) continue;
+    fixes.push({
+      title: JSON_COMMA_TITLE,
+      edits: [{ start: position, end: position, text: ',' }],
+    });
+  }
+
   const suffix = missingJsonTail(text);
-  if (!suffix) return [];
-  return [
-    {
+  if (suffix) {
+    fixes.push({
       title: `${JSON_CLOSER_TITLE} (\`${suffix}\`)`,
       edits: [{ start: text.length, end: text.length, text: suffix }],
-    },
-  ];
+    });
+  }
+  return fixes;
 }
