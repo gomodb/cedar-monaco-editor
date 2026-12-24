@@ -34,6 +34,8 @@ export interface ValidatePolicyRequest {
   id: number;
   content: string;
   schema?: SchemaInput;
+  /** Additional schemas linked with `schema` before validation/completion. */
+  linkedSchemas?: SchemaInput[];
 }
 
 export interface ValidatePolicyResponse {
@@ -72,6 +74,7 @@ export interface ValidateJsonRequest {
   mode: CedarJsonValidateMode;
   content: string;
   schema?: SchemaInput;
+  linkedSchemas?: SchemaInput[];
 }
 
 export interface ValidateJsonResponse {
@@ -84,6 +87,7 @@ export interface DescribeSchemaRequest {
   type: 'describe-schema';
   id: number;
   schema: SchemaInput;
+  linkedSchemas?: SchemaInput[];
 }
 
 export interface DescribeSchemaResponse {

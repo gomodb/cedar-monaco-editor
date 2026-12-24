@@ -27,6 +27,8 @@ export interface CedarQuickFixBinding {
   getService: () => CedarWorkerService | null;
   getSchema: () => SchemaInput | undefined;
   isEnabled: () => boolean;
+  /** Additional schemas linked with the primary schema. */
+  getLinkedSchemas?: () => SchemaInput[] | undefined;
   /** Present for Cedar JSON editor bindings. */
   getJsonMode?: () => CedarJsonEditorMode | null;
 }
@@ -340,6 +342,7 @@ function registerQuickFixProvider(
             : buildCedarQuickFixes(text, state.diagnostics);
         if (candidates.length === 0) return actionList([]);
         const schema = binding.getSchema();
+        const linkedSchemas = binding.getLinkedSchemas?.();
         const jsonMode = language === 'json' ? binding.getJsonMode?.() : undefined;
         if (language === 'json' && !jsonMode) return actionList([]);
         const currentCount = state.diagnostics.length;
@@ -350,11 +353,16 @@ function registerQuickFixProvider(
             if (candidateText === text) return null;
             let diagnostics: CedarEditorDiagnostic[];
             if (language === 'json') {
-              diagnostics = await service.validateJson(jsonMode!, candidateText, schema);
+              diagnostics = await service.validateJson(
+                jsonMode!,
+                candidateText,
+                schema,
+                linkedSchemas,
+              );
             } else if (language === 'cedarschema') {
               diagnostics = await service.validateSchema(candidateText);
             } else {
-              diagnostics = await service.validatePolicy(candidateText, schema);
+              diagnostics = await service.validatePolicy(candidateText, schema, linkedSchemas);
             }
             // A failed/disposed worker fails open with zero diagnostics; never
             // treat that as proof that the candidate fixed the document.

@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useRef } from 'react';
 import { useCedarEditorHandle } from '../hooks/useCedarEditorHandle.js';
 import { useLatest } from '../hooks/useLatest.js';
 import { useStableSchema } from '../hooks/useStableSchema.js';
+import { useStableSchemas } from '../hooks/useStableSchemas.js';
 import { bindCedarQuickFixes } from '../languages/cedar-quick-fixes.js';
 import { bindFormatterToModel } from '../languages/format-provider.js';
 import {
@@ -20,6 +21,8 @@ export interface CedarPolicyEditorProps {
   value: string;
   onChange?: (value: string) => void;
   schema?: SchemaInput;
+  /** Additional schemas linked with `schema` (e.g. definitions for `external` declarations). */
+  linkedSchemas?: SchemaInput[];
   onValidate?: (diagnostics: CedarEditorDiagnostic[]) => void;
   onError?: (error: unknown) => void;
   theme?: string;
@@ -45,6 +48,7 @@ export const CedarPolicyEditor: React.FC<CedarPolicyEditorProps> = ({
   value,
   onChange,
   schema,
+  linkedSchemas,
   onValidate,
   onError,
   theme = 'vs',
@@ -61,8 +65,14 @@ export const CedarPolicyEditor: React.FC<CedarPolicyEditorProps> = ({
 }) => {
   const runtime = useOptionalCedarRuntime();
   const validateImmediate = useCallback(
-    (content: string, schema?: SchemaInput): Promise<CedarEditorDiagnostic[]> =>
-      runtime ? runtime.service.validatePolicy(content, schema) : Promise.resolve([]),
+    (
+      content: string,
+      schema?: SchemaInput,
+      linkedSchemas?: SchemaInput[],
+    ): Promise<CedarEditorDiagnostic[]> =>
+      runtime
+        ? runtime.service.validatePolicy(content, schema, linkedSchemas)
+        : Promise.resolve([]),
     [runtime],
   );
   const validate = useDebouncedValidation(validateImmediate, debounceMs);
@@ -102,18 +112,20 @@ export const CedarPolicyEditor: React.FC<CedarPolicyEditorProps> = ({
   );
 
   const stableSchema = useStableSchema(schema);
+  const stableLinkedSchemas = useStableSchemas(linkedSchemas);
   const schemaIntelligenceRef = useLatest(schemaIntelligence);
   const quickFixesRef = useLatest(quickFixes);
   const readOnlyRef = useLatest(readOnly);
   const runtimeRef = useLatest(runtime);
   const stableSchemaRef = useLatest(stableSchema);
+  const stableLinkedSchemasRef = useLatest(stableLinkedSchemas);
   const diagnosticsRef = useRef<CedarEditorDiagnostic[]>([]);
   const validatedContentRef = useRef('');
 
   const runValidation = useCallback(
     (content: string) => {
       if (!runtime) return;
-      validate(content, stableSchema).then((diagnostics) => {
+      validate(content, stableSchema, stableLinkedSchemas).then((diagnostics) => {
         const currentContent = editorRef.current?.getModel()?.getValue();
         if (currentContent === undefined || currentContent === content) {
           validatedContentRef.current = content;
@@ -122,7 +134,7 @@ export const CedarPolicyEditor: React.FC<CedarPolicyEditorProps> = ({
         setMarkers(diagnostics);
       });
     },
-    [runtime, stableSchema, validate, setMarkers],
+    [runtime, stableSchema, stableLinkedSchemas, validate, setMarkers],
   );
 
   const unbindFormatterRef = useRef<(() => void) | null>(null);
@@ -139,6 +151,7 @@ export const CedarPolicyEditor: React.FC<CedarPolicyEditorProps> = ({
         unbindSchemaRef.current?.();
         unbindSchemaRef.current = bindSchemaIntelligence(model, {
           getSchema: () => stableSchemaRef.current,
+          getLinkedSchemas: () => stableLinkedSchemasRef.current,
           getService: () => runtimeRef.current?.service ?? null,
           isEnabled: () => schemaIntelligenceRef.current,
         });
@@ -151,11 +164,20 @@ export const CedarPolicyEditor: React.FC<CedarPolicyEditorProps> = ({
           }),
           getService: () => runtimeRef.current?.service ?? null,
           getSchema: () => stableSchemaRef.current,
+          getLinkedSchemas: () => stableLinkedSchemasRef.current,
           isEnabled: () => quickFixesRef.current && !readOnlyRef.current,
         });
       }
     },
-    [format, quickFixesRef, readOnlyRef, runtimeRef, schemaIntelligenceRef, stableSchemaRef],
+    [
+      format,
+      quickFixesRef,
+      readOnlyRef,
+      runtimeRef,
+      schemaIntelligenceRef,
+      stableLinkedSchemasRef,
+      stableSchemaRef,
+    ],
   );
 
   useEffect(
@@ -189,7 +211,7 @@ export const CedarPolicyEditor: React.FC<CedarPolicyEditorProps> = ({
     if (!schemaIntelligence) return;
     const model = editorRef.current?.getModel();
     if (model) primeSchemaIntelligence(model);
-  }, [stableSchema, schemaIntelligence]);
+  }, [stableLinkedSchemas, stableSchema, schemaIntelligence]);
 
   return (
     <MonacoEditor

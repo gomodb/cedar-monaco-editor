@@ -21,6 +21,8 @@ export { buildPolicyHover } from './policy-hover.js';
 
 export interface SchemaIntelligenceBinding {
   getSchema: () => SchemaInput | undefined;
+  /** Additional schemas linked with `getSchema` before conversion. */
+  getLinkedSchemas?: () => SchemaInput[] | undefined;
   getService: () => CedarWorkerService | null;
   isEnabled: () => boolean;
   /** Present for JSON editor bindings: which Cedar JSON mode is active. */
@@ -44,19 +46,29 @@ function cacheSchema(key: string, model: CedarSchemaModel): void {
   }
 }
 
-function startSchemaLoad(schema: SchemaInput, service: CedarWorkerService | null): void {
-  const key = schemaInputKey(schema);
+function schemaInputsKey(schemas: SchemaInput[]): string {
+  return schemas.length === 1 ? schemaInputKey(schemas[0]) : JSON.stringify(schemas);
+}
+
+function startSchemaLoad(schemas: SchemaInput[], service: CedarWorkerService | null): void {
+  const key = schemaInputsKey(schemas);
   if (loadingSchemas.has(key) || resolvedSchemas.has(key)) return;
 
   const promise = (async () => {
     try {
-      const local = parseJsonSchemaInput(schema);
-      if (local) {
-        cacheSchema(key, local);
-        return local;
+      if (schemas.length === 1) {
+        const local = parseJsonSchemaInput(schemas[0]);
+        if (local) {
+          cacheSchema(key, local);
+          return local;
+        }
       }
       if (!service) return null;
-      const json = await service.describeSchema(schema);
+      const [primary, ...linkedSchemas] = schemas;
+      const json = await service.describeSchema(
+        primary,
+        linkedSchemas.length > 0 ? linkedSchemas : undefined,
+      );
       if (!json) return null;
       const model = normalizeCedarSchema(json);
       cacheSchema(key, model);
@@ -82,18 +94,21 @@ export function getSchemaModelForBinding(
   if (!binding.isEnabled()) return null;
   const schema = binding.getSchema();
   if (!schema) return null;
+  const schemas = [schema, ...(binding.getLinkedSchemas?.() ?? [])];
 
-  const key = schemaInputKey(schema);
+  const key = schemaInputsKey(schemas);
   const cached = resolvedSchemas.get(key);
   if (cached) return cached;
 
-  const local = parseJsonSchemaInput(schema);
-  if (local) {
-    cacheSchema(key, local);
-    return local;
+  if (schemas.length === 1) {
+    const local = parseJsonSchemaInput(schemas[0]);
+    if (local) {
+      cacheSchema(key, local);
+      return local;
+    }
   }
 
-  startSchemaLoad(schema, binding.getService());
+  startSchemaLoad(schemas, binding.getService());
   return null;
 }
 

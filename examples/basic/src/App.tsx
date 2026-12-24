@@ -114,6 +114,51 @@ const DEFAULT_CONTEXT = JSON.stringify(
   2,
 );
 
+const LINKED_PRIMARY_SCHEMA = JSON.stringify(
+  {
+    App: {
+      entityTypes: {
+        User: { shape: { type: 'Record', attributes: {} } },
+        Folder: { external: true },
+      },
+      actions: {
+        read: {
+          appliesTo: {
+            principalTypes: ['User'],
+            resourceTypes: ['Folder'],
+          },
+        },
+      },
+    },
+  },
+  null,
+  2,
+);
+
+const LINKED_SECONDARY_SCHEMA = JSON.stringify(
+  {
+    App: {
+      entityTypes: {
+        Folder: {
+          shape: {
+            type: 'Record',
+            attributes: { name: { type: 'String' } },
+          },
+        },
+      },
+      actions: {},
+    },
+  },
+  null,
+  2,
+);
+
+const LINKED_POLICY = `permit(
+  principal is App::User,
+  action == App::Action::"read",
+  resource is App::Folder
+) when { resource.name == "docs" };`;
+
 function DiagnosticsPanel({ diagnostics }: { diagnostics: CedarEditorDiagnostic[] }) {
   if (diagnostics.length === 0) {
     return <div className="diagnostics">No issues found.</div>;
@@ -291,7 +336,26 @@ function CedarSchemaPage() {
   );
 }
 
-type Page = 'json-schema' | 'cedar-schema';
+type Page = 'json-schema' | 'cedar-schema' | 'linked';
+
+function LinkedSchemasPage() {
+  const [policy, setPolicy] = useState(LINKED_POLICY);
+  const [diagnostics, setDiagnostics] = useState<CedarEditorDiagnostic[]>([]);
+
+  return (
+    <>
+      <CedarPolicyEditor
+        value={policy}
+        onChange={setPolicy}
+        schema={{ type: 'cedarJson', value: LINKED_PRIMARY_SCHEMA }}
+        linkedSchemas={[{ type: 'cedarJson', value: LINKED_SECONDARY_SCHEMA }]}
+        onValidate={setDiagnostics}
+        height="400px"
+      />
+      <DiagnosticsPanel diagnostics={diagnostics} />
+    </>
+  );
+}
 
 export function App() {
   const [page, setPage] = useState<Page>('json-schema');
@@ -312,9 +376,16 @@ export function App() {
         >
           Full Sample with Cedar Schema
         </button>
+        <button
+          className={page === 'linked' ? 'tab active' : 'tab'}
+          onClick={() => setPage('linked')}
+        >
+          Linked Schemas
+        </button>
       </div>
       {page === 'json-schema' && <JsonSchemaPage />}
       {page === 'cedar-schema' && <CedarSchemaPage />}
+      {page === 'linked' && <LinkedSchemasPage />}
     </div>
   );
 }

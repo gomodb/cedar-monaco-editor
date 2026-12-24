@@ -94,9 +94,19 @@ export class CedarWorkerService {
     });
   }
 
-  async validatePolicy(content: string, schema?: SchemaInput): Promise<CedarEditorDiagnostic[]> {
+  async validatePolicy(
+    content: string,
+    schema?: SchemaInput,
+    linkedSchemas?: SchemaInput[],
+  ): Promise<CedarEditorDiagnostic[]> {
     return this.request<ValidatePolicyResponse, CedarEditorDiagnostic[]>(
-      (id) => ({ type: 'validate-policy', id, content, schema }),
+      (id) => ({
+        type: 'validate-policy',
+        id,
+        content,
+        schema,
+        ...(linkedSchemas && linkedSchemas.length > 0 ? { linkedSchemas } : {}),
+      }),
       'validate-policy-response',
       (response) => response.diagnostics,
       [],
@@ -125,9 +135,17 @@ export class CedarWorkerService {
     mode: CedarJsonEditorMode,
     content: string,
     schema?: SchemaInput,
+    linkedSchemas?: SchemaInput[],
   ): Promise<CedarEditorDiagnostic[]> {
     return this.request<ValidateJsonResponse, CedarEditorDiagnostic[]>(
-      (id) => ({ type: 'validate-json', id, mode, content, schema }),
+      (id) => ({
+        type: 'validate-json',
+        id,
+        mode,
+        content,
+        schema,
+        ...(linkedSchemas && linkedSchemas.length > 0 ? { linkedSchemas } : {}),
+      }),
       'validate-json-response',
       (response) => response.diagnostics,
       [],
@@ -140,9 +158,15 @@ export class CedarWorkerService {
    * schema is invalid or the worker cannot provide it; schema intelligence
    * degrades to keyword-only suggestions in that case.
    */
-  async describeSchema(schema: SchemaInput): Promise<Record<string, unknown> | null> {
+  async describeSchema(
+    schema: SchemaInput,
+    linkedSchemas?: SchemaInput[],
+  ): Promise<Record<string, unknown> | null> {
     if (this.disposed) return null;
-    const key = schemaInputKey(schema);
+    const key =
+      linkedSchemas && linkedSchemas.length > 0
+        ? JSON.stringify([schema, ...linkedSchemas])
+        : schemaInputKey(schema);
     const cached = this.schemaCache.get(key);
     if (cached) {
       this.schemaCache.delete(key);
@@ -151,7 +175,12 @@ export class CedarWorkerService {
     }
 
     const promise = this.request<DescribeSchemaResponse, Record<string, unknown> | null>(
-      (id) => ({ type: 'describe-schema', id, schema }),
+      (id) => ({
+        type: 'describe-schema',
+        id,
+        schema,
+        ...(linkedSchemas && linkedSchemas.length > 0 ? { linkedSchemas } : {}),
+      }),
       'describe-schema-response',
       (response) => response.schema ?? null,
       null,

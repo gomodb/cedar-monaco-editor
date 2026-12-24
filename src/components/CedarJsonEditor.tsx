@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useCedarEditorHandle } from '../hooks/useCedarEditorHandle.js';
 import { useLatest } from '../hooks/useLatest.js';
 import { useStableSchema } from '../hooks/useStableSchema.js';
+import { useStableSchemas } from '../hooks/useStableSchemas.js';
 import { bindCedarQuickFixes } from '../languages/cedar-quick-fixes.js';
 import {
   bindSchemaIntelligence,
@@ -28,6 +29,8 @@ export interface CedarJsonEditorProps {
   onChange?: (value: string) => void;
   mode: CedarJsonEditorMode;
   schema?: SchemaInput;
+  /** Additional schemas linked with `schema` (e.g. definitions for `external` declarations). */
+  linkedSchemas?: SchemaInput[];
   onValidate?: (diagnostics: CedarEditorDiagnostic[]) => void;
   onError?: (error: unknown) => void;
   theme?: string;
@@ -54,6 +57,7 @@ export const CedarJsonEditor: React.FC<CedarJsonEditorProps> = ({
   onChange,
   mode,
   schema,
+  linkedSchemas,
   onValidate,
   onError,
   theme = 'vs',
@@ -74,8 +78,11 @@ export const CedarJsonEditor: React.FC<CedarJsonEditorProps> = ({
       validateMode: CedarJsonEditorMode,
       content: string,
       schema?: SchemaInput,
+      linkedSchemas?: SchemaInput[],
     ): Promise<CedarEditorDiagnostic[]> =>
-      runtime ? runtime.service.validateJson(validateMode, content, schema) : Promise.resolve([]),
+      runtime
+        ? runtime.service.validateJson(validateMode, content, schema, linkedSchemas)
+        : Promise.resolve([]),
     [runtime],
   );
   const validate = useDebouncedValidation(validateImmediate, debounceMs);
@@ -123,11 +130,13 @@ export const CedarJsonEditor: React.FC<CedarJsonEditorProps> = ({
   }, [mode.type, actionType, actionId]);
 
   const stableSchema = useStableSchema(schema);
+  const stableLinkedSchemas = useStableSchemas(linkedSchemas);
   const schemaIntelligenceRef = useLatest(schemaIntelligence);
   const quickFixesRef = useLatest(quickFixes);
   const readOnlyRef = useLatest(readOnly);
   const runtimeRef = useLatest(runtime);
   const stableSchemaRef = useLatest(stableSchema);
+  const stableLinkedSchemasRef = useLatest(stableLinkedSchemas);
   const modeRef = useLatest(mode);
   const diagnosticsRef = useRef<CedarEditorDiagnostic[]>([]);
   const validatedContentRef = useRef('');
@@ -135,7 +144,7 @@ export const CedarJsonEditor: React.FC<CedarJsonEditorProps> = ({
   const runValidation = useCallback(
     (content: string) => {
       if (!runtime) return;
-      validate(validateMode, content, stableSchema).then((diagnostics) => {
+      validate(validateMode, content, stableSchema, stableLinkedSchemas).then((diagnostics) => {
         const currentContent = editorRef.current?.getModel()?.getValue();
         if (currentContent === undefined || currentContent === content) {
           validatedContentRef.current = content;
@@ -144,7 +153,7 @@ export const CedarJsonEditor: React.FC<CedarJsonEditorProps> = ({
         setMarkers(diagnostics);
       });
     },
-    [runtime, stableSchema, validateMode, validate, setMarkers],
+    [runtime, stableSchema, stableLinkedSchemas, validateMode, validate, setMarkers],
   );
 
   const unbindSchemaRef = useRef<(() => void) | null>(null);
@@ -158,6 +167,7 @@ export const CedarJsonEditor: React.FC<CedarJsonEditorProps> = ({
         unbindSchemaRef.current?.();
         unbindSchemaRef.current = bindSchemaIntelligence(model, {
           getSchema: () => stableSchemaRef.current,
+          getLinkedSchemas: () => stableLinkedSchemasRef.current,
           getService: () => runtimeRef.current?.service ?? null,
           isEnabled: () => schemaIntelligenceRef.current,
           getMode: () => modeRef.current,
@@ -171,12 +181,21 @@ export const CedarJsonEditor: React.FC<CedarJsonEditorProps> = ({
           }),
           getService: () => runtimeRef.current?.service ?? null,
           getSchema: () => stableSchemaRef.current,
+          getLinkedSchemas: () => stableLinkedSchemasRef.current,
           isEnabled: () => quickFixesRef.current && !readOnlyRef.current,
           getJsonMode: () => modeRef.current,
         });
       }
     },
-    [modeRef, quickFixesRef, readOnlyRef, runtimeRef, schemaIntelligenceRef, stableSchemaRef],
+    [
+      modeRef,
+      quickFixesRef,
+      readOnlyRef,
+      runtimeRef,
+      schemaIntelligenceRef,
+      stableLinkedSchemasRef,
+      stableSchemaRef,
+    ],
   );
 
   useEffect(
@@ -208,7 +227,7 @@ export const CedarJsonEditor: React.FC<CedarJsonEditorProps> = ({
     if (!schemaIntelligence) return;
     const model = editorRef.current?.getModel();
     if (model) primeSchemaIntelligence(model);
-  }, [stableSchema, schemaIntelligence]);
+  }, [stableLinkedSchemas, stableSchema, schemaIntelligence]);
 
   return (
     <MonacoEditor

@@ -119,6 +119,39 @@ function resolveJsonSchema(schema?: SchemaInput): Schema | undefined {
   return JSON.parse(schema.value);
 }
 
+interface ResolvedSchemaInputs {
+  schema?: Schema;
+  diagnostics?: CedarEditorDiagnostic[];
+}
+
+function linkErrorDiagnostics(errors: Array<{ message: string }>): CedarEditorDiagnostic[] {
+  return firstLineError(errors.map((error) => error.message).join('; '));
+}
+
+function resolveSchemaInputs(
+  inputs: SchemaInput[],
+  resolve: (input: SchemaInput) => Schema | undefined,
+): ResolvedSchemaInputs {
+  const resolved = inputs.map(resolve).filter((schema): schema is Schema => schema !== undefined);
+  if (resolved.length === 0) return {};
+  if (resolved.length === 1) return { schema: resolved[0] };
+  const result = cedarWasm!.linkSchemas({ schemas: resolved });
+  return result.type === 'failure'
+    ? { diagnostics: linkErrorDiagnostics(result.errors) }
+    : { schema: result.json };
+}
+
+const schemaInputs = (schema?: SchemaInput, linkedSchemas?: SchemaInput[]): SchemaInput[] => [
+  ...(schema ? [schema] : []),
+  ...(linkedSchemas ?? []),
+];
+
+const resolvePolicySchemas = (schema?: SchemaInput, linkedSchemas?: SchemaInput[]) =>
+  resolveSchemaInputs(schemaInputs(schema, linkedSchemas), resolvePolicySchema);
+
+const resolveJsonSchemas = (schema?: SchemaInput, linkedSchemas?: SchemaInput[]) =>
+  resolveSchemaInputs(schemaInputs(schema, linkedSchemas), resolveJsonSchema);
+
 function handlePolicyValidate(msg: ValidatePolicyRequest): ValidatePolicyResponse {
   if (!cedarWasm) {
     return {
@@ -137,9 +170,16 @@ function handlePolicyValidate(msg: ValidatePolicyRequest): ValidatePolicyRespons
       };
     }
 
-    if (msg.schema) {
+    if (msg.schema || (msg.linkedSchemas && msg.linkedSchemas.length > 0)) {
+      const resolved = resolvePolicySchemas(msg.schema, msg.linkedSchemas);
+      if (resolved.diagnostics) {
+        return { type: 'validate-policy-response', id: msg.id, diagnostics: resolved.diagnostics };
+      }
+      if (!resolved.schema) {
+        return { type: 'validate-policy-response', id: msg.id, diagnostics: [] };
+      }
       const valResult = cedarWasm.validate({
-        schema: resolvePolicySchema(msg.schema) as Schema,
+        schema: resolved.schema,
         policies: { staticPolicies: msg.content },
       });
       if (valResult.type === 'failure') {
@@ -246,9 +286,15 @@ function validateJsonSchema(content: string): CedarEditorDiagnostic[] {
   return result.type === 'success' ? [] : convertErrors(result.errors, content);
 }
 
-function validateJsonEntities(content: string, schema?: SchemaInput): CedarEditorDiagnostic[] {
+function validateJsonEntities(
+  content: string,
+  schema?: SchemaInput,
+  linkedSchemas?: SchemaInput[],
+): CedarEditorDiagnostic[] {
   const entities = JSON.parse(content);
-  const result = cedarWasm!.checkParseEntities({ entities, schema: resolveJsonSchema(schema) });
+  const resolved = resolveJsonSchemas(schema, linkedSchemas);
+  if (resolved.diagnostics) return resolved.diagnostics;
+  const result = cedarWasm!.checkParseEntities({ entities, schema: resolved.schema });
   return result.type === 'success' ? [] : convertErrors(result.errors, content);
 }
 
@@ -256,12 +302,15 @@ function validateJsonContext(
   content: string,
   schema?: SchemaInput,
   action?: { type: string; id: string },
+  linkedSchemas?: SchemaInput[],
 ): CedarEditorDiagnostic[] {
   const context = JSON.parse(content);
   const actionUid = action ? { __entity: action } : undefined;
+  const resolved = resolveJsonSchemas(schema, linkedSchemas);
+  if (resolved.diagnostics) return resolved.diagnostics;
   const result = cedarWasm!.checkParseContext({
     context,
-    schema: resolveJsonSchema(schema),
+    schema: resolved.schema,
     action: actionUid,
   });
   return result.type === 'success' ? [] : convertErrors(result.errors, content);
@@ -281,7 +330,7 @@ function handleJsonValidate(msg: ValidateJsonRequest): ValidateJsonResponse {
         diagnostics = validateJsonSchema(msg.content);
         break;
       case 'entities':
-        diagnostics = validateJsonEntities(msg.content, msg.schema);
+        diagnostics = validateJsonEntities(msg.content, msg.schema, msg.linkedSchemas);
         break;
       case 'context':
         {
@@ -289,7 +338,7 @@ function handleJsonValidate(msg: ValidateJsonRequest): ValidateJsonResponse {
             'actionType' in msg.mode.action
               ? { type: msg.mode.action.actionType, id: msg.mode.action.id }
               : msg.mode.action;
-          diagnostics = validateJsonContext(msg.content, msg.schema, action);
+          diagnostics = validateJsonContext(msg.content, msg.schema, action, msg.linkedSchemas);
         }
         break;
     }
@@ -308,15 +357,22 @@ function handleDescribeSchema(msg: DescribeSchemaRequest): DescribeSchemaRespons
     };
   }
   try {
-    const schema = resolvePolicySchema(msg.schema);
-    if (!schema) {
+    const resolved = resolvePolicySchemas(msg.schema, msg.linkedSchemas);
+    if (resolved.diagnostics) {
+      return {
+        type: 'describe-schema-response',
+        id: msg.id,
+        error: resolved.diagnostics.map((diagnostic) => diagnostic.message).join('; '),
+      };
+    }
+    if (!resolved.schema) {
       return {
         type: 'describe-schema-response',
         id: msg.id,
         error: 'No schema provided',
       };
     }
-    const result = cedarWasm.schemaToJson(schema);
+    const result = cedarWasm.schemaToJson(resolved.schema);
     if (result.type === 'success') {
       return {
         type: 'describe-schema-response',

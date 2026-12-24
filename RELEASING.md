@@ -10,7 +10,7 @@ This repository is a community fork of [`cedar-policy/cedar-monaco-editor`](http
 
 **0.6.0 is the current published release.** It was published via the existing trusted-publishing workflow described below (GitHub Release `v0.6.0`, target `main`), with no changes to `.github/workflows/publish.yml`. The 0.6.0 release facts are historical: package tarball 35 files, 74 unit tests, library 68.43 kB (17.90 kB gzip), example bundle 13 files / 9.48 MiB / 2.81 MiB, and 27 Playwright tests. `pnpm check:package` passes with 0.6.0.
 
-The next release is the unreleased schema-intelligence follow-up on `main`, including namespace/root resolution, explicit action `memberOf` review fixes, enum EID completion, external declaration awareness, Cedar schema and JSON structural quick fixes, JSON schema-mode name/action-id inference, async worker-backed Cedar schema-symbol hover, policy tag methods/hover, and schema `tags` type completion (current `package.json`/`VERSION` remain 0.6.0 until the version bump). It has 86 unit tests and 32 Playwright tests (24 dev, 2 framework, 2 Chromium production, 4 cross-browser), and its `pnpm pack` tarball contains **43 files** (0.6.0 shipped 35); publish it as the next GitHub Release using the same trusted-publishing workflow.
+The next release is the unreleased schema-intelligence follow-up on `main`, including namespace/root resolution, explicit action `memberOf` review fixes, enum EID completion, external declaration awareness and linked-schema resolution via `linkedSchemas`, Cedar schema and JSON structural quick fixes, JSON schema-mode name/action-id inference, async worker-backed Cedar schema-symbol hover, policy tag methods/hover, and schema `tags` type completion (current `package.json`/`VERSION` remain 0.6.0 until the version bump). It has 86 unit tests and 33 Playwright tests (25 dev, 2 framework, 2 Chromium production, 4 cross-browser), and its `pnpm pack` tarball contains **44 files** (0.6.0 shipped 35); publish it as the next GitHub Release using the same trusted-publishing workflow.
 
 ## How publishing is wired up
 
@@ -22,7 +22,7 @@ The next release is the unreleased schema-intelligence follow-up on `main`, incl
 - `publishConfig` in `package.json` pins `access: public`, `registry: https://registry.npmjs.org/`, and `provenance: true`, so every workflow publish is public and carries an [npm provenance attestation](https://docs.npmjs.com/generating-provenance-statements) linking the tarball back to the exact workflow run that built it.
 - The workflow triggers on GitHub Release `published` events only — pushing a tag alone does not publish. A job-level guard (`github.repository == 'gomodb/cedar-monaco-editor'`) prevents forks from publishing, and the job has a 15-minute timeout.
 - Workflow steps: `actions/checkout@v7`, `pnpm/setup@v3` (installs Node 24 and pnpm, caches the pnpm store keyed on `pnpm-lock.yaml`), `pnpm install --frozen-lockfile`, `pnpm test`, `pnpm lint`, `pnpm build`, `pnpm check:package`, `pnpm check:publint`, `pnpm check:types`, `pnpm check:consumer`, and `pnpm publish --no-git-checks`.
-- The package `files` list includes `dist`, `README.md`, `CHANGELOG.md`, `LICENSE`, and `NOTICE`. The next-release tarball from `pnpm pack` contains 43 files; 0.6.0 shipped 35 files.
+- The package `files` list includes `dist`, `README.md`, `CHANGELOG.md`, `LICENSE`, and `NOTICE`. The next-release tarball from `pnpm pack` contains 44 files; 0.6.0 shipped 35 files.
 
 ## First publish bootstrap
 
@@ -106,7 +106,7 @@ If a placeholder is undesirable, you can publish the real version once, then pub
 
    - The expected version and `latest` dist-tag are reported.
    - The npm page and provenance attestation are present at https://www.npmjs.com/package/@gomodb/cedar-monaco-editor.
-   - `NOTICE`, `LICENSE`, `README.md`, `CHANGELOG.md`, and `dist` are present in the published tarball (43 files for the next release; 0.6.0 shipped 35).
+   - `NOTICE`, `LICENSE`, `README.md`, `CHANGELOG.md`, and `dist` are present in the published tarball (44 files for the next release; 0.6.0 shipped 35).
 
 ## Tag convention
 
