@@ -10,6 +10,7 @@ import type {
   JsonParseIssue,
   JsonPropertyNode,
   JsonStringNode,
+  JsonTrailingComment,
   TextSpan,
 } from './types.js';
 
@@ -55,6 +56,7 @@ class JsonParser {
   private readonly text: string;
   private readonly tokens: JsonToken[];
   private readonly issues: JsonParseIssue[];
+  private readonly trailingComment?: JsonTrailingComment;
   private index = 0;
   private depth = 0;
 
@@ -63,6 +65,7 @@ class JsonParser {
     this.text = text;
     this.tokens = lexed.tokens;
     this.issues = lexed.issues;
+    this.trailingComment = lexed.trailingComment;
   }
 
   parseDocument(): JsonDocument {
@@ -102,7 +105,12 @@ class JsonParser {
     this.issues.sort(
       (left, right) => left.span.start - right.span.start || left.span.end - right.span.end,
     );
-    return { text: this.text, root, errors: this.issues };
+    return {
+      text: this.text,
+      root,
+      errors: this.issues,
+      ...(this.trailingComment ? { trailingComment: this.trailingComment } : {}),
+    };
   }
 
   private peek(): JsonToken {

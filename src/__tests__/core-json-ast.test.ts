@@ -664,6 +664,18 @@ describe('parseJsonDocument: tolerant recovery', () => {
         span: { start: commentText.indexOf('/*'), end: commentText.length },
       },
     ]);
+    expect(commentDoc.trailingComment).toEqual({
+      kind: 'block',
+      start: commentText.indexOf('/*'),
+    });
+
+    const lineCommentText = '["x" // comment';
+    expect(parseJsonDocument(lineCommentText).trailingComment).toEqual({
+      kind: 'line',
+      start: lineCommentText.indexOf('//'),
+    });
+    expect(parseJsonDocument('["x" // comment\n').trailingComment).toBeUndefined();
+    expect(parseJsonDocument('["x" /* comment */').trailingComment).toBeUndefined();
   });
 
   it('never throws and clamps offsets for malformed input', () => {

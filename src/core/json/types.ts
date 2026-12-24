@@ -18,6 +18,13 @@ export interface JsonParseIssue {
   span: TextSpan;
 }
 
+/** A line comment running to EOF or an unclosed block comment ending at EOF. */
+export interface JsonTrailingComment {
+  kind: 'line' | 'block';
+  /** Offset of the comment opener (`//` or `/*`). */
+  start: number;
+}
+
 export type JsonNode =
   | JsonObjectNode
   | JsonArrayNode
@@ -96,6 +103,8 @@ export interface JsonDocument {
   root: JsonNode | null;
   /** Recovered issues sorted by span start (then end). Comments are trivia; unclosed ones are errors. */
   errors: JsonParseIssue[];
+  /** Set when the input ends inside a line comment or an unclosed block comment. */
+  trailingComment?: JsonTrailingComment;
 }
 
 /**

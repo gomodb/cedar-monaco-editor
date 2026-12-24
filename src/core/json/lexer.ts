@@ -1,5 +1,5 @@
 import { JSON_ISSUE_MESSAGES as M } from './messages.js';
-import type { JsonParseIssue, TextSpan } from './types.js';
+import type { JsonParseIssue, JsonTrailingComment, TextSpan } from './types.js';
 
 /**
  * Internal tolerant JSON lexer. It never throws: malformed strings, numbers,
@@ -37,6 +37,7 @@ export interface JsonToken {
 export interface JsonLexResult {
   tokens: JsonToken[];
   issues: JsonParseIssue[];
+  trailingComment?: JsonTrailingComment;
 }
 
 const NUMBER_PATTERN = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/;
@@ -191,6 +192,7 @@ export function tokenizeJson(text: string): JsonLexResult {
   const issues: JsonParseIssue[] = [];
   const length = text.length;
   let index = 0;
+  let trailingComment: JsonTrailingComment | undefined;
 
   while (index < length) {
     const char = text[index];
@@ -199,14 +201,18 @@ export function tokenizeJson(text: string): JsonLexResult {
       continue;
     }
     if (char === '/' && text[index + 1] === '/') {
+      const start = index;
       index += 2;
       while (index < length && text[index] !== '\n' && text[index] !== '\r') index += 1;
+      if (index >= length) trailingComment = { kind: 'line', start };
       continue;
     }
     if (char === '/' && text[index + 1] === '*') {
+      const start = index;
       const close = text.indexOf('*/', index + 2);
       if (close === -1) {
         issues.push({ message: M.unclosedComment, span: { start: index, end: length } });
+        trailingComment = { kind: 'block', start };
         index = length;
         continue;
       }
@@ -270,5 +276,5 @@ export function tokenizeJson(text: string): JsonLexResult {
   }
 
   tokens.push({ type: 'eof', span: { start: length, end: length }, raw: '' });
-  return { tokens, issues };
+  return { tokens, issues, ...(trailingComment ? { trailingComment } : {}) };
 }

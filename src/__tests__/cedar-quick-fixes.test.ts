@@ -323,6 +323,37 @@ describe('Cedar quick fix candidates', () => {
     expect(reverseMismatchFixes).toHaveLength(1);
     expect(applyFix(reverseMismatchText, reverseMismatchFixes[0].edits)).toBe('[{"a":1}]');
 
+    // Root-level stray closers are replaced/removed instead of being left
+    // after the inserted closers.
+    const rootStrayText = '[[1}';
+    const rootStrayFixes = buildJsonQuickFixes(rootStrayText, [
+      endDiagnostic(rootStrayText, "Unexpected token '}'"),
+    ]);
+    expect(rootStrayFixes).toHaveLength(1);
+    expect(rootStrayFixes[0].title).toContain('Repair mismatched closing characters');
+    expect(applyFix(rootStrayText, rootStrayFixes[0].edits)).toBe('[[1]]');
+    expect(() => JSON.parse(applyFix(rootStrayText, rootStrayFixes[0].edits))).not.toThrow();
+
+    const rootStraySimpleText = '[1}';
+    const rootStraySimpleFixes = buildJsonQuickFixes(rootStraySimpleText, [
+      endDiagnostic(rootStraySimpleText, "Unexpected token '}'"),
+    ]);
+    expect(applyFix(rootStraySimpleText, rootStraySimpleFixes[0].edits)).toBe('[1]');
+
+    const rootObjectStrayText = '{"a":1]';
+    const rootObjectStrayFixes = buildJsonQuickFixes(rootObjectStrayText, [
+      endDiagnostic(rootObjectStrayText, "Unexpected token ']'"),
+    ]);
+    expect(applyFix(rootObjectStrayText, rootObjectStrayFixes[0].edits)).toBe('{"a":1}');
+
+    const extraStrayText = '[1]]';
+    const extraStrayFixes = buildJsonQuickFixes(extraStrayText, [
+      endDiagnostic(extraStrayText, "Unexpected token ']'"),
+    ]);
+    expect(extraStrayFixes).toHaveLength(1);
+    expect(extraStrayFixes[0].title).toContain('Remove stray closing character');
+    expect(applyFix(extraStrayText, extraStrayFixes[0].edits)).toBe('[1]');
+
     // Brackets inside a line comment are not container structure (the old
     // delimiter scanner would pop the array on `]` inside the comment).
     const commentText = '["x" // ]\n';
@@ -330,6 +361,44 @@ describe('Cedar quick fix candidates', () => {
       endDiagnostic(commentText, 'Unexpected end of JSON input'),
     ]);
     expect(applyFix(commentText, commentFixes[0].edits)).toBe('["x" // ]\n]');
+
+    // EOF closers must not land inside a trailing line/block comment.
+    const lineCommentText = '["x" // comment';
+    const lineCommentFixes = buildJsonQuickFixes(lineCommentText, [
+      endDiagnostic(lineCommentText, 'Unexpected end of JSON input'),
+    ]);
+    expect(lineCommentFixes).toHaveLength(2);
+    expect(lineCommentFixes[0].title).toContain('Insert missing closing characters');
+    expect(applyFix(lineCommentText, lineCommentFixes[0].edits)).toBe('["x" // comment\n]');
+    expect(lineCommentFixes[1].title).toContain('Remove trailing comment');
+    expect(applyFix(lineCommentText, lineCommentFixes[1].edits)).toBe('["x" ]');
+    expect(() => JSON.parse(applyFix(lineCommentText, lineCommentFixes[1].edits))).not.toThrow();
+
+    const blockCommentText = '{"a":1 /* comment';
+    const blockCommentFixes = buildJsonQuickFixes(blockCommentText, [
+      endDiagnostic(blockCommentText, 'Unexpected end of JSON input'),
+    ]);
+    expect(blockCommentFixes).toHaveLength(2);
+    expect(applyFix(blockCommentText, blockCommentFixes[0].edits)).toBe('{"a":1 /* comment*/}');
+    expect(applyFix(blockCommentText, blockCommentFixes[1].edits)).toBe('{"a":1 }');
+    expect(() => JSON.parse(applyFix(blockCommentText, blockCommentFixes[1].edits))).not.toThrow();
+
+    const rootStrayCommentText = '[[1} // comment';
+    const rootStrayCommentFixes = buildJsonQuickFixes(rootStrayCommentText, [
+      endDiagnostic(rootStrayCommentText, "Unexpected token '}'"),
+    ]);
+    expect(rootStrayCommentFixes).toHaveLength(2);
+    expect(applyFix(rootStrayCommentText, rootStrayCommentFixes[0].edits)).toBe('[[1]] // comment');
+    expect(applyFix(rootStrayCommentText, rootStrayCommentFixes[1].edits)).toBe('[[1]] ');
+
+    const trailingLineText = '{"a":1} // comment';
+    const trailingLineFixes = buildJsonQuickFixes(trailingLineText, [
+      endDiagnostic(trailingLineText, "Unexpected token '/'"),
+    ]);
+    expect(trailingLineFixes).toHaveLength(1);
+    expect(trailingLineFixes[0].title).toBe('Remove trailing comment');
+    expect(applyFix(trailingLineText, trailingLineFixes[0].edits)).toBe('{"a":1} ');
+    expect(() => JSON.parse(applyFix(trailingLineText, trailingLineFixes[0].edits))).not.toThrow();
   });
 
   it('builds JSON missing-comma fixes from parser positions', () => {
