@@ -293,6 +293,35 @@ describe('Cedar quick fix candidates', () => {
     expect(buildJsonQuickFixes('{"a":1}', [])).toEqual([]);
   });
 
+  it('derives truncated JSON closers from AST unclosed containers', () => {
+    const arrayText = '[{"a":1';
+    const arrayFixes = buildJsonQuickFixes(arrayText, [
+      endDiagnostic(arrayText, 'Unexpected end of JSON input'),
+    ]);
+    expect(applyFix(arrayText, arrayFixes[0].edits)).toBe('[{"a":1}]');
+
+    const objectText = '{"a":[1';
+    const objectFixes = buildJsonQuickFixes(objectText, [
+      endDiagnostic(objectText, 'Unexpected end of JSON input'),
+    ]);
+    expect(applyFix(objectText, objectFixes[0].edits)).toBe('{"a":[1]}');
+
+    // A mismatched closer implicitly closed the array; appending at EOF cannot
+    // repair it, so no invalid closer candidate is offered.
+    const mismatchText = '{"a":[1}';
+    expect(
+      buildJsonQuickFixes(mismatchText, [endDiagnostic(mismatchText, 'Unexpected token }')]),
+    ).toEqual([]);
+
+    // Brackets inside a line comment are not container structure (the old
+    // delimiter scanner would pop the array on `]` inside the comment).
+    const commentText = '["x" // ]\n';
+    const commentFixes = buildJsonQuickFixes(commentText, [
+      endDiagnostic(commentText, 'Unexpected end of JSON input'),
+    ]);
+    expect(applyFix(commentText, commentFixes[0].edits)).toBe('["x" // ]\n]');
+  });
+
   it('builds JSON missing-comma fixes from parser positions', () => {
     const objectText = '{"a":1 "b":2}';
     const objectFixes = buildJsonQuickFixes(objectText, [

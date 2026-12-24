@@ -1,4 +1,4 @@
-import { parseJsonDocument } from '../core/json/index.js';
+import { JSON_ISSUE_MESSAGES, type JsonDocument, parseJsonDocument } from '../core/json/index.js';
 import type { CedarEditorDiagnostic } from '../types.js';
 import type { CedarQuickFix } from './cedar-quick-fixes.js';
 
@@ -6,47 +6,42 @@ const JSON_CLOSER_TITLE = 'Insert missing closing characters';
 const JSON_COMMA_TITLE = 'Insert missing comma';
 
 /**
- * Computes closing quotes/brackets needed to finish a truncated JSON document.
- * Returns null when the delimiters are balanced (including unterminated strings
- * handled below).
+ * Computes closing quotes/brackets needed to finish a truncated JSON document
+ * from tolerant AST unclosed-container/string errors. Containers that were
+ * implicitly closed by a mismatched closer are not at EOF and are not part of
+ * the append-at-EOF suffix.
  */
-function missingJsonTail(text: string): string | null {
-  const stack: string[] = [];
-  let inString = false;
-  for (let index = 0; index < text.length; index += 1) {
-    const char = text[index];
-    if (inString) {
-      if (char === '\\') {
-        index += 1;
-        continue;
-      }
-      if (char === '"') inString = false;
-      continue;
-    }
-    if (char === '"') {
-      inString = true;
-    } else if (char === '{') {
-      stack.push('}');
-    } else if (char === '[') {
-      stack.push(']');
-    } else if (char === '}' || char === ']') {
-      if (stack[stack.length - 1] === char) stack.pop();
-    }
-  }
-
-  let suffix = '';
-  if (inString) {
+function missingJsonTail(document: JsonDocument): string | null {
+  const suffixParts: string[] = [];
+  // `Unclosed string` is only emitted by the lexer after scanning to end of
+  // input; the EOF guard below is meaningful only for container errors, which
+  // can end at an earlier mismatched closer.
+  const hasUnclosedString = document.errors.some(
+    (issue) => issue.message === JSON_ISSUE_MESSAGES.unclosedString,
+  );
+  if (hasUnclosedString) {
     let trailingBackslashes = 0;
-    for (let index = text.length - 1; index >= 0 && text[index] === '\\'; index -= 1) {
+    for (
+      let index = document.text.length - 1;
+      index >= 0 && document.text[index] === '\\';
+      index -= 1
+    ) {
       trailingBackslashes += 1;
     }
     // A lone trailing backslash must be escaped before the closing quote.
-    suffix += trailingBackslashes % 2 === 1 ? '\\"' : '"';
+    suffixParts.push(trailingBackslashes % 2 === 1 ? '\\"' : '"');
   }
-  for (let index = stack.length - 1; index >= 0; index -= 1) {
-    suffix += stack[index];
-  }
-  return suffix.length > 0 ? suffix : null;
+  const closers = document.errors
+    .filter(
+      (issue) =>
+        issue.span.end === document.text.length &&
+        (issue.message === JSON_ISSUE_MESSAGES.unclosedObject ||
+          issue.message === JSON_ISSUE_MESSAGES.unclosedArray),
+    )
+    .sort((a, b) => b.span.start - a.span.start)
+    .map((issue) => (issue.message === JSON_ISSUE_MESSAGES.unclosedObject ? '}' : ']'));
+  suffixParts.push(...closers);
+  return suffixParts.length > 0 ? suffixParts.join('') : null;
 }
 
 /**
@@ -63,8 +58,8 @@ export function buildJsonQuickFixes(
   const document = parseJsonDocument(text);
   for (const issue of document.errors) {
     if (
-      issue.message !== 'Expected comma or closing brace' &&
-      issue.message !== 'Expected comma or closing bracket'
+      issue.message !== JSON_ISSUE_MESSAGES.expectedCommaOrClosingBrace &&
+      issue.message !== JSON_ISSUE_MESSAGES.expectedCommaOrClosingBracket
     ) {
       continue;
     }
@@ -78,7 +73,7 @@ export function buildJsonQuickFixes(
     });
   }
 
-  const suffix = missingJsonTail(text);
+  const suffix = missingJsonTail(document);
   if (suffix) {
     fixes.push({
       title: `${JSON_CLOSER_TITLE} (\`${suffix}\`)`,

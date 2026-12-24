@@ -1,4 +1,5 @@
 import { type JsonToken, tokenizeJson } from './lexer.js';
+import { JSON_ISSUE_MESSAGES as M } from './messages.js';
 import { openContainers } from './meta.js';
 import type {
   JsonArrayNode,
@@ -71,7 +72,7 @@ class JsonParser {
       const token = this.peek();
       if (leadingStart === null) leadingStart = token.span.start;
       leadingEnd = token.span.end;
-      this.issue(`Unexpected token ${describeToken(token)}`, token.span);
+      this.issue(`${M.unexpectedToken} ${describeToken(token)}`, token.span);
       this.advance();
     }
 
@@ -82,7 +83,7 @@ class JsonParser {
       root = {
         kind: 'error',
         span: { start: leadingStart, end: leadingEnd },
-        message: 'Unexpected token',
+        message: M.unexpectedToken,
       };
     }
 
@@ -91,9 +92,9 @@ class JsonParser {
       if (isValueStart(token)) {
         const start = token.span.start;
         const discarded = this.parseValue();
-        this.issue('Unexpected token after root value', { start, end: discarded.span.end });
+        this.issue(M.unexpectedTokenAfterRootValue, { start, end: discarded.span.end });
       } else {
-        this.issue(`Unexpected token ${describeToken(token)}`, token.span);
+        this.issue(`${M.unexpectedToken} ${describeToken(token)}`, token.span);
         this.advance();
       }
     }
@@ -174,9 +175,9 @@ class JsonParser {
   private parseErrorValue(): JsonErrorNode {
     const token = this.peek();
     if (token.type === 'eof') {
-      return { kind: 'error', span: token.span, message: 'Unexpected end of input' };
+      return { kind: 'error', span: token.span, message: M.unexpectedEndOfInput };
     }
-    const message = `Unexpected token ${describeToken(token)}`;
+    const message = `${M.unexpectedToken} ${describeToken(token)}`;
     this.issue(message, token.span);
     this.advance();
     return { kind: 'error', span: token.span, message };
@@ -219,7 +220,7 @@ class JsonParser {
         break;
       }
       if (token.type === 'rbrace') {
-        if (trailingComma) this.issue('Trailing comma is not allowed', trailingComma.span);
+        if (trailingComma) this.issue(M.trailingComma, trailingComma.span);
         end = token.span.end;
         this.advance();
         break;
@@ -232,7 +233,7 @@ class JsonParser {
 
       if (expectKey) {
         if (token.type !== 'string') {
-          this.issue('Expected property name', token.span);
+          this.issue(M.expectedPropertyName, token.span);
           this.advance();
           trailingComma = null;
           continue;
@@ -250,11 +251,11 @@ class JsonParser {
         continue;
       }
       if (token.type === 'string') {
-        this.issue('Expected comma or closing brace', token.span);
+        this.issue(M.expectedCommaOrClosingBrace, token.span);
         expectKey = true;
         continue;
       }
-      this.issue('Expected comma or closing brace', token.span);
+      this.issue(M.expectedCommaOrClosingBrace, token.span);
       this.skipStrayValue();
     }
 
@@ -264,7 +265,7 @@ class JsonParser {
       properties,
     };
     if (unclosed) {
-      this.issue('Unclosed object', { start: open.span.start, end });
+      this.issue(M.unclosedObject, { start: open.span.start, end });
       openContainers.add(node);
     }
     return node;
@@ -293,9 +294,9 @@ class JsonParser {
     } else if (next.type === 'eof') {
       // Incomplete property: the object reports the unclosed range.
     } else if (next.type === 'rbrace' || next.type === 'rbracket' || next.type === 'comma') {
-      this.issue('Expected colon', next.span);
+      this.issue(M.expectedColon, next.span);
     } else {
-      this.issue('Expected colon', next.span);
+      this.issue(M.expectedColon, next.span);
       if (isValueStart(next)) value = this.parseValue();
     }
 
@@ -315,7 +316,7 @@ class JsonParser {
     const token = this.peek();
     if (token.type === 'eof') return null;
     if (token.type === 'comma' || token.type === 'rbrace' || token.type === 'rbracket') {
-      this.issue('Expected value', token.span);
+      this.issue(M.expectedValue, token.span);
       return null;
     }
     return this.parseValue();
@@ -336,7 +337,7 @@ class JsonParser {
         break;
       }
       if (token.type === 'rbracket') {
-        if (trailingComma) this.issue('Trailing comma is not allowed', trailingComma.span);
+        if (trailingComma) this.issue(M.trailingComma, trailingComma.span);
         end = token.span.end;
         this.advance();
         break;
@@ -349,7 +350,7 @@ class JsonParser {
 
       if (expectValue) {
         if (token.type === 'comma') {
-          this.issue('Expected value', token.span);
+          this.issue(M.expectedValue, token.span);
           this.advance();
           trailingComma = null;
           continue;
@@ -367,11 +368,11 @@ class JsonParser {
         continue;
       }
       if (isValueStart(token)) {
-        this.issue('Expected comma or closing bracket', token.span);
+        this.issue(M.expectedCommaOrClosingBracket, token.span);
         expectValue = true;
         continue;
       }
-      this.issue('Expected comma or closing bracket', token.span);
+      this.issue(M.expectedCommaOrClosingBracket, token.span);
       this.advance();
     }
 
@@ -381,7 +382,7 @@ class JsonParser {
       items,
     };
     if (unclosed) {
-      this.issue('Unclosed array', { start: open.span.start, end });
+      this.issue(M.unclosedArray, { start: open.span.start, end });
       openContainers.add(node);
     }
     return node;

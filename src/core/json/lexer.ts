@@ -1,3 +1,4 @@
+import { JSON_ISSUE_MESSAGES as M } from './messages.js';
 import type { JsonParseIssue, TextSpan } from './types.js';
 
 /**
@@ -101,7 +102,7 @@ function decodeEscape(
         };
       }
       issues.push({
-        message: 'Invalid unicode escape sequence',
+        message: M.invalidUnicodeEscapeSequence,
         span: { start: index, end: Math.min(length, index + 6) },
       });
       // Keep the `u` and following characters as literal content so partial
@@ -110,7 +111,7 @@ function decodeEscape(
     }
     default:
       issues.push({
-        message: 'Invalid escape sequence',
+        message: M.invalidEscapeSequence,
         span: { start: index, end: Math.min(length, index + 2) },
       });
       return { value: `${value}${next}`, nextIndex: index + 2 };
@@ -137,7 +138,7 @@ function scanStringToken(text: string, start: number, issues: JsonParseIssue[]):
     }
     if (char.charCodeAt(0) < 0x20) {
       issues.push({
-        message: 'Unescaped control character in string',
+        message: M.unescapedControlCharacter,
         span: { start: index, end: index + 1 },
       });
     }
@@ -145,7 +146,7 @@ function scanStringToken(text: string, start: number, issues: JsonParseIssue[]):
     index += 1;
   }
   if (!terminated) {
-    issues.push({ message: 'Unclosed string', span: { start, end: index } });
+    issues.push({ message: M.unclosedString, span: { start, end: index } });
   }
   return {
     type: 'string',
@@ -172,11 +173,11 @@ function scanNumberToken(text: string, start: number, issues: JsonParseIssue[]):
   const raw = text.slice(start, index);
   let numberValue: number | null = null;
   if (!NUMBER_PATTERN.test(raw)) {
-    issues.push({ message: 'Invalid number', span: { start, end: index } });
+    issues.push({ message: M.invalidNumber, span: { start, end: index } });
   } else {
     const parsed = Number(raw);
     if (Number.isFinite(parsed)) numberValue = parsed;
-    else issues.push({ message: 'Number out of range', span: { start, end: index } });
+    else issues.push({ message: M.numberOutOfRange, span: { start, end: index } });
   }
   return { type: 'number', span: { start, end: index }, raw, numberValue };
 }
@@ -205,7 +206,7 @@ export function tokenizeJson(text: string): JsonLexResult {
     if (char === '/' && text[index + 1] === '*') {
       const close = text.indexOf('*/', index + 2);
       if (close === -1) {
-        issues.push({ message: 'Unclosed comment', span: { start: index, end: length } });
+        issues.push({ message: M.unclosedComment, span: { start: index, end: length } });
         index = length;
         continue;
       }
