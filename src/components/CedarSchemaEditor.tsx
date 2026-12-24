@@ -58,8 +58,8 @@ export const CedarSchemaEditor: React.FC<CedarSchemaEditorProps> = ({
 }) => {
   const runtime = useOptionalCedarRuntime();
   const validateImmediate = useCallback(
-    (content: string): Promise<CedarEditorDiagnostic[]> =>
-      runtime ? runtime.service.validateSchema(content) : Promise.resolve([]),
+    (content: string, linked: SchemaInput[]): Promise<CedarEditorDiagnostic[]> =>
+      runtime ? runtime.client.validateSchema(content, linked) : Promise.resolve([]),
     [runtime],
   );
   const validate = useDebouncedValidation(validateImmediate, debounceMs);
@@ -104,16 +104,15 @@ export const CedarSchemaEditor: React.FC<CedarSchemaEditorProps> = ({
   const runValidation = useCallback(
     (content: string) => {
       if (!runtime) return;
-      validate(content).then((diagnostics) => {
+      validate(content, stableLinkedSchemas ?? []).then((diagnostics) => {
         const currentContent = editorRef.current?.getModel()?.getValue();
-        if (currentContent === undefined || currentContent === content) {
-          validatedContentRef.current = content;
-          diagnosticsRef.current = diagnostics;
-        }
+        if (currentContent === undefined || currentContent !== content) return;
+        validatedContentRef.current = content;
+        diagnosticsRef.current = diagnostics;
         setMarkers(diagnostics);
       });
     },
-    [runtime, validate, setMarkers],
+    [runtime, validate, setMarkers, stableLinkedSchemas],
   );
 
   const unbindSchemaRef = useRef<(() => void) | null>(null);

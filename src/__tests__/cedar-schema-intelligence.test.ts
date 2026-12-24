@@ -124,6 +124,39 @@ describe('Cedar schema editor completions', () => {
 });
 
 describe('Cedar schema editor hover', () => {
+  it('includes linked schema names in completion', () => {
+    const linked = normalizeCedarSchema({
+      App: {
+        commonTypes: { RemoteCtx: { type: 'Record', attributes: {} } },
+        entityTypes: { Folder: { shape: { type: 'Record', attributes: {} } } },
+        actions: {
+          read: {
+            appliesTo: { principalTypes: ['Folder'], resourceTypes: ['Folder'] },
+          },
+        },
+      },
+    });
+    const linkedLabels = (textWithCursor: string) => {
+      const offset = textWithCursor.indexOf(MARKER);
+      return buildSchemaCompletions(
+        textWithCursor.replace(MARKER, ''),
+        offset,
+        range,
+        kinds,
+        linked,
+      ).map((item) => (typeof item.label === 'string' ? item.label : item.label.label));
+    };
+    expect(linkedLabels('namespace App { entity User in [‸')).toEqual(
+      expect.arrayContaining(['App::Folder', 'App::Action::"read"']),
+    );
+    expect(linkedLabels('namespace App { entity User { x: ‸')).toEqual(
+      expect.arrayContaining(['App::Folder', 'App::RemoteCtx']),
+    );
+    expect(linkedLabels('namespace App { action "r" in [Action::"‸')).toEqual(
+      expect.arrayContaining(['read']),
+    );
+  });
+
   it('documents keywords and built-in types', () => {
     const hover = buildSchemaHover('entity', 2, 1, 7);
     expect(String(hover?.contents[0]?.value)).toContain('Declares an entity type');

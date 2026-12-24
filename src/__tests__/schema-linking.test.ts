@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { mapLinkDiagnostics, mapLinkIssues } from '../core/link-issues';
+import { mapLinkDiagnostics, mapLinkIssues, mapSchemaLinkDiagnostics } from '../core/link-issues';
 
 describe('link error source mapping', () => {
   it('maps duplicate declarations and parse errors to schema positions', () => {
@@ -57,6 +57,36 @@ describe('link error source mapping', () => {
       startColumn: brokenOffset + 1,
       endColumn: brokenOffset + 2,
     });
+  });
+
+  it('maps schema-editor link issues to current-schema coordinates or linked labels', () => {
+    const diagnostics = mapSchemaLinkDiagnostics(
+      [
+        {
+          message: 'entity type `X` is defined twice',
+          schemaIndex: 0,
+          startLineNumber: 2,
+          startColumn: 3,
+          endLineNumber: 2,
+          endColumn: 4,
+          target: 'X',
+        },
+        {
+          message: 'failed to parse schema',
+          schemaIndex: 1,
+          target: 'Bad',
+        },
+      ],
+      ['fallback'],
+      'entity X;\n  entity X;',
+    );
+    expect(diagnostics[0]).toMatchObject({
+      startLineNumber: 2,
+      startColumn: 3,
+      endColumn: 4,
+    });
+    expect(diagnostics[1]?.message).toContain('Linked schema #1 (linkedSchemas[0])');
+    expect(diagnostics[1]?.startLineNumber).toBe(1);
   });
 
   it('moves editor link diagnostics onto matching policy references', () => {

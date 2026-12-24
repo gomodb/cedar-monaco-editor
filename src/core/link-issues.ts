@@ -197,3 +197,78 @@ export function linkIssuesToDiagnostics(
         }));
   return mapLinkDiagnostics(base, issues, content);
 }
+
+/**
+ * Maps schema-editor link issues to the current schema text. Issues belonging to
+ * the current schema use their reported positions/targets; issues from linked
+ * schemas are surfaced with a linked-schema prefix at 1:1.
+ */
+export function mapSchemaLinkDiagnostics(
+  issues: CedarSchemaLinkIssue[],
+  errors: string[],
+  schemaText: string,
+): CedarEditorDiagnostic[] {
+  if (issues.length === 0) {
+    return errors.map((message) => ({
+      message,
+      severity: 'error',
+      startLineNumber: 1,
+      startColumn: 1,
+      endLineNumber: 1,
+      endColumn: 1,
+    }));
+  }
+  return issues.map((issue) => {
+    const message = issue.help ? `${issue.message}, ${issue.help}` : issue.message;
+    if (issue.schemaIndex !== undefined && issue.schemaIndex > 0) {
+      const linkedIndex = issue.schemaIndex - 1;
+      return {
+        message: `Linked schema #${issue.schemaIndex} (linkedSchemas[${linkedIndex}]): ${message}`,
+        severity: 'error',
+        startLineNumber: 1,
+        startColumn: 1,
+        endLineNumber: 1,
+        endColumn: 1,
+      };
+    }
+    if (
+      issue.schemaIndex === 0 &&
+      issue.startLineNumber !== undefined &&
+      issue.startColumn !== undefined &&
+      issue.endLineNumber !== undefined &&
+      issue.endColumn !== undefined
+    ) {
+      return {
+        message,
+        severity: 'error',
+        startLineNumber: issue.startLineNumber,
+        startColumn: issue.startColumn,
+        endLineNumber: issue.endLineNumber,
+        endColumn: issue.endColumn,
+      };
+    }
+    const target = issue.target;
+    if (target) {
+      const offset = schemaText.indexOf(target);
+      if (offset !== -1) {
+        const start = positionAt(schemaText, offset);
+        return {
+          message,
+          severity: 'error',
+          startLineNumber: start.lineNumber,
+          startColumn: start.column,
+          endLineNumber: start.lineNumber,
+          endColumn: start.column + target.length,
+        };
+      }
+    }
+    return {
+      message,
+      severity: 'error',
+      startLineNumber: 1,
+      startColumn: 1,
+      endLineNumber: 1,
+      endColumn: 1,
+    };
+  });
+}

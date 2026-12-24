@@ -1,24 +1,24 @@
 import type { editor, languages } from 'monaco-editor';
 
-import {
-  type CedarNode,
-  findAllNodes,
-  nodePathAtOffset,
-  parseSchema,
-  tokenAtOffset,
-} from '../core/cedar/index.js';
+import { findAllNodes, nodePathAtOffset, parseSchema, tokenAtOffset } from '../core/cedar/index.js';
 import type { MonacoApi } from '../types.js';
-import { collectActionDeclarations, type SchemaActionDeclaration } from './cedar-schema-actions.js';
+import {
+  actionReferenceItems,
+  actionReferenceLabels,
+  collectActionDeclarations,
+  matchesCurrentName,
+  schemaNamespaceFromPath,
+} from './cedar-schema-actions.js';
 import {
   KEYWORD_DOCS,
   SCHEMA_KEYWORDS,
   SCHEMA_TYPE_KEYWORDS,
   type SchemaKeywordInfo,
 } from './cedar-schema-data.js';
-import { annotationArgumentContext, scanState } from './cedar-schema-lex.js';
+import { annotationArgumentContext } from './cedar-schema-lex.js';
 import { buildSchemaSymbolHover } from './cedar-schema-symbol-hover.js';
 import { getModelBinding } from './schema-intelligence.js';
-import { normalizeCedarSchema } from './schema-model.js';
+import { type CedarSchemaModel, normalizeCedarSchema } from './schema-model.js';
 
 type SchemaCompletionKind =
   | 'general'
@@ -62,17 +62,6 @@ function collectDeclaredAnnotations(text: string): string[] {
     if (typeof name === 'string') annotations.add(name);
   }
   return [...annotations].sort();
-}
-
-function schemaNamespaceFromPath(path: CedarNode[]): string {
-  for (let index = path.length - 1; index >= 0; index -= 1) {
-    const node = path[index];
-    if (node.kind === 'namespace') {
-      const name = node.attrs?.name;
-      return typeof name === 'string' ? name : '';
-    }
-  }
-  return '';
 }
 
 function lastTokenBefore(tokens: ReturnType<typeof parseSchema>['tokens'], offset: number) {
@@ -182,32 +171,6 @@ function nameItems(
   }));
 }
 
-function actionReferenceItems(
-  declarations: SchemaActionDeclaration[],
-  namespace: string,
-  range: languages.CompletionItem['range'],
-  kinds: CompletionKinds,
-): languages.CompletionItem[] {
-  const references = new Set<string>();
-  for (const declaration of declarations) {
-    if (declaration.namespace !== '' && declaration.namespace !== namespace) continue;
-    references.add(
-      declaration.namespace
-        ? `${declaration.namespace}::Action::"${declaration.id}"`
-        : `Action::"${declaration.id}"`,
-    );
-  }
-  return [...references].sort().map((reference, index) => ({
-    label: reference,
-    kind: kinds.Function,
-    insertText: reference,
-    filterText: reference.slice(reference.lastIndexOf('::"') + 3, -1),
-    detail: 'action UID',
-    range,
-    sortText: `2_${index.toString().padStart(3, '0')}`,
-  }));
-}
-
 /**
  * Builds schema-language completion items. Exported for unit tests.
  */
@@ -216,18 +179,29 @@ export function buildSchemaCompletions(
   offset: number,
   range: languages.CompletionItem['range'],
   kinds: CompletionKinds,
+  linkedModel: CedarSchemaModel | null = null,
 ): languages.CompletionItem[] {
   const context = getSchemaCompletionContext(text, offset);
   if (context === 'none') return [];
   const names = collectDeclaredNames(text);
   const namespace = schemaNamespaceFromPath(nodePathAtOffset(parseSchema(text).root, offset));
+  const currentEntities = new Set(names.entities);
+  const currentCommonTypes = new Set(names.commonTypes);
+  const linkedEntities = (linkedModel?.entityTypes ?? [])
+    .map((entity) => entity.name)
+    .filter((name) => !matchesCurrentName(name, currentEntities, namespace));
+  const linkedCommonTypes = (linkedModel?.commonTypes ?? [])
+    .map((commonType) => commonType.name)
+    .filter((name) => !matchesCurrentName(name, currentCommonTypes, namespace));
+  const entityNames = [...new Set([...names.entities, ...linkedEntities])];
+  const commonTypeNames = [...new Set([...names.commonTypes, ...linkedCommonTypes])];
 
   switch (context) {
     case 'type':
       return [
         ...typeItems(range, kinds),
-        ...nameItems(names.entities, range, kinds, kinds.Class, 'entity type'),
-        ...nameItems(names.commonTypes, range, kinds, kinds.Class, 'common type'),
+        ...nameItems(entityNames, range, kinds, kinds.Class, 'entity type'),
+        ...nameItems(commonTypeNames, range, kinds, kinds.Class, 'common type'),
       ];
     case 'applies-to-key':
       return keywordItems(
@@ -267,13 +241,26 @@ export function buildSchemaCompletions(
       }));
     case 'in':
       return [
-        ...nameItems(names.entities, range, kinds, kinds.Class, 'entity type'),
-        ...actionReferenceItems(collectActionDeclarations(text), namespace, range, kinds),
+        ...nameItems(entityNames, range, kinds, kinds.Class, 'entity type'),
+        ...actionReferenceItems(
+          actionReferenceLabels(collectActionDeclarations(text), linkedModel, namespace),
+          range,
+          kinds,
+        ),
       ];
     case 'action-string': {
-      const visible = collectActionDeclarations(text)
-        .filter((action) => action.namespace === '' || action.namespace === namespace)
-        .map((action) => action.id);
+      const visible = [
+        ...collectActionDeclarations(text)
+          .filter((action) => action.namespace === '' || action.namespace === namespace)
+          .map((action) => action.id),
+        ...(linkedModel?.actions ?? [])
+          .filter(
+            (action) =>
+              action.actionType === 'Action' ||
+              (namespace !== '' && action.actionType === `${namespace}::Action`),
+          )
+          .map((action) => action.id),
+      ];
       return [...new Set(visible)].sort().map((name, index) => ({
         label: name,
         kind: kinds.Function,
@@ -288,8 +275,8 @@ export function buildSchemaCompletions(
       return [
         ...keywordItems(SCHEMA_KEYWORDS, range, kinds),
         ...typeItems(range, kinds),
-        ...nameItems(names.entities, range, kinds, kinds.Class, 'entity type'),
-        ...nameItems(names.commonTypes, range, kinds, kinds.Class, 'common type'),
+        ...nameItems(entityNames, range, kinds, kinds.Class, 'entity type'),
+        ...nameItems(commonTypeNames, range, kinds, kinds.Class, 'common type'),
       ];
   }
 }
@@ -306,8 +293,8 @@ export function buildSchemaHover(
   offset?: number,
 ): languages.Hover | null {
   if (text !== undefined && offset !== undefined) {
-    const state = scanState(text, offset);
-    if (state.inComment || state.inString) return null;
+    const token = tokenAtOffset(parseSchema(text).tokens, offset);
+    if (token?.kind === 'comment' || token?.kind === 'string') return null;
   }
   const docs = KEYWORD_DOCS.get(word);
   if (!docs) return null;
@@ -348,17 +335,37 @@ export function ensureCedarSchemaIntelligenceRegistered(monaco: MonacoApi): void
 
   monaco.languages.registerCompletionItemProvider('cedarschema', {
     triggerCharacters: [':', '[', '"', '@', '('],
-    provideCompletionItems(model, position) {
+    async provideCompletionItems(model, position) {
       const binding = getModelBinding(model);
       if (binding && !binding.isEnabled()) return { suggestions: [] };
       const text = model.getValue();
+      const versionId = model.getVersionId();
       const offset = model.getOffsetAt(position);
+      const range = completionRange(model, position);
+      const linkedSchemas = binding?.getLinkedSchemas?.() ?? [];
+      let linkedModel: CedarSchemaModel | null = null;
+      const registry = binding?.getSchemaRegistry?.();
+      if (registry && linkedSchemas.length > 0) {
+        const current = { type: 'cedarFormat' as const, value: text };
+        try {
+          const resolved =
+            registry.peek(current, linkedSchemas) ??
+            (await registry.resolve(current, linkedSchemas));
+          linkedModel = resolved.model;
+        } catch {
+          linkedModel = null;
+        }
+      }
+      if (model.isDisposed() || model.getVersionId() !== versionId || model.getValue() !== text) {
+        return { suggestions: [] };
+      }
       return {
         suggestions: buildSchemaCompletions(
           text,
           offset,
-          completionRange(model, position),
+          range,
           monaco.languages.CompletionItemKind,
+          linkedModel,
         ),
       };
     },

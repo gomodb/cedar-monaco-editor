@@ -1,4 +1,7 @@
-import { findAllNodes, parseSchema } from '../core/cedar/index.js';
+import type { languages } from 'monaco-editor';
+
+import { type CedarNode, findAllNodes, parseSchema } from '../core/cedar/index.js';
+import type { CedarSchemaModel } from './schema-model.js';
 
 export interface SchemaActionDeclaration {
   id: string;
@@ -22,4 +25,67 @@ export function collectActionDeclarations(text: string): SchemaActionDeclaration
     }
   }
   return declarations;
+}
+
+export function actionReferenceLabels(
+  declarations: SchemaActionDeclaration[],
+  model: CedarSchemaModel | null,
+  namespace: string,
+): string[] {
+  const references = new Set<string>();
+  for (const declaration of declarations) {
+    if (declaration.namespace !== '' && declaration.namespace !== namespace) continue;
+    references.add(
+      declaration.namespace
+        ? `${declaration.namespace}::Action::"${declaration.id}"`
+        : `Action::"${declaration.id}"`,
+    );
+  }
+  for (const action of model?.actions ?? []) {
+    const visible =
+      action.actionType === 'Action' ||
+      (namespace !== '' && action.actionType === `${namespace}::Action`);
+    if (visible) references.add(`${action.actionType}::"${action.id}"`);
+  }
+  return [...references].sort();
+}
+
+export function actionReferenceItems(
+  references: string[],
+  range: languages.CompletionItem['range'],
+  kinds: typeof languages.CompletionItemKind,
+): languages.CompletionItem[] {
+  return references.map((reference, index) => ({
+    label: reference,
+    kind: kinds.Function,
+    insertText: reference,
+    filterText: reference.slice(reference.lastIndexOf('::"') + 3, -1),
+    detail: 'action UID',
+    range,
+    sortText: `2_${index.toString().padStart(3, '0')}`,
+  }));
+}
+
+/** Returns the innermost namespace name containing the CST path, or ''. */
+export function schemaNamespaceFromPath(path: CedarNode[]): string {
+  for (let index = path.length - 1; index >= 0; index -= 1) {
+    const node = path[index];
+    if (node.kind === 'namespace') {
+      const name = node.attrs?.name;
+      return typeof name === 'string' ? name : '';
+    }
+  }
+  return '';
+}
+
+export function matchesCurrentName(
+  fullName: string,
+  currentNames: Set<string>,
+  namespace: string,
+): boolean {
+  const separator = fullName.lastIndexOf('::');
+  if (separator === -1) return namespace === '' && currentNames.has(fullName);
+  const nameNamespace = fullName.slice(0, separator);
+  const shortName = fullName.slice(separator + 2);
+  return nameNamespace === namespace && currentNames.has(shortName);
 }

@@ -1,7 +1,7 @@
 import type { WorkerFactory } from '../provider.js';
 import type { CedarEditorDiagnostic, CedarJsonEditorMode, SchemaInput } from '../types.js';
 import { CedarWorkerService } from '../workers/cedar-service.js';
-import { linkIssuesToDiagnostics } from './link-issues.js';
+import { linkIssuesToDiagnostics, mapSchemaLinkDiagnostics } from './link-issues.js';
 import { type ResolvedSchemaSet, SchemaRegistry } from './schema-registry.js';
 
 export interface CedarClientOptions {
@@ -92,8 +92,47 @@ export class CedarClient {
     return this.service.formatPolicy(policy);
   }
 
-  validateSchema(schemaText: string) {
-    return this.service.validateSchema(schemaText);
+  /**
+   * Validates schema text. When linked schemas are supplied, resolves/caches the
+   * linked set and reports link failures and unresolved externals in schema
+   * coordinates instead of only parse-checking the current document.
+   */
+  async validateSchema(
+    schemaText: string,
+    linkedSchemas?: SchemaInput[],
+  ): Promise<CedarEditorDiagnostic[]> {
+    if (!linkedSchemas || linkedSchemas.length === 0) {
+      return this.service.validateSchema(schemaText);
+    }
+    const current = { type: 'cedarFormat' as const, value: schemaText };
+    const resolved = await this.schemas.resolve(current, linkedSchemas);
+    if (!resolved.schema) {
+      return mapSchemaLinkDiagnostics(resolved.issues, resolved.errors, schemaText);
+    }
+    const diagnostics: CedarEditorDiagnostic[] = [];
+    if (resolved.complete === false) {
+      for (const entity of resolved.externalEntityTypes) {
+        diagnostics.push({
+          message: `Schema is incomplete: external entity type \`${entity}\` is not defined by a linked schema.`,
+          severity: 'warning',
+          startLineNumber: 1,
+          startColumn: 1,
+          endLineNumber: 1,
+          endColumn: 1,
+        });
+      }
+      for (const action of resolved.externalActions) {
+        diagnostics.push({
+          message: `Schema is incomplete: external action \`${action}\` is not defined by a linked schema.`,
+          severity: 'warning',
+          startLineNumber: 1,
+          startColumn: 1,
+          endLineNumber: 1,
+          endColumn: 1,
+        });
+      }
+    }
+    return diagnostics;
   }
 
   async validateJson(
