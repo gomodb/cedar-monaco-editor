@@ -1,5 +1,12 @@
 import type { editor, languages } from 'monaco-editor';
 
+import {
+  type CedarNode,
+  findAllNodes,
+  nodePathAtOffset,
+  parseSchema,
+  tokenAtOffset,
+} from '../core/cedar/index.js';
 import type { MonacoApi } from '../types.js';
 import { collectActionDeclarations, type SchemaActionDeclaration } from './cedar-schema-actions.js';
 import {
@@ -8,12 +15,7 @@ import {
   SCHEMA_TYPE_KEYWORDS,
   type SchemaKeywordInfo,
 } from './cedar-schema-data.js';
-import {
-  annotationArgumentContext,
-  namespaceAtOffset,
-  scanState,
-  stripComments,
-} from './cedar-schema-lex.js';
+import { annotationArgumentContext, scanState } from './cedar-schema-lex.js';
 import { buildSchemaSymbolHover } from './cedar-schema-symbol-hover.js';
 import { getModelBinding } from './schema-intelligence.js';
 import { normalizeCedarSchema } from './schema-model.js';
@@ -35,18 +37,17 @@ interface DeclaredNames {
 }
 
 function collectDeclaredNames(text: string): DeclaredNames {
-  const source = stripComments(text);
+  const document = parseSchema(text);
   const entities = new Set<string>();
   const commonTypes = new Set<string>();
-
-  const entityName = '[A-Za-z_]\\w*(?:::[A-Za-z_]\\w*)*';
-  for (const match of source.matchAll(
-    new RegExp(`\\bentity\\s+(${entityName}(?:\\s*,\\s*${entityName})*)`, 'g'),
-  )) {
-    for (const name of match[1].split(',')) entities.add(name.trim());
-  }
-  for (const match of source.matchAll(/\btype\s+([A-Za-z_]\w*(?:::[A-Za-z_]\w*)*)/g)) {
-    commonTypes.add(match[1]);
+  for (const node of findAllNodes(document.root, ['entityName', 'commonTypeDecl'])) {
+    if (node.kind === 'entityName') {
+      const name = node.attrs?.name;
+      if (typeof name === 'string') entities.add(name);
+      continue;
+    }
+    const name = node.attrs?.name;
+    if (typeof name === 'string') commonTypes.add(name);
   }
   return {
     entities: [...entities].sort(),
@@ -55,63 +56,75 @@ function collectDeclaredNames(text: string): DeclaredNames {
 }
 
 function collectDeclaredAnnotations(text: string): string[] {
-  const source = stripComments(text);
   const annotations = new Set<string>(['doc']);
-  for (const match of source.matchAll(/@([A-Za-z_]\w*)/g)) annotations.add(match[1]);
+  for (const node of findAllNodes(parseSchema(text).root, 'annotation')) {
+    const name = node.attrs?.name;
+    if (typeof name === 'string') annotations.add(name);
+  }
   return [...annotations].sort();
 }
 
-/** Returns the brace depth inside the most recent `appliesTo { ...` block. */
-function appliesToDepth(text: string, offset: number): number {
-  const marker = text.lastIndexOf('appliesTo', offset);
-  if (marker === -1) return 0;
-  let depth = 0;
-  let inString = false;
-  for (let index = marker + 'appliesTo'.length; index < offset; index += 1) {
-    const char = text[index];
-    if (inString) {
-      if (char === '\\') index += 1;
-      else if (char === '"') inString = false;
-      continue;
+function schemaNamespaceFromPath(path: CedarNode[]): string {
+  for (let index = path.length - 1; index >= 0; index -= 1) {
+    const node = path[index];
+    if (node.kind === 'namespace') {
+      const name = node.attrs?.name;
+      return typeof name === 'string' ? name : '';
     }
-    if (char === '"') {
-      inString = true;
-      continue;
-    }
-    if (char === '{') depth += 1;
-    else if (char === '}') depth -= 1;
   }
-  return depth;
+  return '';
+}
+
+function lastTokenBefore(tokens: ReturnType<typeof parseSchema>['tokens'], offset: number) {
+  for (let index = tokens.length - 1; index >= 0; index -= 1) {
+    const token = tokens[index];
+    if (token.kind === 'comment' || token.span.start >= offset) continue;
+    return token;
+  }
+  return undefined;
 }
 
 function getSchemaCompletionContext(text: string, offset: number): SchemaCompletionKind {
-  const state = scanState(text, offset);
-  if (state.inComment) return 'none';
+  const document = parseSchema(text);
+  const token = tokenAtOffset(document.tokens, offset);
+  if (token?.kind === 'comment') return 'none';
+  const path = nodePathAtOffset(document.root, offset);
 
-  if (state.inString) {
-    if (state.stringStart === null) return 'none';
-    const beforeString = text.slice(0, state.stringStart);
-    return /(?:[A-Za-z_]\w*::)*Action::$/.test(beforeString) ? 'action-string' : 'none';
+  if (token?.kind === 'string') {
+    return path.some((node) => node.kind === 'actionRef') ? 'action-string' : 'none';
   }
 
   const annotationContext = annotationArgumentContext(text, offset);
   if (annotationContext === 'start') return 'annotation-argument-start';
   if (annotationContext === 'inside') return 'annotation-argument';
-  if (/@([A-Za-z_]\w*)?$/.test(text.slice(0, offset))) return 'annotation';
 
-  const lineStart = text.lastIndexOf('\n', offset - 1) + 1;
-  const linePrefix = text.slice(lineStart, offset);
-  const trimmed = linePrefix.trim();
-
-  if (/:\s*$/.test(linePrefix)) return 'type';
-  if (/\btags\s+$/.test(linePrefix)) return 'type';
-  if (/\bin\s*(?:\[[^\]]*)?$/.test(linePrefix)) return 'in';
-
-  if (appliesToDepth(text, offset) === 1) {
-    if (trimmed === '' || trimmed.endsWith('{') || trimmed.endsWith(',')) {
-      return 'applies-to-key';
-    }
+  const previous = lastTokenBefore(document.tokens, offset);
+  const previousPrevious = previous
+    ? lastTokenBefore(document.tokens, previous.span.start)
+    : undefined;
+  if (
+    path.some((node) => node.kind === 'annotation') &&
+    (previous?.text === '@' || (previous?.kind === 'word' && previousPrevious?.text === '@'))
+  ) {
+    return 'annotation';
   }
+
+  if (
+    path.some((node) =>
+      ['attribute', 'tagsType', 'principalTypes', 'resourceTypes', 'contextType'].includes(
+        node.kind,
+      ),
+    ) &&
+    (previous?.text === ':' || previous?.text === 'tags')
+  ) {
+    return 'type';
+  }
+
+  if (path.some((node) => node.kind === 'appliesTo')) {
+    if (previous?.text === '{' || previous?.text === ',') return 'applies-to-key';
+  }
+
+  if (path.some((node) => node.kind === 'memberOf')) return 'in';
 
   return 'general';
 }
@@ -207,7 +220,7 @@ export function buildSchemaCompletions(
   const context = getSchemaCompletionContext(text, offset);
   if (context === 'none') return [];
   const names = collectDeclaredNames(text);
-  const namespace = namespaceAtOffset(text, offset);
+  const namespace = schemaNamespaceFromPath(nodePathAtOffset(parseSchema(text).root, offset));
 
   switch (context) {
     case 'type':
@@ -369,11 +382,35 @@ export function ensureCedarSchemaIntelligenceRegistered(monaco: MonacoApi): void
       );
       if (staticHover) return staticHover;
 
+      const target = {
+        offset,
+        word: word.word,
+        wordStartOffset: model.getOffsetAt({
+          lineNumber: position.lineNumber,
+          column: word.startColumn,
+        }),
+        wordEndOffset: model.getOffsetAt({
+          lineNumber: position.lineNumber,
+          column: word.endColumn,
+        }),
+        lineNumber: position.lineNumber,
+        startColumn: word.startColumn,
+        endColumn: word.endColumn,
+      };
+      const linkedSchemas = binding?.getLinkedSchemas?.() ?? [];
+      const registry = binding?.getSchemaRegistry?.();
+      if (registry) {
+        const resolved = await registry.resolve(
+          { type: 'cedarFormat', value: text },
+          linkedSchemas,
+        );
+        if (!resolved.model || model.isDisposed() || model.getValue() !== text) return null;
+        return buildSchemaSymbolHover(resolved.model, text, target);
+      }
       const service = binding?.getService();
       if (!service || !service.getSnapshot().isReady) return null;
       let schema: Record<string, unknown> | null;
       try {
-        const linkedSchemas = binding?.getLinkedSchemas?.() ?? [];
         schema = await service.describeSchema(
           { type: 'cedarFormat', value: text },
           linkedSchemas.length > 0 ? linkedSchemas : undefined,
@@ -388,21 +425,7 @@ export function ensureCedarSchemaIntelligenceRegistered(monaco: MonacoApi): void
       } catch {
         return null;
       }
-      return buildSchemaSymbolHover(schemaModel, text, {
-        offset,
-        word: word.word,
-        wordStartOffset: model.getOffsetAt({
-          lineNumber: position.lineNumber,
-          column: word.startColumn,
-        }),
-        wordEndOffset: model.getOffsetAt({
-          lineNumber: position.lineNumber,
-          column: word.endColumn,
-        }),
-        lineNumber: position.lineNumber,
-        startColumn: word.startColumn,
-        endColumn: word.endColumn,
-      });
+      return buildSchemaSymbolHover(schemaModel, text, target);
     },
   });
 }

@@ -1,3 +1,4 @@
+import { mapLinkDiagnostics } from '../core/link-issues.js';
 import type { CedarEditorDiagnostic, SchemaInput } from '../types.js';
 import type {
   CedarWorkerRequest,
@@ -18,7 +19,6 @@ import type {
 import {
   handleLinkSchemas,
   handleSchemaCompleteness,
-  mapLinkDiagnostics,
   resolveJsonSchemas,
   resolvePolicySchemas,
   setSchemaLinkingWasm,

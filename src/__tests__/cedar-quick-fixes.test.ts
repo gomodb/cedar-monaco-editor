@@ -324,6 +324,14 @@ describe('Cedar quick fix candidates', () => {
     expect(firefoxFixes).toHaveLength(1);
     expect(firefoxFixes[0].title).toBe('Insert missing comma');
     expect(applyFix(objectText, firefoxFixes[0].edits)).toBe('{"a":1 ,"b":2}');
+
+    // Missing-comma positions come from the JSON AST, so engine-specific
+    // `JSON.parse` message formats are irrelevant (including Safari-style text).
+    const safariFixes = buildJsonQuickFixes(objectText, [
+      endDiagnostic(objectText, "JSON Parse error: Expected '}'"),
+    ]);
+    expect(safariFixes).toHaveLength(1);
+    expect(applyFix(objectText, safariFixes[0].edits)).toBe('{"a":1 ,"b":2}');
   });
 
   it('does not offer unverified/unclear fixes', () => {

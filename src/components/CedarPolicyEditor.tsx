@@ -70,9 +70,7 @@ export const CedarPolicyEditor: React.FC<CedarPolicyEditorProps> = ({
       schema?: SchemaInput,
       linkedSchemas?: SchemaInput[],
     ): Promise<CedarEditorDiagnostic[]> =>
-      runtime
-        ? runtime.service.validatePolicy(content, schema, linkedSchemas)
-        : Promise.resolve([]),
+      runtime ? runtime.client.validatePolicy(content, schema, linkedSchemas) : Promise.resolve([]),
     [runtime],
   );
   const validate = useDebouncedValidation(validateImmediate, debounceMs);
@@ -153,6 +151,7 @@ export const CedarPolicyEditor: React.FC<CedarPolicyEditorProps> = ({
           getSchema: () => stableSchemaRef.current,
           getLinkedSchemas: () => stableLinkedSchemasRef.current,
           getService: () => runtimeRef.current?.service ?? null,
+          getSchemaRegistry: () => runtimeRef.current?.schemas ?? null,
           isEnabled: () => schemaIntelligenceRef.current,
         });
         primeSchemaIntelligence(model);

@@ -6,6 +6,15 @@ export type { CedarPolicyEditorProps } from './components/CedarPolicyEditor.js';
 export { CedarPolicyEditor } from './components/CedarPolicyEditor.js';
 export type { CedarSchemaEditorProps } from './components/CedarSchemaEditor.js';
 export { CedarSchemaEditor } from './components/CedarSchemaEditor.js';
+export type { CedarClientOptions } from './core/cedar-client.js';
+export { CedarClient } from './core/cedar-client.js';
+export type {
+  ResolvedSchemaSet,
+  SchemaLinker,
+  SchemaRegistryEntry,
+  SchemaRegistryOptions,
+} from './core/schema-registry.js';
+export { SchemaRegistry } from './core/schema-registry.js';
 export type { CedarHookFormatResult, CedarHookValidationResult } from './hooks/useCedar.js';
 export { useCedar } from './hooks/useCedar.js';
 export { registerCedarLanguages } from './languages/register.js';

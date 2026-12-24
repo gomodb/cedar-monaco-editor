@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { mapLinkDiagnostics, mapLinkIssues } from '../workers/schema-linking';
+import { mapLinkDiagnostics, mapLinkIssues } from '../core/link-issues';
 
 describe('link error source mapping', () => {
   it('maps duplicate declarations and parse errors to schema positions', () => {

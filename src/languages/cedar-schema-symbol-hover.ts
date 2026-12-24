@@ -1,6 +1,11 @@
 import type { languages } from 'monaco-editor';
 
-import { namespaceAtOffset, scanState, stringAtOffset } from './cedar-schema-lex.js';
+import {
+  type CedarNode,
+  nodePathAtOffset,
+  parseSchema,
+  tokenAtOffset,
+} from '../core/cedar/index.js';
 import {
   actionMarkdown,
   attributeMarkdown,
@@ -42,24 +47,6 @@ function hoverResult(markdown: string, target: SchemaSymbolHoverTarget): languag
   };
 }
 
-function expandQualifiedName(text: string, start: number, end: number): string {
-  let left = start;
-  let right = end;
-  while (left >= 2 && text.slice(left - 2, left) === '::') {
-    let candidate = left - 2;
-    while (candidate > 0 && /[A-Za-z0-9_]/.test(text[candidate - 1])) candidate -= 1;
-    if (candidate === left - 2) break;
-    left = candidate;
-  }
-  while (text.slice(right, right + 2) === '::') {
-    let cursor = right + 2;
-    while (cursor < text.length && /[A-Za-z0-9_]/.test(text[cursor])) cursor += 1;
-    if (cursor === right + 2) break;
-    right = cursor;
-  }
-  return text.slice(left, right);
-}
-
 function resolveEntity(model: CedarSchemaModel, name: string, namespace: string) {
   if (name.includes('::')) return model.entityTypes.find((entity) => entity.name === name);
   if (namespace) {
@@ -86,53 +73,72 @@ function actionForId(model: CedarSchemaModel, actionType: string, id: string) {
   return model.actions.find((action) => action.actionType === actionType && action.id === id);
 }
 
-function stringSymbolHover(
-  model: CedarSchemaModel,
-  text: string,
-  target: SchemaSymbolHoverTarget,
-  namespace: string,
-): languages.Hover | null {
-  const range = stringAtOffset(text, target.offset);
-  if (!range) return null;
-  const before = text.slice(0, range.start).replace(/\s+$/, '');
-
-  if (/(?:^|[^A-Za-z0-9_])action$/.test(before)) {
-    const actionType = namespace ? `${namespace}::Action` : 'Action';
-    const action = actionForId(model, actionType, range.value);
-    return action ? hoverResult(actionMarkdown(action), target) : null;
-  }
-
-  const actionUid = /((?:[A-Za-z_]\w*::)*Action::)$/.exec(before);
-  if (actionUid) {
-    // An explicit UID type is absolute: `Action::"read"` is the root action
-    // even inside a namespace, while `App::Action::"read"` is qualified.
-    const actionType = actionUid[1].slice(0, -'::'.length);
-    const action = actionForId(model, actionType, range.value);
-    return action ? hoverResult(actionMarkdown(action), target) : null;
-  }
-
-  const entityUid = /((?:[A-Za-z_]\w*::)*[A-Za-z_]\w*)::$/.exec(before);
-  if (entityUid) {
-    const entity = resolveEntity(model, entityUid[1], namespace);
-    return entity ? hoverResult(entityMarkdown(entity), target) : null;
-  }
-
-  const enumOpen = before.lastIndexOf('enum');
-  if (enumOpen >= 0 && before.indexOf('[', enumOpen) > enumOpen) {
-    const insideList = before.lastIndexOf(']') < enumOpen;
-    const declaration =
-      /\bentity\s+(?:(?:[A-Za-z_]\w*(?:::[A-Za-z_]\w*)*)\s*,\s*)*([A-Za-z_]\w*(?:::[A-Za-z_]\w*)*)\s*$/.exec(
-        before.slice(0, enumOpen),
-      );
-    if (insideList && declaration) {
-      const entity = resolveEntity(model, declaration[1], namespace);
-      if (entity?.enumValues) {
-        return hoverResult(enumValueMarkdown(entity, range.value), target);
-      }
+function namespaceFromPath(path: CedarNode[]): string {
+  for (let index = path.length - 1; index >= 0; index -= 1) {
+    const node = path[index];
+    if (node.kind === 'namespace') {
+      const name = node.attrs?.name;
+      return typeof name === 'string' ? name : '';
     }
   }
+  return '';
+}
 
-  return null;
+function deepestNode(path: CedarNode[], kinds: readonly string[]): CedarNode | undefined {
+  const kindSet = new Set(kinds);
+  for (let index = path.length - 1; index >= 0; index -= 1) {
+    if (kindSet.has(path[index].kind)) return path[index];
+  }
+  return undefined;
+}
+
+function actionHover(
+  model: CedarSchemaModel,
+  actionType: string,
+  id: string,
+  target: SchemaSymbolHoverTarget,
+): languages.Hover | null {
+  const action = actionForId(model, actionType, id);
+  return action ? hoverResult(actionMarkdown(action), target) : null;
+}
+
+function stringHover(
+  model: CedarSchemaModel,
+  path: CedarNode[],
+  target: SchemaSymbolHoverTarget,
+): languages.Hover | null {
+  const actionRef = deepestNode(path, ['actionRef']);
+  if (actionRef) {
+    const writtenType = actionRef.attrs?.writtenType;
+    const id = actionRef.attrs?.id;
+    if (typeof writtenType === 'string' && typeof id === 'string') {
+      return actionHover(model, writtenType, id, target);
+    }
+    return null;
+  }
+  const actionId = deepestNode(path, ['actionId']);
+  if (actionId) {
+    const actionType = actionId.attrs?.actionType;
+    const id = actionId.attrs?.value;
+    if (typeof actionType === 'string' && typeof id === 'string') {
+      return actionHover(model, actionType, id, target);
+    }
+    return null;
+  }
+  if (deepestNode(path, ['annotation'])) return null;
+
+  const enumList = deepestNode(path, ['enumList']);
+  if (!enumList) return null;
+  const entityDecl = deepestNode(path, ['entityDecl']);
+  if (!entityDecl) return null;
+  const entityName = [...entityDecl.children]
+    .reverse()
+    .find((child) => child.kind === 'entityName');
+  const name = entityName?.attrs?.qualifiedName ?? entityName?.attrs?.name;
+  if (typeof name !== 'string') return null;
+  const entity = resolveEntity(model, name, namespaceFromPath(path));
+  if (!entity?.enumValues) return null;
+  return hoverResult(enumValueMarkdown(entity, target.word), target);
 }
 
 function namespaceMarkdown(model: CedarSchemaModel, name: string): string {
@@ -228,23 +234,77 @@ export function buildSchemaSymbolHover(
   text: string,
   target: SchemaSymbolHoverTarget,
 ): languages.Hover | null {
-  const state = scanState(text, target.offset);
-  if (state.inComment) return null;
-  const namespace = namespaceAtOffset(text, target.offset);
+  const document = parseSchema(text);
+  const token = tokenAtOffset(document.tokens, target.offset);
+  if (token?.kind === 'comment') return null;
+  const path = nodePathAtOffset(document.root, target.offset);
+  const namespace = namespaceFromPath(path);
 
-  if (state.inString) {
-    return stringSymbolHover(model, text, target, namespace);
+  if (token?.kind === 'string') {
+    return stringHover(model, path, target);
   }
 
-  const name = expandQualifiedName(text, target.wordStartOffset, target.wordEndOffset);
-  if (!name) return null;
+  const entityDecl = deepestNode(path, ['entityDecl']);
+  if (entityDecl) {
+    const entityName = entityDecl.children.find(
+      (child) =>
+        child.kind === 'entityName' &&
+        target.offset >= child.span.start &&
+        target.offset <= child.span.end,
+    );
+    const name = entityName?.attrs?.qualifiedName ?? entityName?.attrs?.name;
+    if (typeof name === 'string') {
+      const entity = resolveEntity(model, name, namespace);
+      if (entity) return hoverResult(entityMarkdown(entity), target);
+    }
+  }
+
+  const commonDecl = deepestNode(path, ['commonTypeDecl']);
+  if (commonDecl) {
+    const nameNode = commonDecl.children.find(
+      (child) =>
+        child.kind === 'identifier' &&
+        target.offset >= child.span.start &&
+        target.offset <= child.span.end,
+    );
+    const name = nameNode?.attrs?.qualifiedName ?? nameNode?.attrs?.name;
+    if (typeof name === 'string') {
+      const commonType = resolveCommonType(model, name, namespace);
+      if (commonType) return hoverResult(commonTypeMarkdown(commonType), target);
+    }
+  }
+
+  const actionId = deepestNode(path, ['actionId']);
+  if (actionId) {
+    const actionType = actionId.attrs?.actionType;
+    const id = actionId.attrs?.value;
+    if (typeof actionType === 'string' && typeof id === 'string') {
+      return actionHover(model, actionType, id, target);
+    }
+  }
+
+  const namespaceNode = deepestNode(path, ['namespace']);
+  if (namespaceNode) {
+    const name = namespaceNode.attrs?.name;
+    const headerEnd = text.indexOf('{', namespaceNode.span.start);
+    const inHeader =
+      target.offset >= namespaceNode.span.start && (headerEnd === -1 || target.offset < headerEnd);
+    if (inHeader && typeof name === 'string' && model.namespaces.includes(name)) {
+      return hoverResult(namespaceMarkdown(model, name), target);
+    }
+  }
+
+  const reference = deepestNode(path, ['entityRef', 'typeRef', 'identifier', 'actionRef']);
+  let name = target.word;
+  if (reference) {
+    const attrName = reference.attrs?.name ?? reference.attrs?.entityType;
+    if (typeof attrName === 'string') name = attrName;
+  }
 
   const commonType = resolveCommonType(model, name, namespace);
   if (commonType) return hoverResult(commonTypeMarkdown(commonType), target);
-
   const entity = resolveEntity(model, name, namespace);
   if (entity) return hoverResult(entityMarkdown(entity), target);
-
   if (model.namespaces.includes(name)) {
     return hoverResult(namespaceMarkdown(model, name), target);
   }

@@ -32,6 +32,16 @@ describe('JSON completion context', () => {
       inString: false,
     });
     expect(context('{"attrLong": 55‸')).toMatchObject({ kind: 'none' });
+    expect(context('{"principalTypes":[‸')).toMatchObject({
+      kind: 'value',
+      path: ['principalTypes'],
+      key: null,
+    });
+    expect(context('{"principalTypes":["User", ‸')).toMatchObject({
+      kind: 'value',
+      path: ['principalTypes'],
+      key: null,
+    });
     expect(getJsonCompletionContext('', 0)).toMatchObject({ kind: 'none' });
   });
 

@@ -129,6 +129,7 @@ export const CedarSchemaEditor: React.FC<CedarSchemaEditorProps> = ({
           getSchema: () => undefined,
           getLinkedSchemas: () => stableLinkedSchemasRef.current,
           getService: () => runtimeRef.current?.service ?? null,
+          getSchemaRegistry: () => runtimeRef.current?.schemas ?? null,
           isEnabled: () => schemaIntelligenceRef.current,
         });
         unbindQuickFixesRef.current?.();

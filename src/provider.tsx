@@ -1,7 +1,9 @@
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 
+import { CedarClient } from './core/cedar-client.js';
+import type { SchemaRegistry } from './core/schema-registry.js';
 import type { MonacoApi } from './types.js';
-import { CedarWorkerService } from './workers/cedar-service.js';
+import type { CedarWorkerService } from './workers/cedar-service.js';
 
 export type WorkerFactory = () => Worker;
 
@@ -22,6 +24,10 @@ export interface CedarProviderProps {
 interface CedarRuntime {
   monaco: MonacoApi;
   service: CedarWorkerService;
+  /** Shared framework-neutral client (service + schema registry). */
+  client: CedarClient;
+  /** Schema registry/cache shared by editors and hooks in this provider. */
+  schemas: SchemaRegistry;
 }
 
 const CedarContext = createContext<CedarRuntime | null>(null);
@@ -44,9 +50,12 @@ export const CedarProvider: React.FC<CedarProviderProps> = ({
   children,
 }) => {
   const [runtime] = useState<CedarRuntime>(() => {
+    const client = new CedarClient({ workerFactory, initTimeoutMs });
     return {
       monaco,
-      service: new CedarWorkerService({ workerFactory, initTimeoutMs }),
+      service: client.service,
+      client,
+      schemas: client.schemas,
     };
   });
 
@@ -59,7 +68,7 @@ export const CedarProvider: React.FC<CedarProviderProps> = ({
     return () => {
       mountedRef.current = false;
       queueMicrotask(() => {
-        if (!mountedRef.current) runtime.service.dispose();
+        if (!mountedRef.current) runtime.client.dispose();
       });
     };
   }, [runtime]);

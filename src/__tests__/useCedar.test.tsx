@@ -85,6 +85,16 @@ class FakeWorker {
         });
         break;
       }
+      case 'describe-schema': {
+        queueMicrotask(() => {
+          this.emit({
+            type: 'describe-schema-response',
+            id: message.id,
+            schema: { App: { entityTypes: {}, actions: {} } },
+          });
+        });
+        break;
+      }
       case 'link-schemas': {
         queueMicrotask(() => {
           this.emit({
@@ -333,9 +343,12 @@ describe('useCedar (worker-backed, provider-scoped)', () => {
     const validations = worker.messagesOfType('validate-policy');
     const validation = validations[validations.length - 1];
     expect(validation).toMatchObject({
-      schema: '{}',
-      linkedSchemas: ['{}'],
+      schema: {
+        type: 'cedarJson',
+        value: JSON.stringify({ App: { entityTypes: {}, actions: {} } }),
+      },
     });
+    expect(worker.messagesOfType('link-schemas')).toHaveLength(2);
   });
 
   it('surfaces worker init failure and fails open with the error message', async () => {

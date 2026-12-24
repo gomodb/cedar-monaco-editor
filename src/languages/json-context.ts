@@ -1,10 +1,13 @@
 /**
- * Tolerant JSON path/state scanner for Cedar JSON editor completion.
+ * JSON completion context backed by the tolerant JSON AST parser.
  *
- * It does not build a full AST: it scans up to the cursor, tracking object /
- * array containers and partial strings, so completion works while the document
- * is incomplete or invalid.
+ * The AST gives exact container/key/value ranges even for incomplete or invalid
+ * documents. This adapter keeps the legacy completion-context shape so existing
+ * schema-aware JSON intelligence can consume AST-derived positions.
  */
+
+import { contextAtOffset } from '../core/json/cursor.js';
+import { parseJsonDocument } from '../core/json/parser.js';
 
 export interface JsonObjectRange {
   path: string[];
@@ -26,25 +29,6 @@ export interface JsonCompletionContext {
   enclosingObjects: JsonObjectRange[];
 }
 
-interface ObjectContainer {
-  kind: 'object';
-  path: string[];
-  start: number;
-  state: 'key' | 'colon' | 'value' | 'comma';
-  currentKey: string | null;
-  existingKeys: Set<string>;
-}
-
-interface ArrayContainer {
-  kind: 'array';
-  path: string[];
-  start: number;
-  state: 'value' | 'comma';
-  index: number;
-}
-
-type Container = ObjectContainer | ArrayContainer;
-
 const EMPTY_CONTEXT: JsonCompletionContext = {
   kind: 'none',
   path: [],
@@ -54,283 +38,53 @@ const EMPTY_CONTEXT: JsonCompletionContext = {
   enclosingObjects: [],
 };
 
-function isWhitespace(char: string): boolean {
-  return char === ' ' || char === '\t' || char === '\n' || char === '\r';
-}
-
-/** Finds the index just past the matching closing delimiter, or text.length. */
-function findContainerEnd(text: string, start: number, open: string, close: string): number {
-  let depth = 0;
-  let index = start;
-  while (index < text.length) {
-    const char = text[index];
-    if (char === '"') {
-      index += 1;
-      while (index < text.length) {
-        if (text[index] === '\\') {
-          index += 2;
-          continue;
-        }
-        if (text[index] === '"') {
-          index += 1;
-          break;
-        }
-        index += 1;
-      }
-      continue;
-    }
-    if (char === open) depth += 1;
-    else if (char === close) {
-      depth -= 1;
-      if (depth === 0) return index + 1;
-    }
-    index += 1;
-  }
-  return text.length;
-}
-
-function enclosingObjects(stack: Container[], text: string): JsonObjectRange[] {
-  return stack
-    .filter((container): container is ObjectContainer => container.kind === 'object')
-    .map((container) => ({
-      path: container.path,
-      start: container.start,
-      end: findContainerEnd(text, container.start, '{', '}'),
-    }));
-}
-
-function contextForString(stack: Container[], text: string): JsonCompletionContext {
-  const top = stack[stack.length - 1];
-  if (!top) {
-    return {
-      kind: 'none',
-      path: [],
-      inString: true,
-      key: null,
-      existingKeys: [],
-      enclosingObjects: [],
-    };
-  }
-
-  if (top.kind === 'object' && top.state === 'key') {
-    return {
-      kind: 'key',
-      path: top.path,
-      inString: true,
-      key: null,
-      existingKeys: [...top.existingKeys],
-      enclosingObjects: enclosingObjects(stack, text),
-    };
-  }
-  if (
-    (top.kind === 'object' && top.state === 'value') ||
-    (top.kind === 'array' && top.state === 'value')
-  ) {
-    return {
-      kind: 'value',
-      path: top.path,
-      inString: true,
-      key: top.kind === 'object' ? top.currentKey : null,
-      existingKeys: top.kind === 'object' ? [...top.existingKeys] : [],
-      enclosingObjects: enclosingObjects(stack, text),
-    };
-  }
-  return { ...EMPTY_CONTEXT, inString: true, enclosingObjects: enclosingObjects(stack, text) };
-}
-
-function childPathForObject(stack: Container[], key: string | null): string[] {
-  const top = stack[stack.length - 1];
-  if (!top) return [];
-  if (top.kind === 'object') {
-    return [...top.path, key ?? top.currentKey ?? ''];
-  }
-  return [...top.path, String(top.index)];
-}
-
-function beginValue(stack: Container[], key: string | null): string[] {
-  const top = stack[stack.length - 1];
-  if (!top) return [];
-  const path = childPathForObject(stack, key);
-  if (top.kind === 'object') {
-    top.state = 'comma';
-    top.currentKey = null;
-  } else {
-    top.state = 'comma';
-    top.index += 1;
-  }
-  return path;
-}
-
-function consumeString(stack: Container[], value: string): void {
-  const top = stack[stack.length - 1];
-  if (!top) return;
-  if (top.kind === 'object') {
-    if (top.state === 'key') {
-      top.currentKey = value;
-      top.existingKeys.add(value);
-      top.state = 'colon';
-    } else if (top.state === 'value') {
-      top.state = 'comma';
-      top.currentKey = null;
-    }
-    return;
-  }
-  if (top.state === 'value') {
-    top.state = 'comma';
-    top.index += 1;
-  }
-}
-
 /**
- * Computes the JSON completion context at a 0-based offset.
+ * Determines the completion context at a 0-based offset in a Cedar JSON
+ * document (entities, context, or Cedar JSON schema). The AST parser tolerates
+ * incomplete strings/containers and trailing commas.
  */
 export function getJsonCompletionContext(text: string, offset: number): JsonCompletionContext {
-  const stack: Container[] = [];
-  let index = 0;
+  if (text.length === 0) return EMPTY_CONTEXT;
+  const document = parseJsonDocument(text);
+  const context = contextAtOffset(document, offset);
+  if (!context.container) return EMPTY_CONTEXT;
 
-  while (index < offset) {
-    const char = text[index];
-    if (isWhitespace(char)) {
-      index += 1;
-      continue;
-    }
+  const path = context.path.map((segment) => String(segment));
+  const enclosingObjects = context.enclosingObjects.map((object) => ({
+    path: object.path.map((segment) => String(segment)),
+    start: object.start,
+    end: object.end,
+  }));
 
-    if (char === '"') {
-      const start = index;
-      index += 1;
-      let closed = false;
-      while (index < offset) {
-        if (text[index] === '\\') {
-          index += 2;
-          continue;
-        }
-        if (text[index] === '"') {
-          index += 1;
-          closed = true;
-          break;
-        }
-        index += 1;
-      }
-      if (!closed) return contextForString(stack, text);
-      consumeString(stack, text.slice(start + 1, index - 1));
-      continue;
-    }
-
-    if (char === '{' || char === '[') {
-      const top = stack[stack.length - 1];
-      let path: string[];
-      if (!top) {
-        path = [];
-      } else {
-        path = beginValue(stack, top.kind === 'object' ? top.currentKey : null);
-      }
-      if (char === '{') {
-        stack.push({
-          kind: 'object',
-          path,
-          start: index,
-          state: 'key',
-          currentKey: null,
-          existingKeys: new Set(),
-        });
-      } else {
-        stack.push({ kind: 'array', path, start: index, state: 'value', index: 0 });
-      }
-      index += 1;
-      continue;
-    }
-
-    if (char === '}' || char === ']') {
-      const top = stack[stack.length - 1];
-      if ((char === '}' && top?.kind === 'object') || (char === ']' && top?.kind === 'array')) {
-        stack.pop();
-      }
-      index += 1;
-      continue;
-    }
-
-    if (char === ',') {
-      const top = stack[stack.length - 1];
-      if (top?.kind === 'object' && top.state === 'comma') {
-        top.state = 'key';
-      } else if (top?.kind === 'array' && top.state === 'comma') {
-        top.state = 'value';
-      }
-      index += 1;
-      continue;
-    }
-
-    if (char === ':') {
-      const top = stack[stack.length - 1];
-      if (top?.kind === 'object' && top.state === 'colon') {
-        top.state = 'value';
-      }
-      index += 1;
-      continue;
-    }
-
-    // Primitive value (number, true, false, null).
-    const top = stack[stack.length - 1];
-    if (
-      top &&
-      ((top.kind === 'object' && top.state === 'value') ||
-        (top.kind === 'array' && top.state === 'value'))
-    ) {
-      let end = index;
-      while (end < offset && !isWhitespace(text[end]) && !',}]'.includes(text[end])) {
-        end += 1;
-      }
-      if (end === index) {
-        index += 1;
-        continue;
-      }
-      if (top.kind === 'object') {
-        top.state = 'comma';
-        top.currentKey = null;
-      } else {
-        top.state = 'comma';
-        top.index += 1;
-      }
-      index = end;
-      continue;
-    }
-
-    index += 1;
-  }
-
-  const top = stack[stack.length - 1];
-  if (!top) return EMPTY_CONTEXT;
-
-  if (top.kind === 'object' && top.state === 'key') {
+  if (context.inKey || context.keyPosition) {
     return {
       kind: 'key',
-      path: top.path,
-      inString: false,
-      key: null,
-      existingKeys: [...top.existingKeys],
-      enclosingObjects: enclosingObjects(stack, text),
+      path,
+      inString: context.inString,
+      key: context.inKey ? (context.key ?? null) : null,
+      existingKeys: context.existingKeys,
+      enclosingObjects,
     };
   }
-  if (
-    (top.kind === 'object' && top.state === 'value') ||
-    (top.kind === 'array' && top.state === 'value')
-  ) {
+
+  if (context.valuePosition) {
     return {
       kind: 'value',
-      path: top.path,
-      inString: false,
-      key: top.kind === 'object' ? top.currentKey : null,
-      existingKeys: top.kind === 'object' ? [...top.existingKeys] : [],
-      enclosingObjects: enclosingObjects(stack, text),
+      path,
+      inString: context.inString,
+      key: context.key,
+      existingKeys: context.existingKeys,
+      enclosingObjects,
     };
   }
+
   return {
     kind: 'none',
-    path: top.path,
-    inString: false,
-    key: null,
-    existingKeys: top.kind === 'object' ? [...top.existingKeys] : [],
-    enclosingObjects: enclosingObjects(stack, text),
+    path,
+    inString: context.inString,
+    key: context.key,
+    existingKeys: context.existingKeys,
+    enclosingObjects,
   };
 }
 

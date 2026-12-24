@@ -1,5 +1,6 @@
 import type { editor, languages } from 'monaco-editor';
 
+import type { SchemaRegistry } from '../core/schema-registry.js';
 import type { CedarJsonEditorMode, MonacoApi, SchemaInput } from '../types.js';
 import type { CedarWorkerService } from '../workers/cedar-service.js';
 import { getCedarCompletionContext } from './cedar-context.js';
@@ -32,6 +33,8 @@ export interface SchemaIntelligenceBinding {
   /** Additional schemas linked with `getSchema` before conversion. */
   getLinkedSchemas?: () => SchemaInput[] | undefined;
   getService: () => CedarWorkerService | null;
+  /** Shared schema registry/cache; preferred over ad-hoc describeSchema loads. */
+  getSchemaRegistry?: () => SchemaRegistry | null;
   isEnabled: () => boolean;
   /** Present for JSON editor bindings: which Cedar JSON mode is active. */
   getMode?: () => CedarJsonEditorMode | null;
@@ -114,6 +117,15 @@ export function getSchemaModelForBinding(
       cacheSchema(key, local);
       return local;
     }
+  }
+
+  const registry = binding.getSchemaRegistry?.();
+  if (registry) {
+    const linked = binding.getLinkedSchemas?.() ?? [];
+    const resolved = registry.peek(schema, linked);
+    if (resolved) return resolved.model;
+    void registry.resolve(schema, linked);
+    return null;
   }
 
   startSchemaLoad(schemas, binding.getService());

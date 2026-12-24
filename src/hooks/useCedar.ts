@@ -29,7 +29,7 @@ const notReadyMessage = (error: Error | null) => error?.message ?? 'Cedar WASM n
  * open with an error result when the worker cannot initialize).
  */
 export function useCedar() {
-  const { service } = useCedarRuntime();
+  const { service, client } = useCedarRuntime();
 
   const subscribe = useCallback(
     (onStoreChange: () => void) => service.subscribe(onStoreChange),
@@ -51,7 +51,7 @@ export function useCedar() {
       if (!(await service.connect())) {
         return { success: false, errors: [notReadyMessage(service.getSnapshot().error)] };
       }
-      const diagnostics = await service.validatePolicy(policy, schema, linkedSchemas);
+      const diagnostics = await client.validatePolicy(policy, schema, linkedSchemas);
       const latest = service.getSnapshot();
       if (!latest.isReady) {
         return { success: false, errors: [notReadyMessage(latest.error)] };
@@ -61,7 +61,7 @@ export function useCedar() {
         errors: diagnostics.map((diagnostic) => diagnostic.message),
       };
     },
-    [service],
+    [client, service],
   );
 
   const format = useCallback(

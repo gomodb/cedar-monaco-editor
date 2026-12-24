@@ -1,12 +1,17 @@
 /**
- * Best-effort lexical context detection for the Cedar policy editor.
- *
- * This is intentionally not a full Cedar parser: the editor must offer
- * completions while the policy is incomplete. It tokenizes source up to the
- * cursor (skipping comments and strings) and applies lightweight rules for
- * scope clauses, `is`/`has`/`.` positions, and action constraints.
+ * Policy context, action scope and hover-target extraction backed by the Cedar
+ * CST. A tolerant parser supplies exact spans for UIDs, attribute chains, scope
+ * clauses and conditions; semantic validation remains with cedar-wasm.
  */
 
+import {
+  type CedarDocument,
+  type CedarNode,
+  type CedarToken,
+  nodePathAtOffset,
+  parsePolicySet,
+  tokenAtOffset,
+} from '../core/cedar/index.js';
 import type { CedarAttributeBase } from './cedar-attribute-types.js';
 import type { CedarHoverTarget } from './cedar-hover-types.js';
 
@@ -29,440 +34,416 @@ export type CedarCompletionContext =
   | { kind: 'attribute'; base: CedarAttributeBase | null; path: string[] }
   | { kind: 'expression' };
 
-interface LexToken {
-  type: 'ident' | 'string' | 'number' | 'punct';
-  value: string;
+const SCOPE_VARIABLES = new Set(['principal', 'resource', 'action']);
+const VARIABLES = new Set(['principal', 'resource', 'context']);
+
+interface ChainSegment {
+  name: string;
   start: number;
   end: number;
 }
 
-interface ScanResult {
-  tokens: LexToken[];
-  inComment: boolean;
-  inString: boolean;
-  stringStart: number | null;
+interface AttributeChain {
+  base: CedarAttributeBase | null;
+  baseSpan?: { start: number; end: number };
+  segments: ChainSegment[];
 }
 
-const SCOPE_VARIABLES = new Set(['principal', 'resource', 'action']);
-const VARIABLES = new Set(['principal', 'resource', 'context']);
-
-function isIdentStart(char: string): boolean {
-  return /[A-Za-z_]/.test(char);
+function segmentStart(node: CedarNode, name: string): number | null {
+  const index = node.text.lastIndexOf(`.${name}`);
+  if (index === -1) return null;
+  return node.span.start + index + 1;
 }
 
-function isIdentPart(char: string): boolean {
-  return /[A-Za-z0-9_]/.test(char);
-}
-
-function scanCedar(text: string, limit: number): ScanResult {
-  const tokens: LexToken[] = [];
-  let index = 0;
-
-  while (index < limit) {
-    const char = text[index];
-    if (/\s/.test(char)) {
-      index += 1;
-      continue;
-    }
-
-    if (char === '/' && text[index + 1] === '/') {
-      const newline = text.indexOf('\n', index + 2);
-      if (newline === -1 || newline >= limit) {
-        return { tokens, inComment: true, inString: false, stringStart: null };
+function chainFromExpression(node: CedarNode | undefined): AttributeChain | null {
+  if (!node) return null;
+  const segments: ChainSegment[] = [];
+  let current: CedarNode | undefined = node;
+  while (current && (current.kind === 'attribute' || current.kind === 'methodCall')) {
+    const name = current.attrs?.name;
+    if (typeof name === 'string' && name.length > 0) {
+      const start = segmentStart(current, name);
+      if (start !== null) {
+        segments.unshift({ name, start, end: start + name.length });
       }
-      index = newline + 1;
-      continue;
     }
-
-    if (char === '/' && text[index + 1] === '*') {
-      const close = text.indexOf('*/', index + 2);
-      if (close === -1 || close + 1 >= limit) {
-        return { tokens, inComment: true, inString: false, stringStart: null };
-      }
-      index = close + 2;
-      continue;
-    }
-
-    if (char === '"') {
-      const start = index;
-      index += 1;
-      let closed = false;
-      while (index < limit) {
-        if (text[index] === '\\') {
-          index += 2;
-          continue;
-        }
-        if (text[index] === '"') {
-          index += 1;
-          closed = true;
-          break;
-        }
-        index += 1;
-      }
-      if (!closed) {
-        return { tokens, inComment: false, inString: true, stringStart: start };
-      }
-      tokens.push({
-        type: 'string',
-        value: text.slice(start + 1, index - 1),
-        start,
-        end: index,
-      });
-      continue;
-    }
-
-    if (isIdentStart(char)) {
-      const start = index;
-      index += 1;
-      while (index < limit && isIdentPart(text[index])) index += 1;
-      tokens.push({
-        type: 'ident',
-        value: text.slice(start, index),
-        start,
-        end: index,
-      });
-      continue;
-    }
-
-    if (/[0-9]/.test(char)) {
-      const start = index;
-      index += 1;
-      while (index < limit && /[0-9.]/.test(text[index])) index += 1;
-      tokens.push({
-        type: 'number',
-        value: text.slice(start, index),
-        start,
-        end: index,
-      });
-      continue;
-    }
-
-    const twoChars = text.slice(index, index + 2);
-    if (['::', '==', '!=', '<=', '>=', '&&', '||'].includes(twoChars)) {
-      tokens.push({ type: 'punct', value: twoChars, start: index, end: index + 2 });
-      index += 2;
-      continue;
-    }
-
-    tokens.push({ type: 'punct', value: char, start: index, end: index + 1 });
-    index += 1;
+    current = current.children[0];
   }
-
-  return { tokens, inComment: false, inString: false, stringStart: null };
-}
-
-/**
- * If the tokens end in an action/entity UID prefix such as `Action::` or
- * `Ns::User::` immediately before an opening string, return the UID type.
- */
-function typeBeforeString(tokens: LexToken[]): { typeName: string; isAction: boolean } | undefined {
-  const last = tokens[tokens.length - 1];
-  if (tokens.length < 2 || last?.type !== 'punct' || last.value !== '::') return undefined;
-  const parts: string[] = [];
-  let index = tokens.length - 2;
-  while (index >= 0 && tokens[index].type === 'ident') {
-    parts.unshift(tokens[index].value);
-    const separator = tokens[index - 1];
-    if (separator?.type !== 'punct' || separator.value !== '::') break;
-    index -= 2;
-  }
-  return { typeName: parts.join('::'), isAction: parts[parts.length - 1] === 'Action' };
-}
-
-function lastToken(tokens: LexToken[]): LexToken | undefined {
-  return tokens[tokens.length - 1];
-}
-
-function isVariableToken(token: LexToken | undefined): token is LexToken {
-  return token?.type === 'ident' && VARIABLES.has(token.value);
-}
-
-function findVariableBefore(tokens: LexToken[], endIndex: number): CedarAttributeBase | null {
-  for (let index = endIndex; index >= 0; index -= 1) {
-    const token = tokens[index];
-    if (isVariableToken(token)) return token.value as CedarAttributeBase;
-  }
-  return null;
-}
-
-function attributeSegments(tokens: LexToken[], endIndex = tokens.length): string[] {
-  let baseIndex = -1;
-  for (let index = endIndex - 1; index >= 0; index -= 1) {
-    if (isVariableToken(tokens[index])) {
-      baseIndex = index;
-      break;
+  if (!current) return null;
+  let base: CedarAttributeBase | null = null;
+  if (current.kind === 'identifier') {
+    const name = current.attrs?.name;
+    if (typeof name === 'string' && VARIABLES.has(name)) {
+      base = name as CedarAttributeBase;
     }
   }
-  if (baseIndex === -1) return [];
-  const segments: string[] = [];
-  for (let index = baseIndex + 1; index < endIndex; index += 1) {
-    const token = tokens[index];
-    if (token.type === 'ident') segments.push(token.value);
-  }
-  return segments;
+  return { base, baseSpan: current.span, segments };
 }
 
-function findAttributeBase(tokens: LexToken[]): CedarAttributeBase | null {
-  let index = tokens.length - 1;
-  while (index >= 0) {
-    const token = tokens[index];
-    if (token.type === 'ident' || (token.type === 'punct' && token.value === '.')) {
-      if (token.type === 'ident' && VARIABLES.has(token.value)) {
-        return token.value as CedarAttributeBase;
-      }
-      index -= 1;
-      continue;
+function deepestNode<T extends string>(
+  path: CedarNode[],
+  kinds: readonly T[],
+): CedarNode | undefined {
+  const kindSet = new Set<string>(kinds);
+  for (let index = path.length - 1; index >= 0; index -= 1) {
+    if (kindSet.has(path[index].kind)) return path[index];
+  }
+  return undefined;
+}
+
+function uidHoverNode(path: CedarNode[]): CedarNode | undefined {
+  return deepestNode(path, ['actionUid', 'entityUid'] as const);
+}
+
+function tokenKindAt(document: CedarDocument, offset: number): CedarToken | undefined {
+  return tokenAtOffset(document.tokens, offset);
+}
+
+function scopeNodeFor(path: CedarNode[], offset: number): CedarNode | undefined {
+  for (let index = path.length - 1; index >= 0; index -= 1) {
+    const node = path[index];
+    if (node.kind === 'scope' && offset >= node.span.start && offset <= node.span.end) {
+      return node;
     }
-    break;
   }
-  return null;
+  return undefined;
 }
 
-/** Finds the currently open `permit(...)`/`forbid(...)` scope before the cursor. */
-function findOpenScopeIndex(tokens: LexToken[]): number | null {
+function scopeClauseTokens(
+  document: CedarDocument,
+  scope: CedarNode,
+  offset: number,
+): CedarToken[] {
+  const tokens = document.tokens.filter(
+    (token) =>
+      token.kind !== 'comment' && token.span.start >= scope.span.start && token.span.start < offset,
+  );
   let depth = 0;
-  for (let index = tokens.length - 1; index >= 0; index -= 1) {
+  let startIndex = 0;
+  for (let index = 0; index < tokens.length; index += 1) {
     const token = tokens[index];
-    if (token.type === 'punct' && token.value === ')') {
-      depth += 1;
-    } else if (token.type === 'punct' && token.value === '(') {
-      if (depth === 0) {
-        const previous = tokens[index - 1];
-        if (
-          previous?.type === 'ident' &&
-          (previous.value === 'permit' || previous.value === 'forbid')
-        ) {
-          return index;
-        }
-        return null;
-      }
-      depth -= 1;
+    if (token.kind !== 'punct') continue;
+    if (token.text === '[' || token.text === '{') depth += 1;
+    else if (token.text === ']' || token.text === '}') depth -= 1;
+    else if (token.text === '(') {
+      if (index === 0) startIndex = 1;
+      else depth += 1;
+    } else if (token.text === ')' && depth > 0) depth -= 1;
+    else if (token.text === ',' && depth === 0) startIndex = index + 1;
+  }
+  return tokens.slice(startIndex);
+}
+
+function scopeCompletionContext(
+  document: CedarDocument,
+  scope: CedarNode,
+  offset: number,
+): CedarCompletionContext {
+  const current = scopeClauseTokens(document, scope, offset);
+  const words = current.filter((token) => token.kind === 'word');
+  const variableToken = words.find((token) => SCOPE_VARIABLES.has(token.text));
+  if (!variableToken) return { kind: 'scope-variable' };
+  const variable = variableToken.text as CedarScopeVariable;
+  const last = current[current.length - 1];
+  const typingVariable =
+    words.length === 1 && last !== undefined && last.kind === 'word' && last.span.end === offset;
+  if (typingVariable) return { kind: 'scope-variable' };
+  if (last?.kind === 'word' && last.text === 'is') return { kind: 'entity-type' };
+  if (variable === 'action') return { kind: 'action', inString: false };
+  return { kind: 'entity-type' };
+}
+
+function attributeCompletionContext(
+  path: CedarNode[],
+  offset: number,
+): CedarCompletionContext | null {
+  const chainNode = deepestNode(path, ['attribute', 'methodCall'] as const);
+  if (chainNode) {
+    const chain = chainFromExpression(chainNode);
+    if (chain) {
+      return {
+        kind: 'attribute',
+        base: chain.base,
+        path: chain.segments.map((segment) => segment.name),
+      };
     }
   }
+  const hasNode = deepestNode(path, ['binary'] as const);
+  if (hasNode && hasNode.attrs?.operator === 'has') {
+    const left = hasNode.children[0];
+    const chain = chainFromExpression(left);
+    if (chain) {
+      return {
+        kind: 'attribute',
+        base: chain.base,
+        path: chain.segments.map((segment) => segment.name),
+      };
+    }
+  }
+  void offset;
   return null;
 }
 
-function currentScopeSegment(tokens: LexToken[]): LexToken[] {
-  const scopeStart = findOpenScopeIndex(tokens);
-  if (scopeStart === null) return [];
-  const scopeTokens = tokens.slice(scopeStart + 1);
-  let depth = 0;
-  let segmentStart = 0;
-  for (let index = 0; index < scopeTokens.length; index += 1) {
-    const token = scopeTokens[index];
-    if (token.type !== 'punct') continue;
-    if (['(', '[', '{'].includes(token.value)) depth += 1;
-    else if ([')', ']', '}'].includes(token.value)) depth -= 1;
-    else if (token.value === ',' && depth === 0) segmentStart = index + 1;
+function hasNodeFor(path: CedarNode[]): CedarNode | undefined {
+  for (let index = path.length - 1; index >= 0; index -= 1) {
+    const node = path[index];
+    if (node.kind === 'binary' && node.attrs?.operator === 'has') return node;
   }
-  return scopeTokens.slice(segmentStart);
+  return undefined;
+}
+
+function uidTargetFromString(
+  tokens: readonly CedarToken[],
+  token: CedarToken,
+  offset: number,
+): CedarHoverTarget | null {
+  const index = tokens.indexOf(token);
+  if (index < 1) return null;
+  let cursor = index - 1;
+  const words: CedarToken[] = [];
+  while (cursor >= 0) {
+    const separator = tokens[cursor];
+    if (separator.kind !== 'punct' || separator.text !== '::') break;
+    const word = tokens[cursor - 1];
+    if (!word || word.kind !== 'word') break;
+    words.push(word);
+    cursor -= 2;
+  }
+  if (words.length === 0) return null;
+  const typeWords = [...words].reverse();
+  const typeName = typeWords.map((word) => word.text).join('::');
+  const start = typeWords[0].span.start;
+  const end = token.span.end;
+  if (offset < start || offset > end) return null;
+  if (typeName === 'Action' || typeName.endsWith('::Action')) {
+    return { kind: 'action', actionType: typeName, id: token.value ?? '', start, end };
+  }
+  return { kind: 'entity-eid', entityType: typeName, id: token.value ?? '', start, end };
+}
+
+function stringUidTarget(
+  document: CedarDocument,
+  token: CedarToken | undefined,
+  offset: number,
+): CedarHoverTarget | null {
+  if (!token || token.kind !== 'string') return null;
+  return uidTargetFromString(document.tokens, token, offset);
+}
+
+function uidCompletionContext(
+  document: CedarDocument,
+  path: CedarNode[],
+  offset: number,
+): CedarCompletionContext | null {
+  const token = tokenKindAt(document, offset);
+  if (!token || token.kind !== 'string') return null;
+  const tokenTarget = stringUidTarget(document, token, offset);
+  if (tokenTarget?.kind === 'action') {
+    return { kind: 'action', inString: true, actionType: tokenTarget.actionType };
+  }
+  if (tokenTarget?.kind === 'entity-eid') {
+    return { kind: 'entity-eid', entityType: tokenTarget.entityType };
+  }
+  const uidNode = uidHoverNode(path);
+  if (!uidNode) return null;
+  const attrs = uidNode.attrs ?? {};
+  if (uidNode.kind === 'actionUid') {
+    const actionType = typeof attrs.actionType === 'string' ? attrs.actionType : undefined;
+    return { kind: 'action', inString: true, ...(actionType ? { actionType } : {}) };
+  }
+  const entityType = typeof attrs.entityType === 'string' ? attrs.entityType : '';
+  return { kind: 'entity-eid', entityType };
 }
 
 /**
  * Determines the completion context at a 0-based offset in the policy text.
  */
 export function getCedarCompletionContext(text: string, offset: number): CedarCompletionContext {
-  const scan = scanCedar(text, offset);
-  if (scan.inComment) return { kind: 'none' };
+  const document = parsePolicySet(text);
+  const token = tokenKindAt(document, offset);
+  if (token?.kind === 'comment') return { kind: 'none' };
 
-  if (scan.inString) {
-    const reference = typeBeforeString(scan.tokens);
-    if (!reference) return { kind: 'none' };
-    return reference.isAction
-      ? { kind: 'action', inString: true, actionType: reference.typeName }
-      : { kind: 'entity-eid', entityType: reference.typeName };
-  }
+  const path = nodePathAtOffset(document.root, offset);
+  const uidContext = uidCompletionContext(document, path, offset);
+  if (uidContext) return uidContext;
+  if (token?.kind === 'string') return { kind: 'none' };
 
-  const last = lastToken(scan.tokens);
-  const hasWordPrefix = last?.type === 'ident' && last.end === offset;
-  const contextTokens = hasWordPrefix ? scan.tokens.slice(0, -1) : scan.tokens;
-  const previous = lastToken(contextTokens);
+  const attributeContext = attributeCompletionContext(path, offset);
+  if (attributeContext) return attributeContext;
 
-  if (previous?.type === 'punct' && previous.value === '.') {
-    const beforeDot = contextTokens.slice(0, -1);
-    const base = findAttributeBase(beforeDot);
-    return { kind: 'attribute', base, path: attributeSegments(beforeDot) };
-  }
-
-  if (previous?.type === 'ident' && previous.value === 'has') {
-    const beforeHas = contextTokens.slice(0, -1);
-    const base = findVariableBefore(contextTokens, contextTokens.length - 2);
-    return { kind: 'attribute', base, path: attributeSegments(beforeHas) };
-  }
-
-  if (previous?.type === 'ident' && previous.value === 'is') {
-    return { kind: 'entity-type' };
-  }
-
-  const scopeSegment = currentScopeSegment(contextTokens);
-  if (scopeSegment.length > 0 || findOpenScopeIndex(contextTokens) !== null) {
-    const variable = scopeSegment.find(
-      (token): token is LexToken & { value: CedarScopeVariable } =>
-        token.type === 'ident' && SCOPE_VARIABLES.has(token.value),
-    ) as (LexToken & { value: CedarScopeVariable }) | undefined;
-
-    if (!variable) {
-      // Empty scope or typing the first variable (`pri` → `principal`).
-      return { kind: 'scope-variable' };
-    }
-    if (variable.value === 'action') return { kind: 'action', inString: false };
-    return { kind: 'entity-type' };
-  }
+  const scope = scopeNodeFor(path, offset);
+  if (scope) return scopeCompletionContext(document, scope, offset);
 
   return { kind: 'expression' };
 }
 
-function parseActionUid(
-  tokens: LexToken[],
-  startIndex: number,
-): { reference: CedarActionReference; nextIndex: number } | null {
-  const parts: string[] = [];
-  let index = startIndex;
-  while (index < tokens.length) {
-    const token = tokens[index];
-    if (token.type !== 'ident') return null;
-    parts.push(token.value);
-    index += 1;
-    const separator = tokens[index];
-    if (separator?.type !== 'punct' || separator.value !== '::') return null;
-    index += 1;
-    const next = tokens[index];
-    if (next?.type === 'string') {
-      return {
-        reference: { actionType: parts.join('::'), id: next.value },
-        nextIndex: index + 1,
-      };
+function collectActionUids(node: CedarNode, references: CedarActionReference[]): void {
+  if (node.kind === 'actionUid') {
+    const actionType = node.attrs?.actionType;
+    const id = node.attrs?.id;
+    if (typeof actionType === 'string' && typeof id === 'string') {
+      references.push({ actionType, id });
     }
-    if (next?.type !== 'ident') return null;
+    return;
   }
-  return null;
+  for (const child of node.children) collectActionUids(child, references);
+}
+
+function policyForOffset(document: CedarDocument, offset: number): CedarNode | undefined {
+  let policy: CedarNode | undefined;
+  for (const child of document.root.children) {
+    if (child.kind !== 'policy') continue;
+    if (child.span.start > offset) break;
+    policy = child;
+  }
+  return policy;
 }
 
 /**
  * Extracts action UIDs referenced by `action == ...` or `action in ...` clauses
- * before the cursor. Used to scope attribute/context completions.
+ * in the policy containing the cursor. Used to scope attribute/context completions.
  */
 export function getCedarActionScope(text: string, offset: number): CedarActionReference[] {
-  const { tokens, inString } = scanCedar(text, offset);
-  if (inString) return [];
+  const document = parsePolicySet(text);
+  const policy = policyForOffset(document, offset);
+  if (!policy) return [];
+  const scope = policy.children.find((child) => child.kind === 'scope');
+  if (!scope) return [];
   const references: CedarActionReference[] = [];
-
-  // Scope to the policy containing the cursor: a policy set can contain many
-  // permits/forbids, and an action constraint in an earlier policy must not
-  // leak suggestions into a later one.
-  let policyStart = 0;
-  for (let index = tokens.length - 1; index >= 0; index -= 1) {
-    const token = tokens[index];
-    if (token.type === 'ident' && (token.value === 'permit' || token.value === 'forbid')) {
-      policyStart = index;
-      break;
-    }
+  for (const clause of scope.children) {
+    if (clause.kind !== 'scopeClause' || clause.attrs?.variable !== 'action') continue;
+    collectActionUids(clause, references);
   }
-
-  for (let index = policyStart; index < tokens.length; index += 1) {
-    const token = tokens[index];
-    if (token.type !== 'ident' || token.value !== 'action') continue;
-    const operator = tokens[index + 1];
-    const isEquality = operator?.type === 'punct' && operator.value === '==';
-    const isMembership = operator?.type === 'ident' && operator.value === 'in';
-    if (!isEquality && !isMembership) continue;
-
-    let cursor = index + 2;
-    if (operator.value === 'in' && tokens[cursor]?.value === '[') {
-      cursor += 1;
-      while (cursor < tokens.length && tokens[cursor]?.value !== ']') {
-        const parsed = parseActionUid(tokens, cursor);
-        if (!parsed) {
-          cursor += 1;
-          continue;
-        }
-        references.push(parsed.reference);
-        cursor = parsed.nextIndex;
-        if (tokens[cursor]?.value === ',') cursor += 1;
-      }
-      index = cursor;
-      continue;
-    }
-
-    const parsed = parseActionUid(tokens, cursor);
-    if (parsed) {
-      references.push(parsed.reference);
-      index = parsed.nextIndex - 1;
-    }
-  }
-
   return references;
 }
 
-/**
- * Finds the schema-relevant symbol at a 1-based column on a line for hover.
- */
-export function getCedarHoverTarget(lineText: string, column: number): CedarHoverTarget | null {
-  const offset = Math.max(0, Math.min(lineText.length, column - 1));
-  const state = scanCedar(lineText, Math.min(lineText.length, offset + 1));
-  if (state.inComment) return null;
+function baseIdentifierTarget(chain: AttributeChain): CedarHoverTarget | null {
+  if (!chain.base || !chain.baseSpan) return null;
+  return {
+    kind: 'identifier',
+    name: chain.base,
+    start: chain.baseSpan.start,
+    end: chain.baseSpan.end,
+  };
+}
 
-  for (const match of lineText.matchAll(/((?:[A-Za-z_]\w*::)*Action::"[^"]*")/g)) {
-    const start = match.index ?? 0;
-    const end = start + match[0].length;
-    if (offset < start || offset > end) continue;
-    const actionMatch = /^((?:[A-Za-z_]\w*::)*Action)::"([^"]*)"$/.exec(match[0]);
-    if (actionMatch) {
-      return {
-        kind: 'action',
-        actionType: actionMatch[1],
-        id: actionMatch[2],
-        start,
-        end,
-      };
+function attributeHoverTarget(path: CedarNode[], offset: number): CedarHoverTarget | null {
+  const chainNode = deepestNode(path, ['attribute', 'methodCall'] as const);
+  const fromChain = chainNode ? chainFromExpression(chainNode) : null;
+  if (fromChain && fromChain.base) {
+    if (
+      fromChain.baseSpan &&
+      offset >= fromChain.baseSpan.start &&
+      offset <= fromChain.baseSpan.end
+    ) {
+      return baseIdentifierTarget(fromChain);
     }
-  }
-
-  for (const match of lineText.matchAll(/((?:[A-Za-z_]\w*::)*[A-Za-z_]\w*)::"([^"]*)"/g)) {
-    const start = match.index ?? 0;
-    const end = start + match[0].length;
-    if (offset < start || offset > end) continue;
-    return {
-      kind: 'entity-eid',
-      entityType: match[1],
-      id: match[2],
-      start,
-      end,
-    };
-  }
-
-  if (state.inString) return null;
-
-  for (const match of lineText.matchAll(/\b(principal|resource|context)((?:\.\w+)+)/g)) {
-    const fullStart = match.index ?? 0;
-    const fullEnd = fullStart + match[0].length;
-    if (offset < fullStart || offset > fullEnd) continue;
-    const chainStart = fullStart + match[1].length;
-    if (offset <= chainStart) continue;
-    const path: string[] = [];
-    for (const segment of match[2].matchAll(/\.(\w+)/g)) {
-      const segmentStart = chainStart + (segment.index ?? 0) + 1;
-      const segmentEnd = segmentStart + segment[1].length;
-      path.push(segment[1]);
-      if (offset >= segmentStart && offset <= segmentEnd) {
+    let prefix: string[] = [];
+    for (const segment of fromChain.segments) {
+      prefix = [...prefix, segment.name];
+      if (offset >= segment.start && offset <= segment.end) {
         return {
           kind: 'attribute',
-          base: match[1] as CedarAttributeBase,
-          path: [...path],
-          name: segment[1],
-          start: segmentStart,
-          end: segmentEnd,
+          base: fromChain.base,
+          path: prefix,
+          name: segment.name,
+          start: segment.start,
+          end: segment.end,
+        };
+      }
+    }
+  }
+  return null;
+}
+
+function identifierTargetFor(node: CedarNode | undefined): CedarHoverTarget | null {
+  if (!node) return null;
+  const name = node.attrs?.name;
+  if (typeof name !== 'string' || name.length === 0) return null;
+  if (node.kind === 'call') {
+    return { kind: 'identifier', name, start: node.span.start, end: node.span.start + name.length };
+  }
+  return { kind: 'identifier', name, start: node.span.start, end: node.span.end };
+}
+
+function hoverTargetInDocument(document: CedarDocument, offset: number): CedarHoverTarget | null {
+  const token = tokenKindAt(document, offset);
+  if (token?.kind === 'comment') return null;
+  const tokenUid = stringUidTarget(document, token, offset);
+  if (tokenUid) return tokenUid;
+  const path = nodePathAtOffset(document.root, offset);
+
+  const uidNode = uidHoverNode(path);
+  if (uidNode) {
+    const attrs = uidNode.attrs ?? {};
+    if (uidNode.kind === 'actionUid') {
+      const actionType = attrs.actionType;
+      const id = attrs.id;
+      if (typeof actionType === 'string' && typeof id === 'string') {
+        return { kind: 'action', actionType, id, start: uidNode.span.start, end: uidNode.span.end };
+      }
+    } else {
+      const entityType = attrs.entityType;
+      const id = attrs.id;
+      if (typeof entityType === 'string' && typeof id === 'string') {
+        return {
+          kind: 'entity-eid',
+          entityType,
+          id,
+          start: uidNode.span.start,
+          end: uidNode.span.end,
         };
       }
     }
   }
 
-  for (const match of lineText.matchAll(/(?:[A-Za-z_]\w*::)*[A-Za-z_]\w*/g)) {
-    const start = match.index ?? 0;
-    const end = start + match[0].length;
-    if (offset < start || offset > end) continue;
-    return { kind: 'identifier', name: match[0], start, end };
+  if (token?.kind === 'string') return null;
+
+  const attributeTarget = attributeHoverTarget(path, offset);
+  if (attributeTarget) return attributeTarget;
+
+  const entityTypeNode = deepestNode(path, ['entityType'] as const);
+  if (entityTypeNode) {
+    const target = identifierTargetFor(entityTypeNode);
+    if (target) return target;
   }
 
-  return null;
+  const hasNode = hasNodeFor(path);
+  if (hasNode) {
+    const chain = chainFromExpression(hasNode.children[0]);
+    if (chain?.base && chain.segments.length > 0) {
+      const last = chain.segments[chain.segments.length - 1];
+      return {
+        kind: 'attribute',
+        base: chain.base,
+        path: chain.segments.map((segment) => segment.name),
+        name: last.name,
+        start: last.start,
+        end: last.end,
+      };
+    }
+    const baseTarget = chain ? baseIdentifierTarget(chain) : null;
+    if (baseTarget) return baseTarget;
+  }
+
+  const identifierNode = deepestNode(path, ['identifier', 'call'] as const);
+  return identifierTargetFor(identifierNode);
+}
+
+/**
+ * Finds the schema-relevant symbol at a 1-based column on a line for hover.
+ * The line is parsed inside a synthetic policy wrapper so fragment lines such
+ * as `principal is App::User` or `context.photo.file_size > 0` get real CST
+ * spans without requiring the rest of the document.
+ */
+export function getCedarHoverTarget(lineText: string, column: number): CedarHoverTarget | null {
+  const lineOffset = Math.max(0, Math.min(lineText.length, column - 1));
+  const prefix = 'permit(principal, action, resource) when { ';
+  const source = `${prefix}${lineText}\n};`;
+  const document = parsePolicySet(source);
+  const target = hoverTargetInDocument(document, prefix.length + lineOffset);
+  if (!target) return null;
+  const start = Math.max(0, Math.min(lineText.length, target.start - prefix.length));
+  const end = Math.max(start, Math.min(lineText.length, target.end - prefix.length));
+  return { ...target, start, end };
 }

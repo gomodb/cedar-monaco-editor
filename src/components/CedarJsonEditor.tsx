@@ -81,7 +81,7 @@ export const CedarJsonEditor: React.FC<CedarJsonEditorProps> = ({
       linkedSchemas?: SchemaInput[],
     ): Promise<CedarEditorDiagnostic[]> =>
       runtime
-        ? runtime.service.validateJson(validateMode, content, schema, linkedSchemas)
+        ? runtime.client.validateJson(validateMode, content, schema, linkedSchemas)
         : Promise.resolve([]),
     [runtime],
   );
@@ -169,6 +169,7 @@ export const CedarJsonEditor: React.FC<CedarJsonEditorProps> = ({
           getSchema: () => stableSchemaRef.current,
           getLinkedSchemas: () => stableLinkedSchemasRef.current,
           getService: () => runtimeRef.current?.service ?? null,
+          getSchemaRegistry: () => runtimeRef.current?.schemas ?? null,
           isEnabled: () => schemaIntelligenceRef.current,
           getMode: () => modeRef.current,
         });
