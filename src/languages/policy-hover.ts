@@ -2,6 +2,7 @@ import type { languages } from 'monaco-editor';
 
 import { getCedarHoverTarget } from './cedar-context.js';
 import { policyAttributeCandidates } from './policy-attribute-intelligence.js';
+import { findPolicyExtensionFunction, policyFunctionMarkdown } from './policy-language-data.js';
 import { buildPolicyTagHover } from './policy-tag-intelligence.js';
 import {
   actionMarkdown,
@@ -76,6 +77,13 @@ export function buildPolicyHover(
       return buildPolicyTagHover(schemaModel, text, offset, target.base, target.path, range);
     }
     return null;
+  }
+
+  const extensionFunction = /^\s*\(/.test(lineText.slice(target.end))
+    ? findPolicyExtensionFunction(target.name)
+    : undefined;
+  if (extensionFunction) {
+    return { contents: [{ value: policyFunctionMarkdown(extensionFunction) }], range };
   }
 
   const entity = findEntityType(schemaModel, target.name);

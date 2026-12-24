@@ -81,7 +81,17 @@ describe('Schema-aware policy completions', () => {
     ]);
     expect(completionLabels('permit(principal is ‸')).toEqual(['App::Photo', 'App::User']);
     expect(completionLabels('permit(principal, action, resource) when { ‸')).toEqual(
-      expect.arrayContaining(['permit', 'App::User', 'App::Action::"read"']),
+      expect.arrayContaining([
+        'permit',
+        'App::User',
+        'App::Action::"read"',
+        '&&',
+        '||',
+        'ip',
+        'decimal',
+        'datetime',
+        'duration',
+      ]),
     );
   });
 
@@ -155,6 +165,39 @@ describe('Schema-aware policy hover', () => {
     expect(String(attr?.contents[0]?.value)).toContain('department');
     expect(String(attr?.contents[0]?.value)).toContain('Department (String)');
     expect(String(attr?.contents[0]?.value)).toContain('Optional attribute');
+
+    const fnLine = ') when { ip("127.0.0.1") == ip("127.0.0.1") };';
+    const fnPolicy =
+      'permit(principal, action, resource) when { ip("127.0.0.1") == ip("127.0.0.1") };';
+    const fnHover = buildPolicyHover(
+      model,
+      fnPolicy,
+      fnPolicy.indexOf('ip(') + 1,
+      fnLine,
+      1,
+      fnLine.indexOf('ip(') + 1,
+    );
+    expect(String(fnHover?.contents[0]?.value)).toContain('Extension function');
+    expect(String(fnHover?.contents[0]?.value)).toContain('ip');
+
+    const ipEntityModel = normalizeCedarSchema({
+      App: {
+        entityTypes: { ip: { shape: { type: 'Record', attributes: {} } } },
+        actions: {},
+      },
+    });
+    const ipEntityLine = '  principal is ip,';
+    const ipEntityPolicy = 'permit(principal is ip, action, resource);';
+    const ipEntityHover = buildPolicyHover(
+      ipEntityModel,
+      ipEntityPolicy,
+      ipEntityPolicy.indexOf('is ip') + 4,
+      ipEntityLine,
+      1,
+      ipEntityLine.indexOf('is ip') + 4,
+    );
+    expect(String(ipEntityHover?.contents[0]?.value)).toContain('**Entity type**');
+    expect(String(ipEntityHover?.contents[0]?.value)).not.toContain('Extension function');
 
     const entityLine = '  principal is App::User,';
     const entity = buildPolicyHover(

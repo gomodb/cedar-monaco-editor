@@ -8,6 +8,7 @@ import {
   policyAttributeItems,
 } from './policy-attribute-intelligence.js';
 import { buildPolicyHover } from './policy-hover.js';
+import { POLICY_EXTENSION_FUNCTIONS, POLICY_OPERATORS } from './policy-language-data.js';
 import { tagMethodCompletions } from './policy-tag-intelligence.js';
 import { actionMarkdown, entityMarkdown } from './schema-markdown.js';
 import {
@@ -305,6 +306,26 @@ export function buildPolicyCompletions(
     case 'expression':
       return [
         ...keywordItems(range, kinds),
+        ...POLICY_OPERATORS.map((operator, index) => ({
+          label: operator.label,
+          kind: kinds.Operator,
+          insertText: operator.label,
+          detail: operator.detail,
+          range,
+          sortText: `0_5_${index.toString().padStart(3, '0')}`,
+        })),
+        ...POLICY_EXTENSION_FUNCTIONS.map((fn, index) => ({
+          label: fn.name,
+          kind: kinds.Function,
+          insertText: `${fn.name}("")`,
+          filterText: fn.name,
+          detail: 'extension function',
+          documentation: {
+            value: `**Extension function** \`${fn.name}\`\n\n\`${fn.signature}\`\n\n${fn.description}`,
+          },
+          range,
+          sortText: `0_6_${index.toString().padStart(3, '0')}`,
+        })),
         ...entityItems(schemaModel, range, kinds),
         ...actionItems(schemaModel, range, kinds, { inString: false }),
       ];
