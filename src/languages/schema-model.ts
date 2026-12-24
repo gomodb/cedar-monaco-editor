@@ -33,6 +33,7 @@ export {
   findAttributeAtPath,
   findNestedAttributes,
   recordAttributes,
+  resolveTypeInfo,
 } from './schema-types.js';
 
 interface NamespaceEntry {
@@ -114,8 +115,8 @@ function normalizeEntity(
 ): CedarEntityInfo {
   const entity = asRecord(rawEntity);
   const enumValues = asStringArray(entity.enum);
-  const tags =
-    entity.tags === undefined ? undefined : displayType(resolveType(entity.tags, context));
+  const tagsType = entity.tags === undefined ? undefined : resolveType(entity.tags, context);
+  const tags = tagsType === undefined ? undefined : displayType(tagsType);
   return {
     name: qualifyName(namespace, name),
     attributes: enumValues.length > 0 ? [] : attributesFromShape(entity.shape, context),
@@ -123,6 +124,7 @@ function normalizeEntity(
       resolveEntityTypeName(type, context),
     ),
     tags,
+    tagsType,
     enumValues: enumValues.length > 0 ? enumValues : undefined,
     external: entity.external === true || undefined,
     annotations: annotationsFrom(entity.annotations),

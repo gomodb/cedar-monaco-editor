@@ -79,6 +79,11 @@ describe('Schema-aware policy completions', () => {
       'read',
       'write',
     ]);
+    expect(completionLabels('permit(principal, action == App::Action::"‸')).toEqual([
+      'read',
+      'write',
+    ]);
+    expect(completionLabels('permit(principal, action == Action::"‸')).toEqual([]);
     expect(completionLabels('permit(principal is ‸')).toEqual(['App::Photo', 'App::User']);
     expect(completionLabels('permit(principal, action, resource) when { ‸')).toEqual(
       expect.arrayContaining([

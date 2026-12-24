@@ -21,6 +21,19 @@ export type CedarJsonEditorMode =
   | { type: 'entities' }
   | { type: 'context'; action: { actionType: string; id: string } };
 
+export interface CedarSchemaLinkIssue {
+  message: string;
+  help?: string;
+  /** Zero-based index into the supplied schemas, when the source is known. */
+  schemaIndex?: number;
+  startLineNumber?: number;
+  startColumn?: number;
+  endLineNumber?: number;
+  endColumn?: number;
+  /** Schema symbol referenced by the error, useful for editor range mapping. */
+  target?: string;
+}
+
 export interface CedarSchemaLinkResult {
   success: boolean;
   /** Linked Cedar JSON schema when linking succeeds. */
@@ -29,6 +42,8 @@ export interface CedarSchemaLinkResult {
   externalEntityTypes?: string[];
   externalActions?: string[];
   errors: string[];
+  /** Structured link errors with source positions when Cedar reports them. */
+  issues?: CedarSchemaLinkIssue[];
 }
 
 export interface CedarSchemaCompletenessResult {
@@ -37,6 +52,7 @@ export interface CedarSchemaCompletenessResult {
   externalEntityTypes?: string[];
   externalActions?: string[];
   errors: string[];
+  issues?: CedarSchemaLinkIssue[];
 }
 
 export interface CedarEditorDiagnostic {

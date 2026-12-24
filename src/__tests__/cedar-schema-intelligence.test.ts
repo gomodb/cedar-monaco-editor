@@ -66,8 +66,26 @@ describe('Cedar schema editor completions', () => {
     expect(labels('namespace App { action "read" {}; action "write" in [‸')).toEqual(
       expect.arrayContaining(['App::Action::"read"']),
     );
+    expect(
+      labels(
+        'namespace Other { action "other"; }\naction "root";\nnamespace App { action "read"; action "write" in [‸',
+      ),
+    ).toEqual(expect.arrayContaining(['App::Action::"read"', 'Action::"root"']));
+    expect(
+      labels(
+        'namespace Other { action "other"; }\naction "root";\nnamespace App { action "read"; action "write" in [‸',
+      ),
+    ).not.toContain('Other::Action::"other"');
+    expect(labels('namespace App { action "read"; }\naction "root"; action "write" in [‸')).toEqual(
+      ['Action::"root"', 'Action::"write"'],
+    );
     expect(labels('@custom("x")\n@‸')).toEqual(expect.arrayContaining(['doc', 'custom']));
     expect(labels('@‸')).toContain('doc');
+    expect(labels('@doc(‸')).toEqual(['"..."']);
+    expect(labels('@doc("‸')).toEqual([]);
+    expect(labels('@doc("a)" ‸')).toEqual([]);
+    expect(labels('@doc("a)") entity ‸')).toEqual(expect.arrayContaining(['entity', 'String']));
+    expect(labels('@doc("x") entity ‸')).toEqual(expect.arrayContaining(['entity', 'String']));
   });
 
   it('offers types after tags and appliesTo keys plus in-list names', () => {
@@ -83,6 +101,23 @@ describe('Cedar schema editor completions', () => {
     const text = 'action "read" {};\naction "write" in [Action::"‸';
     const items = labels(text);
     expect(items).toEqual(['read', 'write']);
+    expect(labels('namespace App { action "read"; action "write" in [Action::"‸')).toEqual([
+      'read',
+      'write',
+    ]);
+    expect(
+      labels('namespace App { action "read"; }\naction "root"; action "write" in [Action::"‸'),
+    ).toEqual(['root', 'write']);
+    expect(
+      labels(
+        'namespace Other { action "other"; }\naction "root";\nnamespace App { action "read"; action "write" in [Action::"‸',
+      ),
+    ).toEqual(['read', 'root', 'write']);
+    expect(
+      labels(
+        '@doc("namespace Fake {")\nnamespace App { action "read"; }\naction "write" in [Action::"‸',
+      ),
+    ).toEqual(['write']);
     expect(completions('// entity ‸')).toEqual([]);
     expect(completions('action "read" {};\nentity User { name: "‸')).toEqual([]);
   });

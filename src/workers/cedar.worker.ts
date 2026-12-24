@@ -18,6 +18,7 @@ import type {
 import {
   handleLinkSchemas,
   handleSchemaCompleteness,
+  mapLinkDiagnostics,
   resolveJsonSchemas,
   resolvePolicySchemas,
   setSchemaLinkingWasm,
@@ -118,7 +119,11 @@ function handlePolicyValidate(msg: ValidatePolicyRequest): ValidatePolicyRespons
     if (msg.schema || (msg.linkedSchemas && msg.linkedSchemas.length > 0)) {
       const resolved = resolvePolicySchemas(msg.schema, msg.linkedSchemas);
       if (resolved.diagnostics) {
-        return { type: 'validate-policy-response', id: msg.id, diagnostics: resolved.diagnostics };
+        return {
+          type: 'validate-policy-response',
+          id: msg.id,
+          diagnostics: mapLinkDiagnostics(resolved.diagnostics, resolved.issues, msg.content),
+        };
       }
       if (!resolved.schema) {
         return { type: 'validate-policy-response', id: msg.id, diagnostics: [] };
@@ -238,7 +243,9 @@ function validateJsonEntities(
 ): CedarEditorDiagnostic[] {
   const entities = JSON.parse(content);
   const resolved = resolveJsonSchemas(schema, linkedSchemas);
-  if (resolved.diagnostics) return resolved.diagnostics;
+  if (resolved.diagnostics) {
+    return mapLinkDiagnostics(resolved.diagnostics, resolved.issues, content);
+  }
   const result = cedarWasm!.checkParseEntities({ entities, schema: resolved.schema });
   return result.type === 'success' ? [] : convertErrors(result.errors, content);
 }
@@ -252,7 +259,9 @@ function validateJsonContext(
   const context = JSON.parse(content);
   const actionUid = action ? { __entity: action } : undefined;
   const resolved = resolveJsonSchemas(schema, linkedSchemas);
-  if (resolved.diagnostics) return resolved.diagnostics;
+  if (resolved.diagnostics) {
+    return mapLinkDiagnostics(resolved.diagnostics, resolved.issues, content);
+  }
   const result = cedarWasm!.checkParseContext({
     context,
     schema: resolved.schema,

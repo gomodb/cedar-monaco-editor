@@ -7,6 +7,7 @@ import {
   getJsonCompletionContext,
   type JsonCompletionContext,
 } from './json-context.js';
+import { JSON_SCHEMA_KEY_DOCS, JSON_SCHEMA_TYPE_DOCS } from './json-schema-data.js';
 import { getModelBinding, getSchemaModelForBinding } from './schema-intelligence.js';
 import { attributeMarkdown, entityMarkdown, enumValueMarkdown } from './schema-markdown.js';
 import {
@@ -114,9 +115,30 @@ function uidValueHover(
  * Builds schema-aware hover documentation for Cedar JSON editors. Exported for
  * unit tests; production calls it from the JSON hover provider.
  */
+function buildSchemaJsonHover(
+  text: string,
+  offset: number,
+  range: languages.Hover['range'],
+): languages.Hover | null {
+  const context = getJsonCompletionContext(text, offset);
+  if (context.kind === 'none') return null;
+  const string = stringAtOffset(text, offset);
+  if (context.kind === 'key') {
+    const key = string?.value;
+    const doc = key ? JSON_SCHEMA_KEY_DOCS[key] : undefined;
+    return doc ? hover(`**Cedar JSON schema key** \`${key}\`\n\n${doc}`, range) : null;
+  }
+  if (context.kind === 'value' && string) {
+    const doc = JSON_SCHEMA_TYPE_DOCS[string.value];
+    return doc ? hover(`**Cedar JSON schema type** \`${string.value}\`\n\n${doc}`, range) : null;
+  }
+  return null;
+}
+
 export function buildJsonHover(options: JsonHoverOptions): languages.Hover | null {
   const { mode, schemaModel, text, offset, range } = options;
-  if (!schemaModel || mode.type === 'schema') return null;
+  if (mode.type === 'schema') return buildSchemaJsonHover(text, offset, range);
+  if (!schemaModel) return null;
   const context = getJsonCompletionContext(text, offset);
   if (context.kind === 'none') return null;
 
@@ -154,7 +176,7 @@ export function registerJsonHoverProvider(monaco: MonacoApi): void {
       const mode = binding.getMode?.();
       if (!mode || mode.type === 'json') return null;
       const schemaModel = getSchemaModelForBinding(binding);
-      if (!schemaModel) return null;
+      if (!schemaModel && mode.type !== 'schema') return null;
       const word = model.getWordAtPosition(position);
       return buildJsonHover({
         mode,

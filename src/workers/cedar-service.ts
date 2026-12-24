@@ -149,7 +149,13 @@ export class CedarWorkerService {
     if (!response) {
       return { success: false, errors: ['Cedar worker did not return a link result'] };
     }
-    if (response.error) return { success: false, errors: [response.error] };
+    if (response.error) {
+      return {
+        success: false,
+        errors: [response.error],
+        ...(response.issues ? { issues: response.issues } : {}),
+      };
+    }
     return {
       success: true,
       schema: response.schema,
@@ -173,7 +179,13 @@ export class CedarWorkerService {
     if (!response) {
       return { success: false, errors: ['Cedar worker did not return a completeness result'] };
     }
-    if (response.error) return { success: false, errors: [response.error] };
+    if (response.error) {
+      return {
+        success: false,
+        errors: [response.error],
+        ...(response.issues ? { issues: response.issues } : {}),
+      };
+    }
     return {
       success: true,
       complete: response.complete,

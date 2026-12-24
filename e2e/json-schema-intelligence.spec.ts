@@ -119,6 +119,26 @@ test.describe('schema-aware JSON and Cedar schema editing', () => {
     await expect(hover).toContainText('String');
   });
 
+  test('documents Cedar JSON schema structural keys on hover', async ({ page }) => {
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Schema', exact: true }).click();
+    const wrapper = await expectMonacoReady(page);
+    await expect(page.locator('.diagnostics')).toContainText('No issues found.');
+
+    await wrapper.locator('.monaco-editor .view-lines').click();
+    await page.keyboard.press('Control+Home');
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Home');
+    for (let index = 0; index < 5; index += 1) await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('Control+K');
+    await page.keyboard.press('Control+I');
+
+    const hover = page.locator('.monaco-hover').filter({ hasText: 'Cedar JSON schema key' });
+    await expect(hover).toBeVisible();
+    await expect(hover).toContainText('Action definitions');
+  });
+
   test('completes Cedar schema built-in types after a colon', async ({ page }) => {
     await page.goto('/');
     await page.getByRole('button', { name: 'Full Sample with Cedar Schema' }).click();

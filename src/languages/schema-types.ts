@@ -26,6 +26,8 @@ export interface CedarEntityInfo {
   attributes: SchemaAttributeInfo[];
   memberOfTypes: string[];
   tags?: string;
+  /** Structured tags value type for completion/hover. */
+  tagsType?: CedarTypeInfo;
   enumValues?: string[];
   external?: boolean;
   annotations?: Record<string, string>;
@@ -101,6 +103,12 @@ export function annotationsFrom(value: unknown): Record<string, string> | undefi
 export function qualifyName(namespace: string, rawName: string): string {
   if (!namespace || rawName.includes('::')) return rawName;
   return `${namespace}::${rawName}`;
+}
+
+export function resolveTypeInfo(typeInfo: CedarTypeInfo | undefined): CedarTypeInfo | undefined {
+  if (!typeInfo) return undefined;
+  if (typeInfo.kind === 'common' && typeInfo.resolved) return resolveTypeInfo(typeInfo.resolved);
+  return typeInfo;
 }
 
 export function extensionTypeName(typeInfo: CedarTypeInfo | undefined): string | null {

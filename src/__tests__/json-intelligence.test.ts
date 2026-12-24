@@ -409,6 +409,75 @@ describe('Cedar JSON editor completions', () => {
     expect(String(tagValueHover?.contents[0]?.value)).toContain('**Entity tags** `App::User`');
 
     expect(hoverAt({ type: 'schema' }, entityText, 'department')).toBeNull();
+
+    const schemaText =
+      '{"App":{"entityTypes":{"User":{"shape":{"type":"Record","attributes":{}}}}}}';
+    const schemaKeyHover = buildJsonHover({
+      mode: { type: 'schema' },
+      schemaModel: null,
+      text: schemaText,
+      offset: schemaText.indexOf('entityTypes') + 2,
+      range,
+    });
+    expect(String(schemaKeyHover?.contents[0]?.value)).toContain('Cedar JSON schema key');
+    expect(String(schemaKeyHover?.contents[0]?.value)).toContain('Entity type definitions');
+    const schemaTypeHover = buildJsonHover({
+      mode: { type: 'schema' },
+      schemaModel: null,
+      text: schemaText,
+      offset: schemaText.indexOf('Record') + 2,
+      range,
+    });
+    expect(String(schemaTypeHover?.contents[0]?.value)).toContain('Cedar JSON schema type');
+    expect(String(schemaTypeHover?.contents[0]?.value)).toContain('Record');
+  });
+
+  it('completes record and enum tag values', () => {
+    const tagsModel = normalizeCedarSchema({
+      App: {
+        commonTypes: {
+          TagRecord: {
+            type: 'Record',
+            attributes: {
+              env: { type: 'String' },
+              region: { type: 'String' },
+            },
+          },
+          TagColor: { type: 'Entity', name: 'Color' },
+        },
+        entityTypes: {
+          User: {
+            shape: { type: 'Record', attributes: {} },
+            tags: { type: 'TagRecord' },
+          },
+          Group: {
+            shape: { type: 'Record', attributes: {} },
+            tags: { type: 'TagColor' },
+          },
+          Color: { enum: ['red', 'blue'] },
+        },
+        actions: {},
+      },
+    });
+    const entityLabels = (textWithCursor: string) =>
+      labels(completions({ type: 'entities' }, textWithCursor, tagsModel));
+    expect(
+      entityLabels('[{"uid":{"type":"App::User","id":"u"},"attrs":{},"tags":{"env":{"‸'),
+    ).toEqual(['env', 'region']);
+    expect(
+      entityLabels(
+        '[{"uid":{"type":"App::User","id":"u"},"attrs":{},"tags":{"env":{"env":"prod","‸',
+      ),
+    ).toEqual(['region']);
+    expect(
+      entityLabels('[{"uid":{"type":"App::Group","id":"g"},"attrs":{},"tags":{"env":{‸'),
+    ).toEqual(['type', 'id']);
+    expect(
+      entityLabels(
+        '[{"uid":{"type":"App::Group","id":"g"},"attrs":{},"tags":{"env":{"type":"App::Color","id":"‸',
+      ),
+    ).toEqual(['red', 'blue']);
+    expect(entityLabels('[{"uid":{"type":"App::User","id":"u"},"attrs":{"‸')).toEqual([]);
   });
 
   it('returns no suggestions for plain JSON mode or non-key positions', () => {

@@ -200,14 +200,11 @@ function actionItems(
   kinds: CompletionKinds,
   options: { inString: boolean; actionType?: string },
 ): languages.CompletionItem[] {
-  const candidates = options.actionType
-    ? schemaModel.actions.filter(
-        (action) =>
-          action.actionType === options.actionType ||
-          action.actionType.endsWith(`::${options.actionType}`),
-      )
+  // Action UID strings are type-specific: `Action::"..."` only matches root
+  // actions, while `App::Action::"..."` only matches that namespace.
+  const actions = options.actionType
+    ? schemaModel.actions.filter((action) => action.actionType === options.actionType)
     : schemaModel.actions;
-  const actions = candidates.length > 0 ? candidates : schemaModel.actions;
   return actions.map((action, index) => {
     const label = options.inString ? action.id : action.fullName;
     let detail = options.inString ? action.fullName : 'action';

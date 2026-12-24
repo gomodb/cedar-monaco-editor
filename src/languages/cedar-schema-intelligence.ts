@@ -1,31 +1,43 @@
 import type { editor, languages } from 'monaco-editor';
 
 import type { MonacoApi } from '../types.js';
+import { collectActionDeclarations, type SchemaActionDeclaration } from './cedar-schema-actions.js';
 import {
   KEYWORD_DOCS,
   SCHEMA_KEYWORDS,
   SCHEMA_TYPE_KEYWORDS,
   type SchemaKeywordInfo,
 } from './cedar-schema-data.js';
-import { namespaceAtOffset, scanState, stripComments } from './cedar-schema-lex.js';
+import {
+  annotationArgumentContext,
+  namespaceAtOffset,
+  scanState,
+  stripComments,
+} from './cedar-schema-lex.js';
 import { buildSchemaSymbolHover } from './cedar-schema-symbol-hover.js';
 import { getModelBinding } from './schema-intelligence.js';
 import { normalizeCedarSchema } from './schema-model.js';
 
 type SchemaCompletionKind =
-  'general' | 'type' | 'annotation' | 'applies-to-key' | 'in' | 'action-string' | 'none';
+  | 'general'
+  | 'type'
+  | 'annotation'
+  | 'annotation-argument'
+  | 'annotation-argument-start'
+  | 'applies-to-key'
+  | 'in'
+  | 'action-string'
+  | 'none';
 
 interface DeclaredNames {
   entities: string[];
   commonTypes: string[];
-  actions: string[];
 }
 
 function collectDeclaredNames(text: string): DeclaredNames {
   const source = stripComments(text);
   const entities = new Set<string>();
   const commonTypes = new Set<string>();
-  const actions = new Set<string>();
 
   const entityName = '[A-Za-z_]\\w*(?:::[A-Za-z_]\\w*)*';
   for (const match of source.matchAll(
@@ -36,22 +48,9 @@ function collectDeclaredNames(text: string): DeclaredNames {
   for (const match of source.matchAll(/\btype\s+([A-Za-z_]\w*(?:::[A-Za-z_]\w*)*)/g)) {
     commonTypes.add(match[1]);
   }
-  for (const match of source.matchAll(
-    /\baction\s+("(?:[^"\\]|\\.)*"(?:\s*,\s*"(?:[^"\\]|\\.)*")*)/g,
-  )) {
-    for (const action of match[1].matchAll(/"((?:[^"\\]|\\.)*)"/g)) {
-      try {
-        actions.add(JSON.parse(`"${action[1]}"`) as string);
-      } catch {
-        actions.add(action[1]);
-      }
-    }
-  }
-
   return {
     entities: [...entities].sort(),
     commonTypes: [...commonTypes].sort(),
-    actions: [...actions].sort(),
   };
 }
 
@@ -95,6 +94,9 @@ function getSchemaCompletionContext(text: string, offset: number): SchemaComplet
     return /(?:[A-Za-z_]\w*::)*Action::$/.test(beforeString) ? 'action-string' : 'none';
   }
 
+  const annotationContext = annotationArgumentContext(text, offset);
+  if (annotationContext === 'start') return 'annotation-argument-start';
+  if (annotationContext === 'inside') return 'annotation-argument';
   if (/@([A-Za-z_]\w*)?$/.test(text.slice(0, offset))) return 'annotation';
 
   const lineStart = text.lastIndexOf('\n', offset - 1) + 1;
@@ -168,23 +170,29 @@ function nameItems(
 }
 
 function actionReferenceItems(
-  names: string[],
+  declarations: SchemaActionDeclaration[],
+  namespace: string,
   range: languages.CompletionItem['range'],
   kinds: CompletionKinds,
-  namespace: string,
 ): languages.CompletionItem[] {
-  return names.map((name, index) => {
-    const reference = namespace ? `${namespace}::Action::"${name}"` : `Action::"${name}"`;
-    return {
-      label: reference,
-      kind: kinds.Function,
-      insertText: reference,
-      filterText: name,
-      detail: 'action UID',
-      range,
-      sortText: `2_${index.toString().padStart(3, '0')}`,
-    };
-  });
+  const references = new Set<string>();
+  for (const declaration of declarations) {
+    if (declaration.namespace !== '' && declaration.namespace !== namespace) continue;
+    references.add(
+      declaration.namespace
+        ? `${declaration.namespace}::Action::"${declaration.id}"`
+        : `Action::"${declaration.id}"`,
+    );
+  }
+  return [...references].sort().map((reference, index) => ({
+    label: reference,
+    kind: kinds.Function,
+    insertText: reference,
+    filterText: reference.slice(reference.lastIndexOf('::"') + 3, -1),
+    detail: 'action UID',
+    range,
+    sortText: `2_${index.toString().padStart(3, '0')}`,
+  }));
 }
 
 /**
@@ -216,6 +224,23 @@ export function buildSchemaCompletions(
         range,
         kinds,
       );
+    case 'annotation-argument-start':
+      return [
+        {
+          label: '"..."',
+          kind: kinds.Value,
+          insertText: '""',
+          filterText: '""',
+          detail: 'annotation string value',
+          documentation: {
+            value: 'Cedar schema annotations accept an optional string value, e.g. `@doc("...")`.',
+          },
+          range,
+          sortText: '0_00',
+        },
+      ];
+    case 'annotation-argument':
+      return [];
     case 'annotation':
       return collectDeclaredAnnotations(text).map((name, index) => ({
         label: name,
@@ -230,10 +255,13 @@ export function buildSchemaCompletions(
     case 'in':
       return [
         ...nameItems(names.entities, range, kinds, kinds.Class, 'entity type'),
-        ...actionReferenceItems(names.actions, range, kinds, namespace),
+        ...actionReferenceItems(collectActionDeclarations(text), namespace, range, kinds),
       ];
-    case 'action-string':
-      return names.actions.map((name, index) => ({
+    case 'action-string': {
+      const visible = collectActionDeclarations(text)
+        .filter((action) => action.namespace === '' || action.namespace === namespace)
+        .map((action) => action.id);
+      return [...new Set(visible)].sort().map((name, index) => ({
         label: name,
         kind: kinds.Function,
         insertText: name,
@@ -242,6 +270,7 @@ export function buildSchemaCompletions(
         range,
         sortText: `2_${index.toString().padStart(3, '0')}`,
       }));
+    }
     case 'general':
       return [
         ...keywordItems(SCHEMA_KEYWORDS, range, kinds),
@@ -305,7 +334,7 @@ export function ensureCedarSchemaIntelligenceRegistered(monaco: MonacoApi): void
   schemaProvidersRegistered.add(monaco);
 
   monaco.languages.registerCompletionItemProvider('cedarschema', {
-    triggerCharacters: [':', '[', '"', '@'],
+    triggerCharacters: [':', '[', '"', '@', '('],
     provideCompletionItems(model, position) {
       const binding = getModelBinding(model);
       if (binding && !binding.isEnabled()) return { suggestions: [] };

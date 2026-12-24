@@ -1,3 +1,5 @@
+export type { CedarStandaloneOptions } from './api.js';
+export { linkSchemas, schemaCompleteness } from './api.js';
 export type { CedarJsonEditorProps } from './components/CedarJsonEditor.js';
 export { CedarJsonEditor } from './components/CedarJsonEditor.js';
 export type { CedarPolicyEditorProps } from './components/CedarPolicyEditor.js';
@@ -14,6 +16,7 @@ export type {
   CedarEditorHandle,
   CedarJsonEditorMode,
   CedarSchemaCompletenessResult,
+  CedarSchemaLinkIssue,
   CedarSchemaLinkResult,
   MonacoApi,
   SchemaInput,

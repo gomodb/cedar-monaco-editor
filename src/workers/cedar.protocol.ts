@@ -1,4 +1,4 @@
-import type { CedarEditorDiagnostic, SchemaInput } from '../types.js';
+import type { CedarEditorDiagnostic, CedarSchemaLinkIssue, SchemaInput } from '../types.js';
 
 /**
  * Validation mode for the JSON editor's Cedar-aware modes.
@@ -112,6 +112,7 @@ export interface LinkSchemasResponse {
   externalEntityTypes?: string[];
   externalActions?: string[];
   error?: string;
+  issues?: CedarSchemaLinkIssue[];
 }
 
 export interface SchemaCompletenessRequest {
@@ -127,6 +128,7 @@ export interface SchemaCompletenessResponse {
   externalEntityTypes?: string[];
   externalActions?: string[];
   error?: string;
+  issues?: CedarSchemaLinkIssue[];
 }
 
 export type CedarWorkerRequest =

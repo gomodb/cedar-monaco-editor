@@ -96,6 +96,56 @@ export function scanState(text: string, limit: number): SchemaScanState {
   return { inComment: inLineComment || inBlockComment, inString, stringStart };
 }
 
+/** Classifies a cursor inside an `@annotation(...)` call, ignoring strings/comments. */
+export function annotationArgumentContext(text: string, offset: number): 'start' | 'inside' | null {
+  const openParens: number[] = [];
+  let inString = false;
+  let inLineComment = false;
+  let inBlockComment = false;
+
+  for (let index = 0; index < offset; index += 1) {
+    const char = text[index];
+    const next = text[index + 1];
+    if (inLineComment) {
+      if (char === '\n') inLineComment = false;
+      continue;
+    }
+    if (inBlockComment) {
+      if (char === '*' && next === '/') {
+        inBlockComment = false;
+        index += 1;
+      }
+      continue;
+    }
+    if (inString) {
+      if (char === '\\') index += 1;
+      else if (char === '"') inString = false;
+      continue;
+    }
+    if (char === '/' && next === '/') {
+      inLineComment = true;
+      index += 1;
+      continue;
+    }
+    if (char === '/' && next === '*') {
+      inBlockComment = true;
+      index += 1;
+      continue;
+    }
+    if (char === '"') {
+      inString = true;
+      continue;
+    }
+    if (char === '(') openParens.push(index);
+    else if (char === ')') openParens.pop();
+  }
+
+  if (inString || openParens.length === 0) return null;
+  const open = openParens[openParens.length - 1];
+  if (!/@([A-Za-z_]\w*)\s*$/.test(text.slice(0, open))) return null;
+  return text.slice(open + 1, offset).trim() === '' ? 'start' : 'inside';
+}
+
 export interface SchemaStringRange {
   /** Offset of the opening quote. */
   start: number;

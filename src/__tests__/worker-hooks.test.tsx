@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { linkSchemas, schemaCompleteness } from '../api';
 import type { CedarEditorDiagnostic, CedarJsonEditorMode } from '../types';
 import type { CedarServiceSnapshot, CedarWorkerServiceOptions } from '../workers/cedar-service';
 import { CedarWorkerService } from '../workers/cedar-service';
@@ -389,10 +390,28 @@ describe('CedarWorkerService', () => {
         type: 'link-schemas-response',
         id: failedLinkRequest.id,
         error: 'conflicting definitions',
+        issues: [
+          {
+            message: 'entity type `X` is defined twice',
+            target: 'X',
+            schemaIndex: 0,
+            startLineNumber: 1,
+            startColumn: 8,
+          },
+        ],
       });
       await expect(failedLink).resolves.toEqual({
         success: false,
         errors: ['conflicting definitions'],
+        issues: [
+          {
+            message: 'entity type `X` is defined twice',
+            target: 'X',
+            schemaIndex: 0,
+            startLineNumber: 1,
+            startColumn: 8,
+          },
+        ],
       });
     });
 
@@ -447,6 +466,89 @@ describe('CedarWorkerService', () => {
       });
       await expect(retry).resolves.toBeNull();
       expect(workers[0].messagesOfType('describe-schema')).toHaveLength(3);
+    });
+  });
+
+  describe('standalone root API', () => {
+    it('links schemas and checks completeness with a dedicated worker', async () => {
+      const linkWorkers: FakeWorker[] = [];
+      const linkPending = linkSchemas(
+        [
+          { type: 'cedarFormat', value: 'entity User;' },
+          { type: 'cedarFormat', value: 'entity Team;' },
+        ],
+        {
+          workerFactory: () => {
+            const worker = new FakeWorker();
+            linkWorkers.push(worker);
+            return worker as unknown as Worker;
+          },
+        },
+      );
+      await flushMicrotasks();
+      expect(linkWorkers).toHaveLength(1);
+      linkWorkers[0].completeInit();
+      await flushMicrotasks();
+      const linkRequest = linkWorkers[0].messagesOfType<{ id: number }>('link-schemas')[0];
+      linkWorkers[0].emit({
+        type: 'link-schemas-response',
+        id: linkRequest.id,
+        schema: { App: { entityTypes: {}, actions: {} } },
+        complete: true,
+        externalEntityTypes: [],
+        externalActions: [],
+      });
+      await expect(linkPending).resolves.toEqual({
+        success: true,
+        schema: { App: { entityTypes: {}, actions: {} } },
+        complete: true,
+        externalEntityTypes: [],
+        externalActions: [],
+        errors: [],
+      });
+      expect(linkWorkers[0].terminated).toBe(true);
+
+      const completenessWorkers: FakeWorker[] = [];
+      const completenessPending = schemaCompleteness('entity User;', {
+        workerFactory: () => {
+          const worker = new FakeWorker();
+          completenessWorkers.push(worker);
+          return worker as unknown as Worker;
+        },
+      });
+      await flushMicrotasks();
+      completenessWorkers[0].completeInit();
+      await flushMicrotasks();
+      const completenessRequest = completenessWorkers[0].messagesOfType<{ id: number }>(
+        'schema-completeness',
+      )[0];
+      completenessWorkers[0].emit({
+        type: 'schema-completeness-response',
+        id: completenessRequest.id,
+        complete: true,
+        externalEntityTypes: [],
+        externalActions: [],
+      });
+      await expect(completenessPending).resolves.toEqual({
+        success: true,
+        complete: true,
+        externalEntityTypes: [],
+        externalActions: [],
+        errors: [],
+      });
+      expect(completenessWorkers[0].terminated).toBe(true);
+
+      const timeoutWorker = new FakeWorker();
+      await expect(
+        linkSchemas([{ type: 'cedarFormat', value: 'entity User;' }], {
+          workerFactory: () => timeoutWorker as unknown as Worker,
+          initTimeoutMs: INIT_TIMEOUT_MS,
+        }),
+      ).resolves.toEqual({
+        success: false,
+        errors: ['Cedar worker initialization timed out'],
+      });
+      expect(timeoutWorker.terminated).toBe(true);
     });
   });
 

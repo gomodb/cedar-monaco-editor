@@ -1,0 +1,86 @@
+import { describe, expect, it } from 'vitest';
+
+import { mapLinkDiagnostics, mapLinkIssues } from '../workers/schema-linking';
+
+describe('link error source mapping', () => {
+  it('maps duplicate declarations and parse errors to schema positions', () => {
+    const inputs = [
+      { type: 'cedarFormat' as const, value: 'entity X;' },
+      {
+        type: 'cedarFormat' as const,
+        value: 'namespace App {\n  entity X;\n  action "read";\n}',
+      },
+    ];
+    const duplicate = mapLinkIssues(
+      [{ message: 'entity type `X` is defined twice', help: null }],
+      inputs,
+    );
+    expect(duplicate[0]).toMatchObject({
+      target: 'X',
+      schemaIndex: 1,
+      startLineNumber: 2,
+      startColumn: 10,
+      endLineNumber: 2,
+      endColumn: 11,
+    });
+
+    const repeatedText = 'action "read";\naction "read";';
+    const repeated = mapLinkIssues(
+      [{ message: 'action `Action::"read"` is defined twice', help: null }],
+      [{ type: 'cedarFormat' as const, value: repeatedText }],
+    );
+    expect(repeated[0]).toMatchObject({
+      target: 'Action::"read"',
+      schemaIndex: 0,
+      startLineNumber: 2,
+      startColumn: 9,
+    });
+
+    const brokenText = 'namespace App { entity Bad { bad } }';
+    const brokenOffset = brokenText.indexOf(' bad }') + ' bad '.length;
+    const parseIssues = mapLinkIssues(
+      [
+        {
+          message: 'failed to parse schema from string: error parsing schema: unexpected token `}`',
+          help: null,
+          sourceLocations: [{ start: brokenOffset, end: brokenOffset + 1 }],
+        },
+      ],
+      [
+        { type: 'cedarFormat' as const, value: 'entity User;' },
+        { type: 'cedarFormat' as const, value: brokenText },
+      ],
+    );
+    expect(parseIssues[0]).toMatchObject({
+      schemaIndex: 1,
+      startLineNumber: 1,
+      startColumn: brokenOffset + 1,
+      endColumn: brokenOffset + 2,
+    });
+  });
+
+  it('moves editor link diagnostics onto matching policy references', () => {
+    const diagnostics = [
+      {
+        message: 'entity type `X` is defined twice',
+        severity: 'error' as const,
+        startLineNumber: 1,
+        startColumn: 1,
+        endLineNumber: 1,
+        endColumn: 1,
+      },
+    ];
+    const content = 'permit(principal is X, action == App::Action::"read", resource);';
+    const mapped = mapLinkDiagnostics(
+      diagnostics,
+      [{ message: 'entity type `X` is defined twice', target: 'X' }],
+      content,
+    );
+    expect(mapped[0]).toMatchObject({
+      startLineNumber: 1,
+      startColumn: content.indexOf('X') + 1,
+      endColumn: content.indexOf('X') + 2,
+    });
+    expect(mapLinkDiagnostics(diagnostics, undefined, content)).toEqual(diagnostics);
+  });
+});

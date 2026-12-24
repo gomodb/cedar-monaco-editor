@@ -7,6 +7,7 @@ import {
   type JsonCompletionContext,
 } from './json-context.js';
 import { registerJsonHoverProvider } from './json-hover.js';
+import { JSON_SCHEMA_KEY_DOCS, JSON_SCHEMA_TYPE_VALUES } from './json-schema-data.js';
 import {
   collectSchemaNames,
   schemaActionIdValues,
@@ -23,6 +24,8 @@ import {
   findNestedAttributes,
   getAllEntityAttributes,
   getContextAttributes,
+  recordAttributes,
+  resolveTypeInfo,
   type SchemaAttributeInfo,
 } from './schema-model.js';
 
@@ -49,42 +52,6 @@ const SCHEMA_TYPE_KEYS = [
   'annotations',
 ] as const;
 const SCHEMA_ATTRIBUTE_TYPE_KEYS = [...SCHEMA_TYPE_KEYS, 'required'] as const;
-const SCHEMA_TYPE_VALUES = [
-  'String',
-  'Long',
-  'Boolean',
-  'Set',
-  'Record',
-  'Entity',
-  'EntityOrCommon',
-  'Extension',
-] as const;
-
-const KEY_DOCS: Record<string, string> = {
-  uid: 'Entity UID object (`type` and `id`).',
-  attrs: 'Entity attributes, keyed by schema attribute name.',
-  parents: 'Array of parent entity UIDs.',
-  tags: 'Optional entity tags, keyed by tag name.',
-  type: 'Entity type name or Cedar schema type kind.',
-  id: 'Entity id string.',
-  entityTypes: 'Entity type definitions in this namespace.',
-  actions: 'Action definitions in this namespace.',
-  commonTypes: 'Common type definitions in this namespace.',
-  annotations: 'Schema annotations.',
-  shape: 'Entity attribute shape (`type: "Record"`, `attributes`).',
-  memberOfTypes: 'Parent entity types.',
-  appliesTo: 'Principal/resource types and context for this action.',
-  memberOf: 'Parent action UIDs (or type/id objects in Cedar JSON schema).',
-  principalTypes: 'Entity types allowed as principal.',
-  resourceTypes: 'Entity types allowed as resource.',
-  context: 'Context shape for this action.',
-  attributes: 'Record attribute definitions.',
-  additionalAttributes: 'Whether additional attributes are allowed.',
-  element: 'Element type for a Set.',
-  name: 'Entity or common type name.',
-  external: 'Declare this entity or action as external (resolved by schema linking).',
-};
-
 const KEY_INSERT_ORDER = new Map<string, number>();
 const jsonProvidersRegistered = new WeakSet<MonacoApi>();
 
@@ -144,7 +111,7 @@ function structuralKeys(
 ): languages.CompletionItem[] {
   const existing = new Set(context.existingKeys);
   return orderedKeys(keys.filter((key) => !existing.has(key))).map((key) =>
-    createKeyItem(key, context, range, kinds, KEY_DOCS[key]),
+    createKeyItem(key, context, range, kinds, JSON_SCHEMA_KEY_DOCS[key]),
   );
 }
 
@@ -210,7 +177,7 @@ function schemaValueCandidates(
   const namespace = schemaNamespaceFromPath(names, path);
   if (key === 'type' && path.length >= 3) {
     if (isActionMemberOfPath(path)) return schemaActionTypeValues(names, namespace);
-    return [...SCHEMA_TYPE_VALUES];
+    return [...JSON_SCHEMA_TYPE_VALUES];
   }
   if (key === 'id' && isActionMemberOfPath(path)) {
     return schemaActionIdValues(names, namespace, selectedMemberOfType(text, context));
@@ -258,6 +225,22 @@ function contextModeAttributes(
   return getContextAttributes(schemaModel, action ? [action] : []);
 }
 
+function isTagValueObjectPath(path: string[]): boolean {
+  if (path.length === 3 && path[1] === 'tags') return true;
+  return path.length === 4 && path[1] === 'tags' && path[3] === '__entity';
+}
+
+function tagValueType(
+  context: JsonCompletionContext,
+  schemaModel: CedarSchemaModel | null,
+  text: string,
+) {
+  if (!schemaModel || context.path[1] !== 'tags') return undefined;
+  const entityType = currentEntityType(text, context);
+  const entity = entityType ? findEntityType(schemaModel, entityType) : undefined;
+  return resolveTypeInfo(entity?.tagsType);
+}
+
 function entityModeItems(
   context: JsonCompletionContext,
   schemaModel: CedarSchemaModel | null,
@@ -266,6 +249,20 @@ function entityModeItems(
   kinds: typeof languages.CompletionItemKind,
 ): languages.CompletionItem[] {
   if (context.kind === 'value') {
+    const tagsType = tagValueType(context, schemaModel, text);
+    if (tagsType && isTagValueObjectPath(context.path)) {
+      if (context.key === 'type' && tagsType.kind === 'entity') {
+        return valueItems([tagsType.name], context, range, kinds, 'entity type');
+      }
+      if (context.key === 'id' && tagsType.kind === 'entity' && schemaModel) {
+        const entity = schemaModel.entityTypes.find(
+          (candidate) => candidate.name === tagsType.name,
+        );
+        return entity?.enumValues
+          ? valueItems(entity.enumValues, context, range, kinds, `enum value for ${entity.name}`)
+          : [];
+      }
+    }
     if (context.key === 'id' && context.path.length === 2 && context.path[1] === 'uid') {
       const entityType = currentEntityType(text, context);
       const entity =
@@ -300,6 +297,17 @@ function entityModeItems(
       const nestedPath = context.path.slice(2);
       const attributes =
         nestedPath.length === 0 ? topLevel : findNestedAttributes(topLevel, nestedPath);
+      if (attributes) return attributeKeys(attributes, context, range, kinds);
+    }
+  }
+  if (context.path.length >= 3 && context.path[1] === 'tags') {
+    const tagsType = tagValueType(context, schemaModel, text);
+    if (tagsType?.kind === 'entity' && isTagValueObjectPath(context.path)) {
+      return structuralKeys(UID_KEYS, context, range, kinds);
+    }
+    const record = recordAttributes(tagsType);
+    if (record) {
+      const attributes = findNestedAttributes(record, context.path.slice(3));
       if (attributes) return attributeKeys(attributes, context, range, kinds);
     }
   }
