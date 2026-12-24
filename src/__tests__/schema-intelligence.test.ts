@@ -362,6 +362,50 @@ describe('Schema-aware policy hover', () => {
     expect(String(actionHover?.contents[0]?.value)).toContain('External declaration');
   });
 
+  it('suggests extension methods after extension-typed attributes', () => {
+    const extensionModel = normalizeCedarSchema({
+      App: {
+        entityTypes: {
+          User: {
+            shape: {
+              type: 'Record',
+              attributes: {
+                srcIp: { type: 'ipaddr' },
+                rate: { type: 'decimal' },
+                createdAt: { type: 'datetime' },
+                ttl: { type: 'duration' },
+              },
+            },
+          },
+        },
+        actions: {
+          read: {
+            appliesTo: { principalTypes: ['User'], resourceTypes: ['User'] },
+          },
+        },
+      },
+    });
+    const labels = (textWithCursor: string) => {
+      const { text, offset } = at(textWithCursor);
+      return buildPolicyCompletions(extensionModel, text, offset, range, kinds).map((item) =>
+        typeof item.label === 'string' ? item.label : item.label.label,
+      );
+    };
+    expect(labels('permit(principal, action, resource) when { principal.srcIp.‸')).toEqual(
+      expect.arrayContaining(['isIpv4', 'isIpv6', 'isInRange']),
+    );
+    expect(labels('permit(principal, action, resource) when { principal.rate.‸')).toEqual(
+      expect.arrayContaining(['lessThan', 'lessThanOrEqual', 'greaterThanOrEqual']),
+    );
+    expect(labels('permit(principal, action, resource) when { principal.createdAt.‸')).toEqual(
+      expect.arrayContaining(['offset', 'durationSince', 'toDate', 'toTime']),
+    );
+    expect(labels('permit(principal, action, resource) when { principal.ttl.‸')).toEqual(
+      expect.arrayContaining(['toMilliseconds', 'toSeconds', 'toMinutes', 'toHours', 'toDays']),
+    );
+    expect(labels('permit(principal, action, resource) when { principal.age.‸')).toEqual([]);
+  });
+
   it('suggests and documents hasTag/getTag on tagged entities', () => {
     const tagModel = normalizeCedarSchema({
       App: {

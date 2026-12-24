@@ -49,6 +49,114 @@ export const POLICY_EXTENSION_FUNCTIONS: readonly PolicyExtensionFunctionInfo[] 
   },
 ];
 
+export interface PolicyExtensionMethodInfo {
+  name: string;
+  signature: string;
+  description: string;
+}
+
+/** Cedar extension methods grouped by the extension type's schema name. */
+export const POLICY_EXTENSION_METHODS: Readonly<
+  Record<string, readonly PolicyExtensionMethodInfo[]>
+> = {
+  ipaddr: [
+    { name: 'isIpv4', signature: 'isIpv4()', description: 'Returns true for IPv4 addresses.' },
+    { name: 'isIpv6', signature: 'isIpv6()', description: 'Returns true for IPv6 addresses.' },
+    {
+      name: 'isLoopback',
+      signature: 'isLoopback()',
+      description: 'Returns true for loopback addresses.',
+    },
+    {
+      name: 'isMulticast',
+      signature: 'isMulticast()',
+      description: 'Returns true for multicast addresses.',
+    },
+    {
+      name: 'isInRange',
+      signature: 'isInRange(ip)',
+      description: 'Returns true when this address is within the given range.',
+    },
+    {
+      name: 'lessThan',
+      signature: 'lessThan(ip)',
+      description: 'Compares this address with another IP address.',
+    },
+    {
+      name: 'greaterThan',
+      signature: 'greaterThan(ip)',
+      description: 'Compares this address with another IP address.',
+    },
+  ],
+  decimal: [
+    {
+      name: 'lessThan',
+      signature: 'lessThan(decimal)',
+      description: 'Compares this decimal with another decimal.',
+    },
+    {
+      name: 'lessThanOrEqual',
+      signature: 'lessThanOrEqual(decimal)',
+      description: 'Compares this decimal with another decimal.',
+    },
+    {
+      name: 'greaterThan',
+      signature: 'greaterThan(decimal)',
+      description: 'Compares this decimal with another decimal.',
+    },
+    {
+      name: 'greaterThanOrEqual',
+      signature: 'greaterThanOrEqual(decimal)',
+      description: 'Compares this decimal with another decimal.',
+    },
+  ],
+  datetime: [
+    {
+      name: 'offset',
+      signature: 'offset(duration)',
+      description: 'Returns this datetime shifted by a duration.',
+    },
+    {
+      name: 'durationSince',
+      signature: 'durationSince(datetime)',
+      description: 'Returns the duration since another datetime.',
+    },
+    {
+      name: 'toDate',
+      signature: 'toDate()',
+      description: 'Returns the date portion of this datetime.',
+    },
+    {
+      name: 'toTime',
+      signature: 'toTime()',
+      description: 'Returns the time portion of this datetime.',
+    },
+  ],
+  duration: [
+    {
+      name: 'toMilliseconds',
+      signature: 'toMilliseconds()',
+      description: 'Returns this duration in milliseconds.',
+    },
+    {
+      name: 'toSeconds',
+      signature: 'toSeconds()',
+      description: 'Returns this duration in seconds.',
+    },
+    {
+      name: 'toMinutes',
+      signature: 'toMinutes()',
+      description: 'Returns this duration in minutes.',
+    },
+    { name: 'toHours', signature: 'toHours()', description: 'Returns this duration in hours.' },
+    { name: 'toDays', signature: 'toDays()', description: 'Returns this duration in days.' },
+  ],
+};
+
+export function extensionMethodsForType(typeName: string): readonly PolicyExtensionMethodInfo[] {
+  return POLICY_EXTENSION_METHODS[typeName] ?? [];
+}
+
 export function findPolicyExtensionFunction(name: string): PolicyExtensionFunctionInfo | undefined {
   return POLICY_EXTENSION_FUNCTIONS.find((candidate) => candidate.name === name);
 }
@@ -60,5 +168,15 @@ export function policyFunctionMarkdown(fn: PolicyExtensionFunctionInfo): string 
     `Signature: \`${fn.signature}\``,
     '',
     fn.description,
+  ].join('\n');
+}
+
+export function policyMethodMarkdown(method: PolicyExtensionMethodInfo): string {
+  return [
+    `**Extension method** \`${method.name}\``,
+    '',
+    `Signature: \`${method.signature}\``,
+    '',
+    method.description,
   ].join('\n');
 }

@@ -8,13 +8,20 @@ import {
   policyAttributeItems,
 } from './policy-attribute-intelligence.js';
 import { buildPolicyHover } from './policy-hover.js';
-import { POLICY_EXTENSION_FUNCTIONS, POLICY_OPERATORS } from './policy-language-data.js';
+import {
+  extensionMethodsForType,
+  POLICY_EXTENSION_FUNCTIONS,
+  POLICY_OPERATORS,
+  policyMethodMarkdown,
+} from './policy-language-data.js';
 import { tagMethodCompletions } from './policy-tag-intelligence.js';
 import { actionMarkdown, entityMarkdown } from './schema-markdown.js';
 import {
   type CedarSchemaModel,
+  findAttributeAtPath,
   normalizeCedarSchema,
   parseJsonSchemaInput,
+  type SchemaAttributeInfo,
   schemaInputKey,
 } from './schema-model.js';
 
@@ -229,6 +236,32 @@ function keywordOnlyCompletions(
  * Builds policy completion items. Exported for unit tests; production calls it
  * from the registered Monaco completion provider.
  */
+function extensionTypeName(typeInfo: SchemaAttributeInfo['typeInfo']): string | null {
+  if (!typeInfo) return null;
+  if (typeInfo.kind === 'extension') return typeInfo.name;
+  if (typeInfo.kind === 'common' && typeInfo.resolved) {
+    return extensionTypeName(typeInfo.resolved);
+  }
+  return null;
+}
+
+function extensionMethodItems(
+  typeName: string,
+  range: languages.CompletionItem['range'],
+  kinds: typeof languages.CompletionItemKind,
+): languages.CompletionItem[] {
+  return extensionMethodsForType(typeName).map((method, index) => ({
+    label: method.name,
+    kind: kinds.Function,
+    insertText: `${method.name}()`,
+    filterText: method.name,
+    detail: 'extension method',
+    documentation: { value: policyMethodMarkdown(method) },
+    range,
+    sortText: `3_5_${index.toString().padStart(3, '0')}`,
+  }));
+}
+
 export function buildPolicyCompletions(
   schemaModel: CedarSchemaModel | null,
   text: string,
@@ -295,6 +328,13 @@ export function buildPolicyCompletions(
         range,
         kinds,
       );
+      if (context.path.length > 0) {
+        const topLevel = policyAttributeCandidates(schemaModel, text, offset, context.base, []);
+        const extensionType = extensionTypeName(
+          findAttributeAtPath(topLevel, context.path)?.typeInfo,
+        );
+        if (extensionType) items.push(...extensionMethodItems(extensionType, range, kinds));
+      }
       if (
         context.path.length === 0 &&
         (context.base === 'principal' || context.base === 'resource')
