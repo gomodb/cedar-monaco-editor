@@ -1,7 +1,12 @@
 import type { editor, languages } from 'monaco-editor';
 
 import type { CedarJsonEditorMode, MonacoApi } from '../types.js';
-import { getJsonCompletionContext, type JsonCompletionContext } from './json-context.js';
+import {
+  currentEntityType,
+  getJsonCompletionContext,
+  type JsonCompletionContext,
+} from './json-context.js';
+import { registerJsonHoverProvider } from './json-hover.js';
 import {
   collectSchemaNames,
   schemaActionIdValues,
@@ -141,16 +146,6 @@ function structuralKeys(
   return orderedKeys(keys.filter((key) => !existing.has(key))).map((key) =>
     createKeyItem(key, context, range, kinds, KEY_DOCS[key]),
   );
-}
-
-function currentEntityType(text: string, context: JsonCompletionContext): string | null {
-  const entityObject = context.enclosingObjects.find((object) => object.path.length === 1);
-  if (!entityObject) return null;
-  const objectText = text.slice(entityObject.start, entityObject.end);
-  const match =
-    /"uid"\s*:\s*\{[^{}]*?"type"\s*:\s*"([^"]+)"/.exec(objectText) ??
-    /"uid"\s*:\s*"([^"]+)"/.exec(objectText);
-  return match?.[1] ?? null;
 }
 
 function isUidObjectPath(path: string[]): boolean {
@@ -392,6 +387,8 @@ function completionRange(
 export function ensureJsonIntelligenceRegistered(monaco: MonacoApi): void {
   if (jsonProvidersRegistered.has(monaco)) return;
   jsonProvidersRegistered.add(monaco);
+
+  registerJsonHoverProvider(monaco);
 
   monaco.languages.registerCompletionItemProvider('json', {
     triggerCharacters: ['"', ':'],

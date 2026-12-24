@@ -333,3 +333,14 @@ export function getJsonCompletionContext(text: string, offset: number): JsonComp
     enclosingObjects: enclosingObjects(stack, text),
   };
 }
+
+/** Recovers the `uid.type` (object or string form) from the enclosing entity. */
+export function currentEntityType(text: string, context: JsonCompletionContext): string | null {
+  const entityObject = context.enclosingObjects.find((object) => object.path.length === 1);
+  if (!entityObject) return null;
+  const objectText = text.slice(entityObject.start, entityObject.end);
+  const match =
+    /"uid"\s*:\s*\{[^{}]*?"type"\s*:\s*"([^"]+)"/.exec(objectText) ??
+    /"uid"\s*:\s*"([^"]+)"/.exec(objectText);
+  return match?.[1] ?? null;
+}

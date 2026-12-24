@@ -94,6 +94,31 @@ test.describe('schema-aware JSON and Cedar schema editing', () => {
     ).toBeVisible();
   });
 
+  test('documents JSON entity attributes and values on hover', async ({ page }) => {
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Entities', exact: true }).click();
+    const wrapper = await expectMonacoReady(page);
+    await expect(page.locator('.diagnostics')).toContainText('No issues found.');
+
+    await pasteEditorContent(
+      page,
+      wrapper,
+      '[{"attrs":{"department":"Engineering","address":{"city":"Seattle"}},"uid":{"type":"App::User","id":"alice"},"parents":[]}]',
+    );
+    await expect(page.locator('.diagnostics')).toContainText('No issues found.');
+
+    await wrapper.locator('.monaco-editor .view-lines').click();
+    await page.keyboard.press('Control+Home');
+    for (let index = 0; index < 12; index += 1) await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('Control+K');
+    await page.keyboard.press('Control+I');
+
+    const hover = page.locator('.monaco-hover').filter({ hasText: 'Attribute' });
+    await expect(hover).toBeVisible();
+    await expect(hover).toContainText('department');
+    await expect(hover).toContainText('String');
+  });
+
   test('completes Cedar schema built-in types after a colon', async ({ page }) => {
     await page.goto('/');
     await page.getByRole('button', { name: 'Full Sample with Cedar Schema' }).click();

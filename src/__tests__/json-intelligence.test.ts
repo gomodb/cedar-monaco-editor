@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { buildJsonHover } from '../languages/json-hover.js';
 import { buildJsonCompletions } from '../languages/json-intelligence.js';
 import { type CedarSchemaModel, normalizeCedarSchema } from '../languages/schema-model.js';
 
@@ -333,6 +334,60 @@ describe('Cedar JSON editor completions', () => {
     expect(labels(completions(entityMode, '[{"uid":{"type":"Group","id":"‸', nestedModel))).toEqual(
       [],
     );
+  });
+
+  it('documents entity, context, and enum values through JSON hover', () => {
+    const entitiesMode = { type: 'entities' as const };
+    const entityText =
+      '[{"uid":{"type":"App::User","id":"alice"},"attrs":{"department":"Engineering"}}]';
+    const hoverAt = (
+      mode:
+        | { type: 'schema' }
+        | { type: 'entities' }
+        | { type: 'context'; action: { actionType: string; id: string } },
+      text: string,
+      needle: string,
+      model = schemaModel,
+    ) => {
+      const offset = text.indexOf(needle) + Math.floor(needle.length / 2);
+      return buildJsonHover({ mode, schemaModel: model, text, offset, range });
+    };
+
+    const keyHover = hoverAt(entitiesMode, entityText, 'department');
+    expect(String(keyHover?.contents[0]?.value)).toContain('**Attribute** `department`');
+    expect(String(keyHover?.contents[0]?.value)).toContain('String');
+
+    const valueHover = hoverAt(entitiesMode, entityText, 'Engineering');
+    expect(String(valueHover?.contents[0]?.value)).toContain('**Attribute** `department`');
+
+    const typeHover = hoverAt(entitiesMode, entityText, 'App::User');
+    expect(String(typeHover?.contents[0]?.value)).toContain('**Entity type** `App::User`');
+
+    const enumModel = normalizeCedarSchema({
+      App: {
+        entityTypes: { Group: { enum: ['G1', 'G2'] } },
+        actions: {},
+      },
+    });
+    const enumText = '[{"uid":{"type":"App::Group","id":"G1"},"parents":[]}]';
+    const enumHover = hoverAt(entitiesMode, enumText, 'G1', enumModel);
+    expect(String(enumHover?.contents[0]?.value)).toContain('**Enum value** `G1`');
+    expect(String(enumHover?.contents[0]?.value)).toContain('App::Group');
+
+    const wrongTypeText = '[{"uid":{"type":"Group","id":"G1"},"parents":[]}]';
+    expect(hoverAt(entitiesMode, wrongTypeText, 'Group', enumModel)).toBeNull();
+    expect(hoverAt(entitiesMode, wrongTypeText, 'G1', enumModel)).toBeNull();
+
+    const contextMode = {
+      type: 'context' as const,
+      action: { actionType: 'App::Action', id: 'read' },
+    };
+    const contextText = '{"attrLong": 55}';
+    const contextHover = hoverAt(contextMode, contextText, 'attrLong');
+    expect(String(contextHover?.contents[0]?.value)).toContain('**Attribute** `attrLong`');
+    expect(String(contextHover?.contents[0]?.value)).toContain('Long');
+
+    expect(hoverAt({ type: 'schema' }, entityText, 'department')).toBeNull();
   });
 
   it('returns no suggestions for plain JSON mode or non-key positions', () => {
