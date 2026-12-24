@@ -1,6 +1,11 @@
 import type { languages } from 'monaco-editor';
 
-import { type CedarNode, findAllNodes, parseSchema } from '../core/cedar/index.js';
+import {
+  type CedarDocument,
+  type CedarNode,
+  findAllNodes,
+  parseSchema,
+} from '../core/cedar/index.js';
 import type { CedarSchemaModel } from './schema-model.js';
 
 export interface SchemaActionDeclaration {
@@ -88,4 +93,31 @@ export function matchesCurrentName(
   const nameNamespace = fullName.slice(0, separator);
   const shortName = fullName.slice(separator + 2);
   return nameNamespace === namespace && currentNames.has(shortName);
+}
+
+export function annotationArgumentState(
+  document: CedarDocument,
+  path: CedarNode[],
+  offset: number,
+): 'start' | 'inside' | null {
+  const annotationNode = [...path].reverse().find((node) => node.kind === 'annotation');
+  if (!annotationNode) return null;
+  const annotationTokens = document.tokens.filter(
+    (candidate) =>
+      candidate.kind !== 'comment' &&
+      candidate.span.start >= annotationNode.span.start &&
+      candidate.span.start < offset,
+  );
+  let openIndex = -1;
+  for (let index = annotationTokens.length - 1; index >= 0; index -= 1) {
+    if (annotationTokens[index].text === '(') {
+      openIndex = index;
+      break;
+    }
+  }
+  if (openIndex === -1) return null;
+  const closed = annotationTokens.slice(openIndex + 1).some((candidate) => candidate.text === ')');
+  if (closed) return null;
+  const open = annotationTokens[openIndex];
+  return document.text.slice(open.span.end, offset).trim() === '' ? 'start' : 'inside';
 }

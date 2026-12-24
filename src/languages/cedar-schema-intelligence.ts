@@ -5,6 +5,7 @@ import type { MonacoApi } from '../types.js';
 import {
   actionReferenceItems,
   actionReferenceLabels,
+  annotationArgumentState,
   collectActionDeclarations,
   matchesCurrentName,
   schemaNamespaceFromPath,
@@ -15,7 +16,6 @@ import {
   SCHEMA_TYPE_KEYWORDS,
   type SchemaKeywordInfo,
 } from './cedar-schema-data.js';
-import { annotationArgumentContext } from './cedar-schema-lex.js';
 import { buildSchemaSymbolHover } from './cedar-schema-symbol-hover.js';
 import { getModelBinding } from './schema-intelligence.js';
 import { type CedarSchemaModel, normalizeCedarSchema } from './schema-model.js';
@@ -83,9 +83,9 @@ function getSchemaCompletionContext(text: string, offset: number): SchemaComplet
     return path.some((node) => node.kind === 'actionRef') ? 'action-string' : 'none';
   }
 
-  const annotationContext = annotationArgumentContext(text, offset);
-  if (annotationContext === 'start') return 'annotation-argument-start';
-  if (annotationContext === 'inside') return 'annotation-argument';
+  const annotationState = annotationArgumentState(document, path, offset);
+  if (annotationState === 'start') return 'annotation-argument-start';
+  if (annotationState === 'inside') return 'annotation-argument';
 
   const previous = lastTokenBefore(document.tokens, offset);
   const previousPrevious = previous

@@ -21,6 +21,8 @@ export interface JsonCompletionContext {
   path: string[];
   /** True when the cursor is inside an unterminated string. */
   inString: boolean;
+  /** Decoded string content when the cursor is inside a string literal. */
+  stringValue?: string;
   /** Current property key for value contexts, otherwise null. */
   key: string | null;
   /** Keys already present in the current object (for filtering suggestions). */
@@ -56,11 +58,17 @@ export function getJsonCompletionContext(text: string, offset: number): JsonComp
     end: object.end,
   }));
 
+  const string =
+    context.inString && context.stringValue !== undefined
+      ? { stringValue: context.stringValue }
+      : {};
+
   if (context.inKey || context.keyPosition) {
     return {
       kind: 'key',
       path,
       inString: context.inString,
+      ...string,
       key: context.inKey ? (context.key ?? null) : null,
       existingKeys: context.existingKeys,
       enclosingObjects,
@@ -72,6 +80,7 @@ export function getJsonCompletionContext(text: string, offset: number): JsonComp
       kind: 'value',
       path,
       inString: context.inString,
+      ...string,
       key: context.key,
       existingKeys: context.existingKeys,
       enclosingObjects,
@@ -82,6 +91,7 @@ export function getJsonCompletionContext(text: string, offset: number): JsonComp
     kind: 'none',
     path,
     inString: context.inString,
+    ...string,
     key: context.key,
     existingKeys: context.existingKeys,
     enclosingObjects,

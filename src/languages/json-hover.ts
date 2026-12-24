@@ -1,7 +1,6 @@
 import type { languages } from 'monaco-editor';
 
 import type { MonacoApi } from '../types.js';
-import { stringAtOffset } from './cedar-schema-lex.js';
 import {
   currentEntityType,
   getJsonCompletionContext,
@@ -122,7 +121,8 @@ function buildSchemaJsonHover(
 ): languages.Hover | null {
   const context = getJsonCompletionContext(text, offset);
   if (context.kind === 'none') return null;
-  const string = stringAtOffset(text, offset);
+  const string =
+    context.inString && context.stringValue !== undefined ? { value: context.stringValue } : null;
   if (context.kind === 'key') {
     const key = string?.value;
     const doc = key ? JSON_SCHEMA_KEY_DOCS[key] : undefined;
@@ -142,7 +142,8 @@ export function buildJsonHover(options: JsonHoverOptions): languages.Hover | nul
   const context = getJsonCompletionContext(text, offset);
   if (context.kind === 'none') return null;
 
-  const string = stringAtOffset(text, offset);
+  const string =
+    context.inString && context.stringValue !== undefined ? { value: context.stringValue } : null;
   const key = context.kind === 'key' ? (string?.value ?? null) : context.key;
   if (!key) return null;
 

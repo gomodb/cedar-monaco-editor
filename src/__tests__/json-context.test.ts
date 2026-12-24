@@ -18,7 +18,12 @@ function context(textWithCursor: string) {
 describe('JSON completion context', () => {
   it('detects top-level key positions, including existing keys', () => {
     expect(context('{‸')).toMatchObject({ kind: 'key', path: [], inString: false });
-    expect(context('{ "attr‸')).toMatchObject({ kind: 'key', path: [], inString: true });
+    expect(context('{ "attr‸')).toMatchObject({
+      kind: 'key',
+      path: [],
+      inString: true,
+      stringValue: 'attr',
+    });
     expect(context('{ "attrLong": 55, ‸')).toMatchObject({
       kind: 'key',
       path: [],
