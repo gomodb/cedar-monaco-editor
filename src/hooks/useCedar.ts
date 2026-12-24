@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useSyncExternalStore } from 'react';
 
 import { useCedarRuntime } from '../provider.js';
+import type {
+  CedarSchemaCompletenessResult,
+  CedarSchemaLinkResult,
+  SchemaInput,
+} from '../types.js';
 
 export interface CedarHookValidationResult {
   success: boolean;
@@ -15,12 +20,13 @@ export interface CedarHookFormatResult {
 const notReadyMessage = (error: Error | null) => error?.message ?? 'Cedar WASM not initialized';
 
 /**
- * Worker-backed Cedar API for programmatic validation, formatting, and parsing.
+ * Worker-backed Cedar API for programmatic validation, formatting, parsing,
+ * schema linking, and schema completeness.
  *
  * The hook shares the provider's single Cedar worker/WASM instance with the
  * editor components; it does not load a second WASM module on the main thread.
- * All three operations are asynchronous and resolve after the worker replies
- * (or fail open with an error result when the worker cannot initialize).
+ * All operations are asynchronous and resolve after the worker replies (or fail
+ * open with an error result when the worker cannot initialize).
  */
 export function useCedar() {
   const { service } = useCedarRuntime();
@@ -37,11 +43,15 @@ export function useCedar() {
   }, [service]);
 
   const validate = useCallback(
-    async (policy: string, schema?: string): Promise<CedarHookValidationResult> => {
+    async (
+      policy: string,
+      schema?: SchemaInput,
+      linkedSchemas?: SchemaInput[],
+    ): Promise<CedarHookValidationResult> => {
       if (!(await service.connect())) {
         return { success: false, errors: [notReadyMessage(service.getSnapshot().error)] };
       }
-      const diagnostics = await service.validatePolicy(policy, schema);
+      const diagnostics = await service.validatePolicy(policy, schema, linkedSchemas);
       const latest = service.getSnapshot();
       if (!latest.isReady) {
         return { success: false, errors: [notReadyMessage(latest.error)] };
@@ -88,12 +98,44 @@ export function useCedar() {
     [service],
   );
 
+  const linkSchemas = useCallback(
+    async (schemas: SchemaInput[]): Promise<CedarSchemaLinkResult> => {
+      if (!(await service.connect())) {
+        return { success: false, errors: [notReadyMessage(service.getSnapshot().error)] };
+      }
+      const result = await service.linkSchemas(schemas);
+      const latest = service.getSnapshot();
+      if (!latest.isReady) {
+        return { success: false, errors: [notReadyMessage(latest.error)] };
+      }
+      return result;
+    },
+    [service],
+  );
+
+  const schemaCompleteness = useCallback(
+    async (schema: SchemaInput): Promise<CedarSchemaCompletenessResult> => {
+      if (!(await service.connect())) {
+        return { success: false, errors: [notReadyMessage(service.getSnapshot().error)] };
+      }
+      const result = await service.schemaCompleteness(schema);
+      const latest = service.getSnapshot();
+      if (!latest.isReady) {
+        return { success: false, errors: [notReadyMessage(latest.error)] };
+      }
+      return result;
+    },
+    [service],
+  );
+
   const retry = useCallback(() => service.retry(), [service]);
 
   return {
     validate,
     format,
     parse,
+    linkSchemas,
+    schemaCompleteness,
     cedarVersion: snapshot.cedarVersion,
     isReady: snapshot.isReady,
     error: snapshot.error,

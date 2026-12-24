@@ -6,6 +6,8 @@ import type {
   FormatPolicyRequest,
   FormatPolicyResponse,
   InitResponse,
+  LinkSchemasRequest,
+  SchemaCompletenessRequest,
   ValidateJsonRequest,
   ValidateJsonResponse,
   ValidatePolicyRequest,
@@ -13,9 +15,15 @@ import type {
   ValidateSchemaRequest,
   ValidateSchemaResponse,
 } from './cedar.protocol.js';
+import {
+  handleLinkSchemas,
+  handleSchemaCompleteness,
+  resolveJsonSchemas,
+  resolvePolicySchemas,
+  setSchemaLinkingWasm,
+} from './schema-linking.js';
 
 type CedarWasm = typeof import('@cedar-policy/cedar-wasm/web');
-type Schema = import('@cedar-policy/cedar-wasm').Schema;
 
 // Worker global scope — postMessage and onmessage are available globally.
 const ctx = self as unknown as {
@@ -88,69 +96,6 @@ function parseJsonDiagnostic(error: unknown): CedarEditorDiagnostic[] {
 function notInitializedDiagnostics(): CedarEditorDiagnostic[] {
   return firstLineError('Cedar wasm not initialized');
 }
-
-/** Policy semantics: tolerate non-JSON strings as Cedar-format schemas. */
-function resolvePolicySchema(schema?: SchemaInput): Schema | undefined {
-  if (!schema) return undefined;
-  if (typeof schema === 'string') {
-    try {
-      return JSON.parse(schema);
-    } catch {
-      return schema;
-    }
-  }
-  if (schema.type === 'cedarFormat') return schema.value;
-  try {
-    return JSON.parse(schema.value);
-  } catch {
-    return schema.value;
-  }
-}
-
-/**
- * JSON editor semantics: string/cedarJson schemas must be valid JSON; invalid
- * JSON should surface as a parse diagnostic instead of being treated as Cedar
- * schema text.
- */
-function resolveJsonSchema(schema?: SchemaInput): Schema | undefined {
-  if (!schema) return undefined;
-  if (typeof schema === 'string') return JSON.parse(schema);
-  if (schema.type === 'cedarFormat') return schema.value;
-  return JSON.parse(schema.value);
-}
-
-interface ResolvedSchemaInputs {
-  schema?: Schema;
-  diagnostics?: CedarEditorDiagnostic[];
-}
-
-function linkErrorDiagnostics(errors: Array<{ message: string }>): CedarEditorDiagnostic[] {
-  return firstLineError(errors.map((error) => error.message).join('; '));
-}
-
-function resolveSchemaInputs(
-  inputs: SchemaInput[],
-  resolve: (input: SchemaInput) => Schema | undefined,
-): ResolvedSchemaInputs {
-  const resolved = inputs.map(resolve).filter((schema): schema is Schema => schema !== undefined);
-  if (resolved.length === 0) return {};
-  if (resolved.length === 1) return { schema: resolved[0] };
-  const result = cedarWasm!.linkSchemas({ schemas: resolved });
-  return result.type === 'failure'
-    ? { diagnostics: linkErrorDiagnostics(result.errors) }
-    : { schema: result.json };
-}
-
-const schemaInputs = (schema?: SchemaInput, linkedSchemas?: SchemaInput[]): SchemaInput[] => [
-  ...(schema ? [schema] : []),
-  ...(linkedSchemas ?? []),
-];
-
-const resolvePolicySchemas = (schema?: SchemaInput, linkedSchemas?: SchemaInput[]) =>
-  resolveSchemaInputs(schemaInputs(schema, linkedSchemas), resolvePolicySchema);
-
-const resolveJsonSchemas = (schema?: SchemaInput, linkedSchemas?: SchemaInput[]) =>
-  resolveSchemaInputs(schemaInputs(schema, linkedSchemas), resolveJsonSchema);
 
 function handlePolicyValidate(msg: ValidatePolicyRequest): ValidatePolicyResponse {
   if (!cedarWasm) {
@@ -402,6 +347,7 @@ ctx.onmessage = async (event: MessageEvent<CedarWorkerRequest>) => {
       const cedar = await import('@cedar-policy/cedar-wasm/web');
       await cedar.default();
       cedarWasm = cedar;
+      setSchemaLinkingWasm(cedar);
       const response: InitResponse = {
         type: 'init-response',
         ready: true,
@@ -430,5 +376,9 @@ ctx.onmessage = async (event: MessageEvent<CedarWorkerRequest>) => {
     ctx.postMessage(handleJsonValidate(msg));
   } else if (msg.type === 'describe-schema') {
     ctx.postMessage(handleDescribeSchema(msg));
+  } else if (msg.type === 'link-schemas') {
+    ctx.postMessage(handleLinkSchemas(cedarWasm, msg as LinkSchemasRequest));
+  } else if (msg.type === 'schema-completeness') {
+    ctx.postMessage(handleSchemaCompleteness(cedarWasm, msg as SchemaCompletenessRequest));
   }
 };

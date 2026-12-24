@@ -1,5 +1,11 @@
 import { schemaInputKey } from '../languages/schema-model.js';
-import type { CedarEditorDiagnostic, CedarJsonEditorMode, SchemaInput } from '../types.js';
+import type {
+  CedarEditorDiagnostic,
+  CedarJsonEditorMode,
+  CedarSchemaCompletenessResult,
+  CedarSchemaLinkResult,
+  SchemaInput,
+} from '../types.js';
 import type {
   CedarWorkerRequest,
   CedarWorkerResponse,
@@ -7,6 +13,8 @@ import type {
   FormatPolicyResponse,
   InitRequest,
   InitResponse,
+  LinkSchemasResponse,
+  SchemaCompletenessResponse,
   ValidateJsonResponse,
   ValidatePolicyResponse,
   ValidateSchemaResponse,
@@ -129,6 +137,50 @@ export class CedarWorkerService {
       (response) => response.diagnostics,
       [],
     );
+  }
+
+  async linkSchemas(schemas: SchemaInput[]): Promise<CedarSchemaLinkResult> {
+    const response = await this.request<LinkSchemasResponse, LinkSchemasResponse | null>(
+      (id) => ({ type: 'link-schemas', id, schemas }),
+      'link-schemas-response',
+      (result) => result,
+      null,
+    );
+    if (!response) {
+      return { success: false, errors: ['Cedar worker did not return a link result'] };
+    }
+    if (response.error) return { success: false, errors: [response.error] };
+    return {
+      success: true,
+      schema: response.schema,
+      complete: response.complete,
+      externalEntityTypes: response.externalEntityTypes,
+      externalActions: response.externalActions,
+      errors: [],
+    };
+  }
+
+  async schemaCompleteness(schema: SchemaInput): Promise<CedarSchemaCompletenessResult> {
+    const response = await this.request<
+      SchemaCompletenessResponse,
+      SchemaCompletenessResponse | null
+    >(
+      (id) => ({ type: 'schema-completeness', id, schema }),
+      'schema-completeness-response',
+      (result) => result,
+      null,
+    );
+    if (!response) {
+      return { success: false, errors: ['Cedar worker did not return a completeness result'] };
+    }
+    if (response.error) return { success: false, errors: [response.error] };
+    return {
+      success: true,
+      complete: response.complete,
+      externalEntityTypes: response.externalEntityTypes,
+      externalActions: response.externalActions,
+      errors: [],
+    };
   }
 
   async validateJson(

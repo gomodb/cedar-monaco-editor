@@ -98,13 +98,46 @@ export interface DescribeSchemaResponse {
   error?: string;
 }
 
+export interface LinkSchemasRequest {
+  type: 'link-schemas';
+  id: number;
+  schemas: SchemaInput[];
+}
+
+export interface LinkSchemasResponse {
+  type: 'link-schemas-response';
+  id: number;
+  schema?: Record<string, unknown>;
+  complete?: boolean;
+  externalEntityTypes?: string[];
+  externalActions?: string[];
+  error?: string;
+}
+
+export interface SchemaCompletenessRequest {
+  type: 'schema-completeness';
+  id: number;
+  schema: SchemaInput;
+}
+
+export interface SchemaCompletenessResponse {
+  type: 'schema-completeness-response';
+  id: number;
+  complete?: boolean;
+  externalEntityTypes?: string[];
+  externalActions?: string[];
+  error?: string;
+}
+
 export type CedarWorkerRequest =
   | InitRequest
   | ValidatePolicyRequest
   | FormatPolicyRequest
   | ValidateSchemaRequest
   | ValidateJsonRequest
-  | DescribeSchemaRequest;
+  | DescribeSchemaRequest
+  | LinkSchemasRequest
+  | SchemaCompletenessRequest;
 
 export type CedarWorkerResponse =
   | InitResponse
@@ -112,4 +145,6 @@ export type CedarWorkerResponse =
   | FormatPolicyResponse
   | ValidateSchemaResponse
   | ValidateJsonResponse
-  | DescribeSchemaResponse;
+  | DescribeSchemaResponse
+  | LinkSchemasResponse
+  | SchemaCompletenessResponse;

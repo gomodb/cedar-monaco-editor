@@ -13,6 +13,8 @@ export type {
   CedarEditorDiagnostic,
   CedarEditorHandle,
   CedarJsonEditorMode,
+  CedarSchemaCompletenessResult,
+  CedarSchemaLinkResult,
   MonacoApi,
   SchemaInput,
 } from './types.js';

@@ -85,6 +85,31 @@ class FakeWorker {
         });
         break;
       }
+      case 'link-schemas': {
+        queueMicrotask(() => {
+          this.emit({
+            type: 'link-schemas-response',
+            id: message.id,
+            schema: { App: { entityTypes: {}, actions: {} } },
+            complete: false,
+            externalEntityTypes: ['App::Team'],
+            externalActions: [],
+          });
+        });
+        break;
+      }
+      case 'schema-completeness': {
+        queueMicrotask(() => {
+          this.emit({
+            type: 'schema-completeness-response',
+            id: message.id,
+            complete: true,
+            externalEntityTypes: [],
+            externalActions: [],
+          });
+        });
+        break;
+      }
     }
   });
 
@@ -263,6 +288,53 @@ describe('useCedar (worker-backed, provider-scoped)', () => {
     await expect(result.current.format('bad')).resolves.toEqual({
       success: false,
       formatted: 'bad',
+    });
+  });
+
+  it('supports linked validation, schema linking, and schema completeness', async () => {
+    const { result } = renderUseCedar({});
+    await waitFor(() => expect(result.current.isReady).toBe(true), { timeout: 2000 });
+    const worker = FakeWorker.instances[0];
+
+    const schemas = [
+      { type: 'cedarJson' as const, value: '{}' },
+      { type: 'cedarJson' as const, value: '{"App":{"entityTypes":{},"actions":{}}}' },
+    ];
+    const linked = await result.current.linkSchemas(schemas);
+    expect(linked).toEqual({
+      success: true,
+      schema: { App: { entityTypes: {}, actions: {} } },
+      complete: false,
+      externalEntityTypes: ['App::Team'],
+      externalActions: [],
+      errors: [],
+    });
+    expect(worker.messagesOfType('link-schemas')[0]).toMatchObject({
+      type: 'link-schemas',
+      schemas,
+    });
+
+    const completeness = await result.current.schemaCompleteness('{}');
+    expect(completeness).toEqual({
+      success: true,
+      complete: true,
+      externalEntityTypes: [],
+      externalActions: [],
+      errors: [],
+    });
+    expect(worker.messagesOfType('schema-completeness')[0]).toMatchObject({
+      type: 'schema-completeness',
+      schema: '{}',
+    });
+
+    await expect(
+      result.current.validate('permit(principal, action, resource);', '{}', ['{}']),
+    ).resolves.toEqual({ success: true, errors: [] });
+    const validations = worker.messagesOfType('validate-policy');
+    const validation = validations[validations.length - 1];
+    expect(validation).toMatchObject({
+      schema: '{}',
+      linkedSchemas: ['{}'],
     });
   });
 

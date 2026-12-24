@@ -327,6 +327,75 @@ describe('CedarWorkerService', () => {
   });
 
   describe('schema description', () => {
+    it('links schemas and reports schema completeness through the worker', async () => {
+      const { workers, factory } = createWorkerFactory();
+      const service = createService({ workerFactory: factory });
+      const ready = service.connect();
+      workers[0].completeInit(CEDAR_VERSION);
+      await expect(ready).resolves.toBe(true);
+
+      const schemas = [
+        { type: 'cedarFormat' as const, value: 'entity User;' },
+        { type: 'cedarFormat' as const, value: 'entity Team;' },
+      ];
+      const pendingLink = service.linkSchemas(schemas);
+      await flushMicrotasks();
+      const linkRequest = workers[0].messagesOfType<{ id: number; schemas?: unknown }>(
+        'link-schemas',
+      )[0];
+      expect(linkRequest.schemas).toEqual(schemas);
+      const linked = { App: { entityTypes: {}, actions: {} } };
+      workers[0].emit({
+        type: 'link-schemas-response',
+        id: linkRequest.id,
+        schema: linked,
+        complete: false,
+        externalEntityTypes: ['App::Team'],
+        externalActions: [],
+      });
+      await expect(pendingLink).resolves.toEqual({
+        success: true,
+        schema: linked,
+        complete: false,
+        externalEntityTypes: ['App::Team'],
+        externalActions: [],
+        errors: [],
+      });
+
+      const pendingCompleteness = service.schemaCompleteness(schemas[0]);
+      await flushMicrotasks();
+      const completenessRequest = workers[0].messagesOfType<{ id: number }>(
+        'schema-completeness',
+      )[0];
+      workers[0].emit({
+        type: 'schema-completeness-response',
+        id: completenessRequest.id,
+        complete: true,
+        externalEntityTypes: [],
+        externalActions: [],
+      });
+      await expect(pendingCompleteness).resolves.toEqual({
+        success: true,
+        complete: true,
+        externalEntityTypes: [],
+        externalActions: [],
+        errors: [],
+      });
+
+      const failedLink = service.linkSchemas(schemas);
+      await flushMicrotasks();
+      const failedLinkRequest = workers[0].messagesOfType<{ id: number }>('link-schemas')[1];
+      workers[0].emit({
+        type: 'link-schemas-response',
+        id: failedLinkRequest.id,
+        error: 'conflicting definitions',
+      });
+      await expect(failedLink).resolves.toEqual({
+        success: false,
+        errors: ['conflicting definitions'],
+      });
+    });
+
     it('converts Cedar schemas, caches by content, and fails open on errors', async () => {
       const { workers, factory } = createWorkerFactory();
       const service = createService({ workerFactory: factory });

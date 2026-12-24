@@ -21,6 +21,24 @@ export type CedarJsonEditorMode =
   | { type: 'entities' }
   | { type: 'context'; action: { actionType: string; id: string } };
 
+export interface CedarSchemaLinkResult {
+  success: boolean;
+  /** Linked Cedar JSON schema when linking succeeds. */
+  schema?: Record<string, unknown>;
+  complete?: boolean;
+  externalEntityTypes?: string[];
+  externalActions?: string[];
+  errors: string[];
+}
+
+export interface CedarSchemaCompletenessResult {
+  success: boolean;
+  complete?: boolean;
+  externalEntityTypes?: string[];
+  externalActions?: string[];
+  errors: string[];
+}
+
 export interface CedarEditorDiagnostic {
   message: string;
   severity: 'error' | 'warning' | 'info';
