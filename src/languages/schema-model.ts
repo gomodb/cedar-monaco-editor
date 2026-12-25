@@ -8,6 +8,7 @@ import {
   type CedarCommonTypeInfo,
   type CedarEntityInfo,
   type CedarSchemaModel,
+  type CedarTypeInfo,
   type CommonTypeDefinition,
   displayType,
   isRecord,
@@ -293,7 +294,8 @@ export function resolveActionScope(
   return model.actions.filter((action) => fullNames.has(action.fullName));
 }
 
-function mergeAttributes(attributes: SchemaAttributeInfo[]): SchemaAttributeInfo[] {
+/** Merges attribute declarations from multiple possible record shapes. */
+export function mergeSchemaAttributes(attributes: SchemaAttributeInfo[]): SchemaAttributeInfo[] {
   const merged = new Map<string, SchemaAttributeInfo>();
   for (const attribute of attributes) {
     const existing = merged.get(attribute.name);
@@ -334,7 +336,7 @@ export function getEntityAttributes(
   actions: CedarActionInfo[],
   variable: 'principal' | 'resource',
 ): SchemaAttributeInfo[] {
-  return mergeAttributes(
+  return mergeSchemaAttributes(
     entitiesForVariable(model, actions, variable).flatMap((entity) => entity.attributes),
   );
 }
@@ -351,22 +353,33 @@ export function getEntityTags(
   return [...new Set(tags)];
 }
 
+/** Structured tag value types available on `principal` or `resource`. */
+export function getEntityTagTypes(
+  model: CedarSchemaModel,
+  actions: CedarActionInfo[],
+  variable: 'principal' | 'resource',
+): CedarTypeInfo[] {
+  return entitiesForVariable(model, actions, variable)
+    .map((entity) => entity.tagsType)
+    .filter((tag): tag is CedarTypeInfo => tag !== undefined);
+}
+
 /** Context attributes for the scoped actions (or all actions without a scope). */
 export function getContextAttributes(
   model: CedarSchemaModel,
   actions: CedarActionInfo[],
 ): SchemaAttributeInfo[] {
   const candidates = actions.length > 0 ? actions : model.actions;
-  return mergeAttributes(candidates.flatMap((action) => action.contextAttributes));
+  return mergeSchemaAttributes(candidates.flatMap((action) => action.contextAttributes));
 }
 
 export function getAllAttributes(model: CedarSchemaModel): SchemaAttributeInfo[] {
-  return mergeAttributes([
+  return mergeSchemaAttributes([
     ...model.entityTypes.flatMap((entity) => entity.attributes),
     ...model.actions.flatMap((action) => action.contextAttributes),
   ]);
 }
 
 export function getAllEntityAttributes(model: CedarSchemaModel): SchemaAttributeInfo[] {
-  return mergeAttributes(model.entityTypes.flatMap((entity) => entity.attributes));
+  return mergeSchemaAttributes(model.entityTypes.flatMap((entity) => entity.attributes));
 }

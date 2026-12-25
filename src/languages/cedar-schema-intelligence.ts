@@ -218,15 +218,16 @@ export function buildSchemaCompletions(
           kind: kinds.Value,
           insertText: '""',
           filterText: '""',
-          detail: 'annotation string value',
+          detail: 'free-form annotation string',
           documentation: {
-            value: 'Cedar schema annotations accept an optional string value, e.g. `@doc("...")`.',
+            value: 'Cedar annotations are free-form strings; no value sets are declared.',
           },
           range,
           sortText: '0_00',
         },
       ];
     case 'annotation-argument':
+      // Annotation values are free-form strings in Cedar; there is no value-set completion.
       return [];
     case 'annotation':
       return collectDeclaredAnnotations(text).map((name, index) => ({

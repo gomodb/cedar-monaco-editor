@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import { parsePolicySet } from '../core/cedar/index.js';
+import { inferPolicyExpressionType } from '../languages/policy-type-inference.js';
 import { buildPolicyCompletions, buildPolicyHover } from '../languages/schema-intelligence.js';
 import { normalizeCedarSchema } from '../languages/schema-model.js';
 
@@ -59,6 +61,38 @@ const model = normalizeCedarSchema({
         appliesTo: {
           principalTypes: ['User'],
           resourceTypes: ['Photo'],
+        },
+      },
+    },
+  },
+});
+
+const inferenceModel = normalizeCedarSchema({
+  App: {
+    entityTypes: {
+      User: {
+        shape: {
+          type: 'Record',
+          attributes: {
+            age: { type: 'Long' },
+            srcIp: { type: 'ipaddr' },
+            createdAt: { type: 'datetime' },
+            manager: { type: 'Entity', name: 'User' },
+            labels: { type: 'Set', element: { type: 'String' } },
+          },
+        },
+        tags: { type: 'String' },
+      },
+    },
+    actions: {
+      read: {
+        appliesTo: {
+          principalTypes: ['User'],
+          resourceTypes: ['User'],
+          context: {
+            type: 'Record',
+            attributes: { auth: { type: 'Boolean' } },
+          },
         },
       },
     },
@@ -634,5 +668,132 @@ describe('Schema-aware policy hover', () => {
     expect(
       buildPolicyHover(model, 'permit(principal, action, resource);', 0, '  permit(', 1, 3),
     ).toBeNull();
+  });
+
+  it('infers broader receivers for attribute and method completion and hover', () => {
+    const labels = (textWithCursor: string) => {
+      const { text, offset } = at(textWithCursor);
+      return buildPolicyCompletions(inferenceModel, text, offset, range, kinds).map((item) =>
+        typeof item.label === 'string' ? item.label : item.label.label,
+      );
+    };
+
+    expect(labels('permit(principal, action, resource) when { [principal.age].‸')).toEqual(
+      expect.arrayContaining(['contains', 'containsAll', 'containsAny', 'isEmpty']),
+    );
+    expect(
+      labels('permit(principal, action, resource) when { { at: principal.createdAt }.at.‸'),
+    ).toEqual(expect.arrayContaining(['offset', 'toDate', 'toTime']));
+    expect(
+      labels(
+        'permit(principal, action, resource) when { (if principal.age >= 18 then principal.srcIp else principal.srcIp).‸',
+      ),
+    ).toEqual(expect.arrayContaining(['isIpv4', 'isIpv6']));
+    expect(
+      labels('permit(principal, action, resource) when { (if true then context else context).‸'),
+    ).toEqual(expect.arrayContaining(['auth']));
+    expect(labels('permit(principal, action, resource) when { principal.manager.‸')).toEqual(
+      expect.arrayContaining(['age', 'srcIp', 'hasTag', 'getTag']),
+    );
+    expect(labels('permit(principal, action, resource) when { principal.manager.age.‸')).toEqual(
+      [],
+    );
+    expect(labels('permit(principal, action, resource) when { (principal has age).‸')).toEqual([]);
+    expect(labels('permit(principal, action, resource) when { "x".‸')).toEqual([]);
+    expect(labels('permit(principal, action, resource) when { principal.manager.has‸')).toEqual(
+      expect.arrayContaining(['hasTag']),
+    );
+
+    const setPolicy = 'permit(principal, action, resource) when { [1, 2].contains(1) };';
+    const setHover = buildPolicyHover(
+      inferenceModel,
+      setPolicy,
+      setPolicy.indexOf('contains') + 2,
+      setPolicy,
+      1,
+      setPolicy.indexOf('contains') + 2,
+    );
+    expect(String(setHover?.contents[0]?.value)).toContain('**Set method** `contains`');
+
+    const entityTagPolicy =
+      'permit(principal, action, resource) when { principal.manager.hasTag("x") };';
+    const entityTagHover = buildPolicyHover(
+      inferenceModel,
+      entityTagPolicy,
+      entityTagPolicy.indexOf('hasTag') + 2,
+      entityTagPolicy,
+      1,
+      entityTagPolicy.indexOf('hasTag') + 2,
+    );
+    expect(String(entityTagHover?.contents[0]?.value)).toContain('Tag function');
+    expect(String(entityTagHover?.contents[0]?.value)).toContain('String');
+
+    const ifPolicy =
+      'permit(principal, action, resource) when { (if true then principal.createdAt else principal.createdAt).toDate() };';
+    const ifHover = buildPolicyHover(
+      inferenceModel,
+      ifPolicy,
+      ifPolicy.indexOf('toDate') + 2,
+      ifPolicy,
+      1,
+      ifPolicy.indexOf('toDate') + 2,
+    );
+    expect(String(ifHover?.contents[0]?.value)).toContain('**Extension method** `toDate`');
+  });
+
+  it('infers expression result types for operators, has, if, sets, records, and context', () => {
+    const expressionType = (expression: string) => {
+      const text = `permit(principal, action, resource) when { ${expression} };`;
+      const document = parsePolicySet(text);
+      const policy = document.root.children.find((child) => child.kind === 'policy');
+      const condition = policy?.children.find((child) => child.kind === 'condition');
+      const expressionNode = condition?.children[0]?.children[0];
+      return inferPolicyExpressionType(expressionNode, {
+        model: inferenceModel,
+        actions: [],
+      }).typeInfo;
+    };
+
+    expect(expressionType('1 + 2')).toEqual({ kind: 'primitive', name: 'Long' });
+    expect(expressionType('-1')).toEqual({ kind: 'primitive', name: 'Long' });
+    expect(expressionType('principal.age > 18 && true')).toEqual({
+      kind: 'primitive',
+      name: 'Boolean',
+    });
+    expect(expressionType('context has auth')).toEqual({
+      kind: 'primitive',
+      name: 'Boolean',
+    });
+    expect(expressionType('principal is App::User')).toEqual({
+      kind: 'primitive',
+      name: 'Boolean',
+    });
+    expect(expressionType('if true then principal.srcIp else principal.srcIp')).toEqual({
+      kind: 'extension',
+      name: 'ipaddr',
+    });
+    expect(expressionType('[1, 2]')).toEqual({
+      kind: 'set',
+      element: { kind: 'primitive', name: 'Long' },
+    });
+    const recordType = expressionType('{ a: principal.createdAt }');
+    expect(recordType).toMatchObject({ kind: 'record' });
+    if (recordType.kind === 'record') {
+      expect(recordType.attributes.map((attribute) => attribute.name)).toEqual(['a']);
+      expect(recordType.attributes[0].typeInfo).toEqual({ kind: 'extension', name: 'datetime' });
+    }
+    expect(expressionType('context')).toMatchObject({ kind: 'record' });
+    expect(expressionType('principal.manager.createdAt')).toEqual({
+      kind: 'extension',
+      name: 'datetime',
+    });
+    expect(expressionType('[1, 2].contains(1)')).toEqual({
+      kind: 'primitive',
+      name: 'Boolean',
+    });
+    expect(expressionType('principal.getTag("x")')).toEqual({
+      kind: 'primitive',
+      name: 'String',
+    });
   });
 });

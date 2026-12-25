@@ -2,7 +2,7 @@ import { CedarParserBase } from './parser.js';
 import type { CedarNode, CedarToken } from './types.js';
 
 const EXPRESSION_STOP_PUNCT = new Set([')', ']', '}', ',', ';', ':', '@']);
-const EXPRESSION_STOP_WORDS = new Set(['permit', 'forbid', 'when', 'unless']);
+const EXPRESSION_STOP_WORDS = new Set(['permit', 'forbid', 'when', 'unless', 'then', 'else']);
 
 /**
  * Literal/grouping expression parsing (parentheses, sets, records, argument

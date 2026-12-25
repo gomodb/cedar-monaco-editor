@@ -79,6 +79,7 @@ export type PolicyNodeKind =
   | 'expression'
   | 'binary'
   | 'unary'
+  | 'if'
   | 'paren'
   | 'attribute'
   | 'methodCall'

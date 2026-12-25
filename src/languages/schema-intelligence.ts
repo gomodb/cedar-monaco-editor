@@ -9,14 +9,12 @@ import {
   policyAttributeCandidates,
   policyAttributeItems,
 } from './policy-attribute-intelligence.js';
+import { extensionMethodItems, keywordItems } from './policy-completion-items.js';
 import { buildPolicyHover } from './policy-hover.js';
-import {
-  extensionMethodsForType,
-  POLICY_EXTENSION_FUNCTIONS,
-  POLICY_OPERATORS,
-  policyMethodMarkdown,
-} from './policy-language-data.js';
+import { POLICY_EXTENSION_FUNCTIONS, POLICY_OPERATORS } from './policy-language-data.js';
 import { tagMethodCompletions } from './policy-tag-intelligence.js';
+import { inferPolicyReceiverAtOffset, policyReceiverMethods } from './policy-type-inference.js';
+import { attributesForType } from './policy-type-info.js';
 import { actionMarkdown, entityMarkdown } from './schema-markdown.js';
 import {
   type CedarSchemaModel,
@@ -151,43 +149,9 @@ export function primeSchemaIntelligence(model: editor.ITextModel): void {
   if (binding) getSchemaModelForBinding(binding);
 }
 
-const POLICY_KEYWORDS: Array<{ label: string; detail: string }> = [
-  { label: 'permit', detail: 'policy effect' },
-  { label: 'forbid', detail: 'policy effect' },
-  { label: 'when', detail: 'policy condition' },
-  { label: 'unless', detail: 'policy condition' },
-  { label: 'principal', detail: 'scope variable' },
-  { label: 'resource', detail: 'scope variable' },
-  { label: 'action', detail: 'scope variable' },
-  { label: 'context', detail: 'request context' },
-  { label: 'is', detail: 'entity type test' },
-  { label: 'in', detail: 'membership test' },
-  { label: 'has', detail: 'attribute presence test' },
-  { label: 'like', detail: 'pattern match' },
-  { label: 'if', detail: 'conditional expression' },
-  { label: 'then', detail: 'conditional expression' },
-  { label: 'else', detail: 'conditional expression' },
-  { label: 'true', detail: 'boolean literal' },
-  { label: 'false', detail: 'boolean literal' },
-];
-
 const SCOPE_VARIABLES = ['principal', 'resource', 'action'] as const;
 
 type CompletionKinds = typeof languages.CompletionItemKind;
-
-function keywordItems(
-  range: languages.CompletionItem['range'],
-  kinds: CompletionKinds,
-): languages.CompletionItem[] {
-  return POLICY_KEYWORDS.map((keyword, index) => ({
-    label: keyword.label,
-    kind: kinds.Keyword,
-    insertText: keyword.label,
-    detail: keyword.detail,
-    range,
-    sortText: `0_${index.toString().padStart(2, '0')}`,
-  }));
-}
 
 function entityItems(
   schemaModel: CedarSchemaModel,
@@ -233,30 +197,6 @@ function actionItems(
   });
 }
 
-function keywordOnlyCompletions(
-  range: languages.CompletionItem['range'],
-  kinds: CompletionKinds,
-): languages.CompletionItem[] {
-  return keywordItems(range, kinds);
-}
-
-function extensionMethodItems(
-  typeName: string,
-  range: languages.CompletionItem['range'],
-  kinds: typeof languages.CompletionItemKind,
-): languages.CompletionItem[] {
-  return extensionMethodsForType(typeName).map((method, index) => ({
-    label: method.name,
-    kind: kinds.Function,
-    insertText: `${method.name}()`,
-    filterText: method.name,
-    detail: 'extension method',
-    documentation: { value: policyMethodMarkdown(method) },
-    range,
-    sortText: `3_5_${index.toString().padStart(3, '0')}`,
-  }));
-}
-
 /**
  * Builds policy completion items. Exported for unit tests; production calls it
  * from the registered Monaco completion provider.
@@ -272,7 +212,7 @@ export function buildPolicyCompletions(
   if (context.kind === 'none') return [];
 
   if (!schemaModel) {
-    if (context.kind === 'expression') return keywordOnlyCompletions(range, kinds);
+    if (context.kind === 'expression') return keywordItems(range, kinds);
     if (context.kind === 'scope-variable') {
       return SCOPE_VARIABLES.map((variable, index) => ({
         label: variable,
@@ -322,6 +262,29 @@ export function buildPolicyCompletions(
       }));
     }
     case 'attribute': {
+      const receiver = inferPolicyReceiverAtOffset(schemaModel, text, offset);
+      if (receiver) {
+        const items = policyAttributeItems(
+          attributesForType(receiver.type, schemaModel),
+          range,
+          kinds,
+        );
+        if (receiver.allowMethods) {
+          items.push(
+            ...policyReceiverMethods(receiver.type, schemaModel).map((method) => ({
+              label: method.name,
+              kind: kinds.Function,
+              insertText: method.insertText,
+              filterText: method.name,
+              detail: method.detail,
+              documentation: { value: method.documentation },
+              range,
+              sortText: method.sortText,
+            })),
+          );
+        }
+        return items;
+      }
       if (context.receiverType) {
         return extensionMethodItems(context.receiverType, range, kinds);
       }

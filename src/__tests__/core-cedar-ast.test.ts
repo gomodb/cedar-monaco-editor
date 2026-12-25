@@ -396,7 +396,8 @@ when {
 when {
   ip("10.0.0.1").isInRange(ip("10.0.0.0/8")) &&
   context.flags == { active: true, count: 2 } &&
-  context.ids == [1, 2, 3,]
+  context.ids == [1, 2, 3,] &&
+  if context.suspended then "blocked" else "active"
 }
 unless { resource.owner == principal || resource in [Photo::"a", Photo::"b"] };
 `;
@@ -508,6 +509,14 @@ unless { resource.owner == principal || resource in [Photo::"a", Photo::"b"] };
     expect(set.children.map((child) => child.attrs?.value)).toEqual([1, 2, 3]);
     expect(set.span).toEqual(spanOf(text, '[1, 2, 3,]'));
 
+    const conditional = findNode(doc, 'if');
+    expect(conditional.text).toBe('if context.suspended then "blocked" else "active"');
+    expect(conditional.children.map((child) => child.kind)).toEqual([
+      'attribute',
+      'string',
+      'string',
+    ]);
+
     // Third condition: || with == and in/set.
     const third = conditions[2]!;
     const orNode = third.children[0]!.children[0]!;
@@ -575,7 +584,9 @@ unless { resource.owner == principal || resource in [Photo::"a", Photo::"b"] };
     const text = String.raw`permit(principal == when::"x", action, resource) when {
   principal == unless::"a" &&
   principal == permit::"b" &&
-  principal == forbid::"c"
+  principal == forbid::"c" &&
+  principal == then::"d" &&
+  principal == else::"e"
 };`;
     const doc = parsePolicySet(text);
     expect(doc.errors).toEqual([]);
@@ -587,10 +598,16 @@ unless { resource.owner == principal || resource in [Photo::"a", Photo::"b"] };
       ['unless', 'a'],
       ['permit', 'b'],
       ['forbid', 'c'],
+      ['then', 'd'],
+      ['else', 'e'],
     ]);
     expect(findAllNodes(doc.root, 'binary').map((node) => node.attrs?.operator)).toEqual([
       '&&',
       '&&',
+      '&&',
+      '&&',
+      '==',
+      '==',
       '==',
       '==',
       '==',

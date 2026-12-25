@@ -294,7 +294,7 @@ function baseIdentifierTarget(chain: AttributeChain): CedarHoverTarget | null {
 function attributeHoverTarget(path: CedarNode[], offset: number): CedarHoverTarget | null {
   const chainNode = deepestNode(path, ['attribute', 'methodCall'] as const);
   const fromChain = chainNode ? chainFromExpression(chainNode) : null;
-  if (fromChain && (fromChain.base || fromChain.baseType)) {
+  if (fromChain) {
     if (
       fromChain.base &&
       fromChain.baseSpan &&

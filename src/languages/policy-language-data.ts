@@ -63,6 +63,41 @@ export interface PolicyExtensionMethodInfo {
   returns?: string;
 }
 
+export interface PolicySetMethodInfo {
+  name: string;
+  signature: string;
+  description: string;
+  returns: 'boolean';
+}
+
+/** Standard Cedar methods available on every `Set` value. */
+export const POLICY_SET_METHODS: readonly PolicySetMethodInfo[] = [
+  {
+    name: 'contains',
+    signature: 'contains(element)',
+    description: 'Returns true when the set contains the given element.',
+    returns: 'boolean',
+  },
+  {
+    name: 'containsAll',
+    signature: 'containsAll(set)',
+    description: 'Returns true when the set contains every element of the other set.',
+    returns: 'boolean',
+  },
+  {
+    name: 'containsAny',
+    signature: 'containsAny(set)',
+    description: 'Returns true when the set contains any element of the other set.',
+    returns: 'boolean',
+  },
+  {
+    name: 'isEmpty',
+    signature: 'isEmpty()',
+    description: 'Returns true when the set has no elements.',
+    returns: 'boolean',
+  },
+];
+
 /** Cedar extension methods grouped by the extension type's schema name. */
 export const POLICY_EXTENSION_METHODS: Readonly<
   Record<string, readonly PolicyExtensionMethodInfo[]>
@@ -215,6 +250,10 @@ export function extensionMethodReturnType(
     ?.returns;
 }
 
+export function findPolicySetMethod(name: string): PolicySetMethodInfo | undefined {
+  return POLICY_SET_METHODS.find((candidate) => candidate.name === name);
+}
+
 export function findPolicyExtensionFunction(name: string): PolicyExtensionFunctionInfo | undefined {
   return POLICY_EXTENSION_FUNCTIONS.find((candidate) => candidate.name === name);
 }
@@ -232,6 +271,16 @@ export function policyFunctionMarkdown(fn: PolicyExtensionFunctionInfo): string 
 export function policyMethodMarkdown(method: PolicyExtensionMethodInfo): string {
   return [
     `**Extension method** \`${method.name}\``,
+    '',
+    `Signature: \`${method.signature}\``,
+    '',
+    method.description,
+  ].join('\n');
+}
+
+export function policySetMethodMarkdown(method: PolicySetMethodInfo): string {
+  return [
+    `**Set method** \`${method.name}\``,
     '',
     `Signature: \`${method.signature}\``,
     '',

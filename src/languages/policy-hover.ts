@@ -12,6 +12,7 @@ import {
   policyMethodMarkdown,
 } from './policy-language-data.js';
 import { buildPolicyTagHover } from './policy-tag-intelligence.js';
+import { inferPolicyHoverAtOffset } from './policy-type-inference.js';
 import {
   actionMarkdown,
   attributeMarkdown,
@@ -55,6 +56,17 @@ export function buildPolicyHover(
     endLineNumber: lineNumber,
     endColumn: target.end + 1,
   };
+  const inferredHover = (): languages.Hover | null => {
+    const inferred = inferPolicyHoverAtOffset(schemaModel, text, offset);
+    if (!inferred) return null;
+    let value: string;
+    if (inferred.kind === 'attribute') {
+      value = attributeMarkdown(inferred.attribute);
+    } else {
+      value = inferred.documentation;
+    }
+    return { contents: [{ value }], range };
+  };
 
   if (target.kind === 'action') {
     const action = findAction(schemaModel, target.actionType, target.id);
@@ -89,7 +101,7 @@ export function buildPolicyHover(
         );
         if (method) return { contents: [{ value: policyMethodMarkdown(method) }], range };
       }
-      return null;
+      return inferredHover();
     }
     const attribute = resolveHoverAttribute(schemaModel, text, offset, target.base, target.path);
     if (attribute) return { contents: [{ value: attributeMarkdown(attribute) }], range };
@@ -109,9 +121,17 @@ export function buildPolicyHover(
       if (method) return { contents: [{ value: policyMethodMarkdown(method) }], range };
     }
     if (target.base === 'principal' || target.base === 'resource') {
-      return buildPolicyTagHover(schemaModel, text, offset, target.base, target.path, range);
+      const tagHover = buildPolicyTagHover(
+        schemaModel,
+        text,
+        offset,
+        target.base,
+        target.path,
+        range,
+      );
+      if (tagHover) return tagHover;
     }
-    return null;
+    return inferredHover();
   }
 
   const extensionFunction = /^\s*\(/.test(lineText.slice(target.end))

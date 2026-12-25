@@ -72,6 +72,7 @@ nodes for junk outside policies.
 | `expression` | — | root expression node |
 | `binary` | `operator`, `name?` (`has`), `entityType?` (`is`), `membership?` (`is ... in`) | `[left, right]`; `is`: `[left, entityType, rhs?]`; `has`: `[left, identifier\|string]` |
 | `unary` | `operator` (`!`/`-`) | `[operand]` |
+| `if` | — | `[condition, thenBranch, elseBranch]` (missing branches are `error` nodes) |
 | `paren` | — | `[inner]` |
 | `attribute` | `name` (empty when missing) | `[target]` |
 | `methodCall` | `name` | `[target, ...args]` |
@@ -109,6 +110,9 @@ Expression notes:
   (`binary`, `unary`, `call`, ...) is `expression.children[0]`.
 - Precedence (low -> high): `||`, `&&`, `== != < <= > >= in has like is`,
   `+ -`, `*`, unary `! -`, postfix `.attr` / `.method(args)`, calls, literals.
+- `if condition then expression else expression` is parsed as an expression
+  (lowest-precedence form); `then`/`else` are expression stop words, while
+  keyword-like UID type names such as `then::"x"` remain valid.
 - `is` children are `[left, entityType]`, or `[left, entityType, membershipExpr]`
   with `membership: 'in'`.
 - Action UID detection: type path's final segment is exactly `Action`
@@ -214,7 +218,8 @@ machine-readable hint; common codes include `unterminated-string`,
 `expected-type`, `expected-attribute-name`, `expected-entity-name`,
 `expected-action-id`, `expected-action-ref`, `expected-action-type`,
 `expected-entity-ref`, `expected-uid-string`, `expected-declaration`,
-`incomplete-scope`, `unexpected-external`, and `unexpected-field`.
+`expected-then`, `expected-else`, `incomplete-scope`, `unexpected-external`,
+and `unexpected-field`.
 `internal-error` only appears if an unexpected exception is caught (the parsers
 are designed not to throw).
 

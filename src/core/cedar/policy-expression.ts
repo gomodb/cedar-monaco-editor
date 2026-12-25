@@ -25,8 +25,8 @@ const BINARY_PRECEDENCE: Record<string, number> = {
  * Precedence-climbing expression parser for Cedar policies.
  *
  * Node kinds: `binary`, `unary`, `paren`, `attribute`, `methodCall`, `call`,
- * `entityUid`, `actionUid`, `templateSlot`, `entityType`, `string`, `number`,
- * `boolean`, `identifier`, `set`, `record`, `recordEntry`, `error`.
+ * `if`, `entityUid`, `actionUid`, `templateSlot`, `entityType`, `string`,
+ * `number`, `boolean`, `identifier`, `set`, `record`, `recordEntry`, `error`.
  */
 export class PolicyExpressionParser extends PolicyLiteralParser {
   protected parseExpression(minPrecedence = 0): CedarNode | undefined {
@@ -244,6 +244,7 @@ export class PolicyExpressionParser extends PolicyLiteralParser {
       this.advance();
       return this.booleanNode(token, token.text === 'true');
     }
+    if (token.text === 'if' && this.peek(1)?.text !== '::') return this.parseIfExpression();
     const uid = this.tryParseUidNode();
     if (uid) return uid;
     const path = this.consumeWordPath()!;
@@ -259,6 +260,79 @@ export class PolicyExpressionParser extends PolicyLiteralParser {
       name: path.name,
       qualified: path.segments.length > 1 ? true : undefined,
     });
+  }
+
+  /** `if condition then expression else expression` (lowest-precedence form). */
+  private parseIfExpression(): CedarNode {
+    const keyword = this.advance()!;
+    let end = keyword.span.end;
+    const condition = this.parseExpression();
+    let conditionNode: CedarNode;
+    if (!condition) {
+      const position = this.currentOffset();
+      this.issue(
+        "Expected an expression after 'if'",
+        this.peek()?.span ?? this.zeroSpanAtCurrent(),
+        'expected-expression',
+      );
+      conditionNode = this.errorNode("Expected an expression after 'if'", position, position);
+    } else {
+      end = condition.span.end;
+      conditionNode = condition;
+    }
+    const thenToken = this.matchWord('then');
+    if (!thenToken) {
+      this.issue(
+        "Expected 'then' in conditional expression",
+        this.peek()?.span ?? this.zeroSpanAtCurrent(),
+        'expected-then',
+      );
+    } else {
+      end = thenToken.span.end;
+    }
+    const thenBranch = this.parseExpression();
+    let thenNode: CedarNode;
+    if (!thenBranch) {
+      const position = this.currentOffset();
+      this.issue(
+        "Expected an expression after 'then'",
+        this.peek()?.span ?? this.zeroSpanAtCurrent(),
+        'expected-expression',
+      );
+      thenNode = this.errorNode("Expected an expression after 'then'", position, position);
+    } else {
+      end = thenBranch.span.end;
+      thenNode = thenBranch;
+    }
+    const elseToken = this.matchWord('else');
+    if (!elseToken) {
+      this.issue(
+        "Expected 'else' in conditional expression",
+        this.peek()?.span ?? this.zeroSpanAtCurrent(),
+        'expected-else',
+      );
+    } else {
+      end = elseToken.span.end;
+    }
+    const elseBranch = this.parseExpression();
+    let elseNode: CedarNode;
+    if (!elseBranch) {
+      const position = this.currentOffset();
+      this.issue(
+        "Expected an expression after 'else'",
+        this.peek()?.span ?? this.zeroSpanAtCurrent(),
+        'expected-expression',
+      );
+      elseNode = this.errorNode("Expected an expression after 'else'", position, position);
+    } else {
+      end = elseBranch.span.end;
+      elseNode = elseBranch;
+    }
+    return this.node('if', keyword.span.start, Math.max(end, this.previousEnd()), [
+      conditionNode,
+      thenNode,
+      elseNode,
+    ]);
   }
 
   /**

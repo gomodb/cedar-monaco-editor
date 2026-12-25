@@ -5,13 +5,13 @@ import { type CedarSchemaModel, getEntityTags, resolveActionScope } from './sche
 
 type TagVariable = 'principal' | 'resource';
 
-interface TagMethod {
+export interface PolicyTagMethodInfo {
   name: string;
   detail: string;
   documentation: string;
 }
 
-const TAG_METHODS: readonly TagMethod[] = [
+export const POLICY_TAG_METHODS: readonly PolicyTagMethodInfo[] = [
   {
     name: 'hasTag',
     detail: 'tag method (Bool)',
@@ -24,7 +24,7 @@ const TAG_METHODS: readonly TagMethod[] = [
   },
 ];
 
-function tagMethodMarkdown(method: TagMethod, tags: string[]): string {
+export function tagMethodMarkdown(method: PolicyTagMethodInfo, tags: string[]): string {
   return [
     `**Tag function** \`${method.name}\``,
     '',
@@ -55,7 +55,7 @@ export function tagMethodCompletions(
 ): languages.CompletionItem[] {
   const tags = tagsForVariable(schemaModel, text, offset, variable);
   if (tags.length === 0) return [];
-  return TAG_METHODS.map((method, index) => ({
+  return POLICY_TAG_METHODS.map((method, index) => ({
     label: method.name,
     kind: kinds.Function,
     insertText: `${method.name}("")`,
@@ -82,7 +82,7 @@ export function buildPolicyTagHover(
   },
 ): languages.Hover | null {
   if (path.length !== 1) return null;
-  const method = TAG_METHODS.find((candidate) => candidate.name === path[0]);
+  const method = POLICY_TAG_METHODS.find((candidate) => candidate.name === path[0]);
   if (!method) return null;
   const tags = tagsForVariable(schemaModel, text, offset, variable);
   if (tags.length === 0) return null;
