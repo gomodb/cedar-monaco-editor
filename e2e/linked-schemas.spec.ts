@@ -104,4 +104,44 @@ test.describe('linked schemas', () => {
 
     await expect(page.locator('.diagnostics')).toContainText('No issues found.');
   });
+
+  test('warns about incomplete external declarations in the schema editor', async ({ page }) => {
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Linked Schemas', exact: true }).click();
+    await page.getByRole('button', { name: 'Schema', exact: true }).click();
+    const wrapper = await expectMonacoReady(page);
+    await expect(page.locator('.diagnostics')).toContainText('No issues found.');
+
+    await pasteEditorContent(
+      page,
+      wrapper,
+      `namespace App {
+  external entity Folder;
+  external entity Missing;
+  entity User {};
+  action "read" appliesTo {
+    principal: User,
+    resource: Folder,
+  };
+}`,
+    );
+    await expect(page.locator('.diagnostics')).toContainText('Schema is incomplete');
+    await expect(page.locator('.diagnostics')).toContainText('App::Missing');
+    await expect(page.locator('.diagnostics .warning').first()).toBeVisible();
+  });
+
+  test('keeps local schema completion working when linked resolution fails', async ({ page }) => {
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Linked Schemas', exact: true }).click();
+    await page.getByRole('button', { name: 'Schema', exact: true }).click();
+    const wrapper = await expectMonacoReady(page);
+    await expect(page.locator('.diagnostics')).toContainText('No issues found.');
+
+    await pasteEditorContent(page, wrapper, 'namespace App { entity User { name: ');
+    await expect(page.locator('.diagnostics')).toContainText(/error/i);
+    await page.keyboard.press('Control+Space');
+    await expect(
+      page.locator('.suggest-widget .monaco-list-row').filter({ hasText: 'String' }).first(),
+    ).toBeVisible();
+  });
 });

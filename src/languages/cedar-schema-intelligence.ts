@@ -7,6 +7,7 @@ import {
   actionReferenceLabels,
   annotationArgumentState,
   collectActionDeclarations,
+  lastSchemaTokenBefore,
   matchesCurrentName,
   schemaNamespaceFromPath,
 } from './cedar-schema-actions.js';
@@ -17,6 +18,7 @@ import {
   type SchemaKeywordInfo,
 } from './cedar-schema-data.js';
 import { buildSchemaSymbolHover } from './cedar-schema-symbol-hover.js';
+import { resolveLinkedSchemaModel } from './linked-schema-resolution.js';
 import { getModelBinding } from './schema-intelligence.js';
 import { type CedarSchemaModel, normalizeCedarSchema } from './schema-model.js';
 
@@ -64,15 +66,6 @@ function collectDeclaredAnnotations(text: string): string[] {
   return [...annotations].sort();
 }
 
-function lastTokenBefore(tokens: ReturnType<typeof parseSchema>['tokens'], offset: number) {
-  for (let index = tokens.length - 1; index >= 0; index -= 1) {
-    const token = tokens[index];
-    if (token.kind === 'comment' || token.span.start >= offset) continue;
-    return token;
-  }
-  return undefined;
-}
-
 function getSchemaCompletionContext(text: string, offset: number): SchemaCompletionKind {
   const document = parseSchema(text);
   const token = tokenAtOffset(document.tokens, offset);
@@ -87,9 +80,9 @@ function getSchemaCompletionContext(text: string, offset: number): SchemaComplet
   if (annotationState === 'start') return 'annotation-argument-start';
   if (annotationState === 'inside') return 'annotation-argument';
 
-  const previous = lastTokenBefore(document.tokens, offset);
+  const previous = lastSchemaTokenBefore(document.tokens, offset);
   const previousPrevious = previous
-    ? lastTokenBefore(document.tokens, previous.span.start)
+    ? lastSchemaTokenBefore(document.tokens, previous.span.start)
     : undefined;
   if (
     path.some((node) => node.kind === 'annotation') &&
@@ -336,9 +329,10 @@ export function ensureCedarSchemaIntelligenceRegistered(monaco: MonacoApi): void
 
   monaco.languages.registerCompletionItemProvider('cedarschema', {
     triggerCharacters: [':', '[', '"', '@', '('],
-    async provideCompletionItems(model, position) {
+    async provideCompletionItems(model, position, _context, token) {
       const binding = getModelBinding(model);
       if (binding && !binding.isEnabled()) return { suggestions: [] };
+      if (token?.isCancellationRequested) return { suggestions: [] };
       const text = model.getValue();
       const versionId = model.getVersionId();
       const offset = model.getOffsetAt(position);
@@ -348,16 +342,18 @@ export function ensureCedarSchemaIntelligenceRegistered(monaco: MonacoApi): void
       const registry = binding?.getSchemaRegistry?.();
       if (registry && linkedSchemas.length > 0) {
         const current = { type: 'cedarFormat' as const, value: text };
-        try {
-          const resolved =
-            registry.peek(current, linkedSchemas) ??
-            (await registry.resolve(current, linkedSchemas));
-          linkedModel = resolved.model;
-        } catch {
-          linkedModel = null;
-        }
+        const resolution = await resolveLinkedSchemaModel(registry, current, linkedSchemas, {
+          token,
+        });
+        if (resolution.cancelled || token?.isCancellationRequested) return { suggestions: [] };
+        linkedModel = resolution.model;
       }
-      if (model.isDisposed() || model.getVersionId() !== versionId || model.getValue() !== text) {
+      if (
+        token?.isCancellationRequested ||
+        model.isDisposed() ||
+        model.getVersionId() !== versionId ||
+        model.getValue() !== text
+      ) {
         return { suggestions: [] };
       }
       return {
