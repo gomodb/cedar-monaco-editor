@@ -73,6 +73,27 @@ describe('SchemaRegistry', () => {
     expect(link).toHaveBeenCalledTimes(1);
   });
 
+  it('does not publish a resolution that was invalidated while pending', async () => {
+    let resolveFirst!: (result: CedarSchemaLinkResult) => void;
+    const link = vi
+      .fn<SchemaLinker>()
+      .mockImplementationOnce(() => new Promise((resolve) => (resolveFirst = resolve)))
+      .mockImplementationOnce(async () => success());
+    const registry = new SchemaRegistry({ link });
+    const current = { type: 'cedarFormat' as const, value: 'entity User;' };
+    const linked = [{ type: 'cedarFormat' as const, value: 'entity Team;' }];
+
+    const resolving = registry.resolve(current, linked);
+    registry.invalidate();
+    resolveFirst(success());
+    await resolving;
+    expect(registry.peek(current, linked)).toBeUndefined();
+
+    const retried = await registry.resolve(current, linked);
+    expect(link).toHaveBeenCalledTimes(2);
+    expect(registry.peek(current, linked)).toBe(retried);
+  });
+
   it('merges common type definitions back into linked schema models', async () => {
     const schemaWithCommon = {
       App: {
@@ -236,5 +257,91 @@ describe('CedarClient', () => {
 
     client.dispose();
     expect(workers[0].terminated).toBe(true);
+  });
+
+  it('invalidates cached link failures when retried after a worker error', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    interface FakeWorker {
+      onmessage: ((event: MessageEvent) => void) | null;
+      onerror: ((event: ErrorEvent) => void) | null;
+      terminated: boolean;
+      posted: Array<{ type: string; id?: number }>;
+      postMessage: (message: { type: string; id?: number }) => void;
+      terminate: () => void;
+    }
+    const workers: FakeWorker[] = [];
+    const client = new CedarClient({
+      workerFactory: () => {
+        const worker: FakeWorker = {
+          onmessage: null,
+          onerror: null,
+          terminated: false,
+          posted: [],
+          postMessage(message) {
+            worker.posted.push(message);
+            if (message.type === 'init') {
+              queueMicrotask(() =>
+                worker.onmessage?.({
+                  data: { type: 'init-response', ready: true, version: '4.16.0' },
+                } as MessageEvent),
+              );
+            } else if (message.type === 'link-schemas') {
+              if (workers.length === 1) {
+                queueMicrotask(() => worker.onerror?.({ type: 'error' } as ErrorEvent));
+              } else {
+                queueMicrotask(() =>
+                  worker.onmessage?.({
+                    data: {
+                      type: 'link-schemas-response',
+                      id: message.id,
+                      schema: linkedSchema,
+                      complete: true,
+                      externalEntityTypes: [],
+                      externalActions: [],
+                    },
+                  } as MessageEvent),
+                );
+              }
+            } else if (message.type === 'describe-schema') {
+              queueMicrotask(() =>
+                worker.onmessage?.({
+                  data: { type: 'describe-schema-response', id: message.id, schema: linkedSchema },
+                } as MessageEvent),
+              );
+            } else if (message.type === 'validate-policy') {
+              queueMicrotask(() =>
+                worker.onmessage?.({
+                  data: { type: 'validate-policy-response', id: message.id, diagnostics: [] },
+                } as MessageEvent),
+              );
+            }
+          },
+          terminate() {
+            worker.terminated = true;
+          },
+        };
+        workers.push(worker);
+        return worker as unknown as Worker;
+      },
+    });
+    const policy = 'permit(principal is App::User, action, resource);';
+    const primary = { type: 'cedarFormat' as const, value: 'entity User;' };
+    const linked = [{ type: 'cedarFormat' as const, value: 'entity Team;' }];
+    try {
+      const failed = await client.validatePolicy(policy, primary, linked);
+      expect(failed[0]?.message).toContain('Cedar worker did not return a link result');
+      expect(workers[0]?.posted.filter((message) => message.type === 'link-schemas')).toHaveLength(
+        1,
+      );
+
+      await expect(client.retry()).resolves.toBe(true);
+      await expect(client.validatePolicy(policy, primary, linked)).resolves.toEqual([]);
+      expect(workers[1]?.posted.filter((message) => message.type === 'link-schemas')).toHaveLength(
+        1,
+      );
+    } finally {
+      client.dispose();
+      errorSpy.mockRestore();
+    }
   });
 });

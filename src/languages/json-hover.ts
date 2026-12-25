@@ -7,7 +7,7 @@ import {
   type JsonCompletionContext,
 } from './json-context.js';
 import { JSON_SCHEMA_KEY_DOCS, JSON_SCHEMA_TYPE_DOCS } from './json-schema-data.js';
-import { getModelBinding, getSchemaModelForBinding } from './schema-intelligence.js';
+import { getModelBinding, getSchemaModelForBinding } from './schema-binding.js';
 import { attributeMarkdown, entityMarkdown, enumValueMarkdown } from './schema-markdown.js';
 import {
   type CedarEntityInfo,

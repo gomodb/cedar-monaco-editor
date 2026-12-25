@@ -1,16 +1,19 @@
 import type { editor, languages } from 'monaco-editor';
 
-import { findAllNodes, nodePathAtOffset, parseSchema, tokenAtOffset } from '../core/cedar/index.js';
+import { nodePathAtOffset, parseSchema, tokenAtOffset } from '../core/cedar/index.js';
 import type { MonacoApi } from '../types.js';
 import {
   actionReferenceItems,
   actionReferenceLabels,
-  annotationArgumentState,
   collectActionDeclarations,
-  lastSchemaTokenBefore,
   matchesCurrentName,
   schemaNamespaceFromPath,
 } from './cedar-schema-actions.js';
+import {
+  collectDeclaredAnnotations,
+  collectDeclaredNames,
+  getSchemaCompletionContext,
+} from './cedar-schema-context.js';
 import {
   KEYWORD_DOCS,
   SCHEMA_KEYWORDS,
@@ -18,98 +21,12 @@ import {
   type SchemaKeywordInfo,
 } from './cedar-schema-data.js';
 import { buildSchemaSymbolHover } from './cedar-schema-symbol-hover.js';
-import { resolveLinkedSchemaModel } from './linked-schema-resolution.js';
-import { getModelBinding } from './schema-intelligence.js';
+import {
+  resolveLinkedSchemaModel,
+  resolveSchemaModelForInteractive,
+} from './linked-schema-resolution.js';
+import { getModelBinding } from './schema-binding.js';
 import { type CedarSchemaModel, normalizeCedarSchema } from './schema-model.js';
-
-type SchemaCompletionKind =
-  | 'general'
-  | 'type'
-  | 'annotation'
-  | 'annotation-argument'
-  | 'annotation-argument-start'
-  | 'applies-to-key'
-  | 'in'
-  | 'action-string'
-  | 'none';
-
-interface DeclaredNames {
-  entities: string[];
-  commonTypes: string[];
-}
-
-function collectDeclaredNames(text: string): DeclaredNames {
-  const document = parseSchema(text);
-  const entities = new Set<string>();
-  const commonTypes = new Set<string>();
-  for (const node of findAllNodes(document.root, ['entityName', 'commonTypeDecl'])) {
-    if (node.kind === 'entityName') {
-      const name = node.attrs?.name;
-      if (typeof name === 'string') entities.add(name);
-      continue;
-    }
-    const name = node.attrs?.name;
-    if (typeof name === 'string') commonTypes.add(name);
-  }
-  return {
-    entities: [...entities].sort(),
-    commonTypes: [...commonTypes].sort(),
-  };
-}
-
-function collectDeclaredAnnotations(text: string): string[] {
-  const annotations = new Set<string>(['doc']);
-  for (const node of findAllNodes(parseSchema(text).root, 'annotation')) {
-    const name = node.attrs?.name;
-    if (typeof name === 'string') annotations.add(name);
-  }
-  return [...annotations].sort();
-}
-
-function getSchemaCompletionContext(text: string, offset: number): SchemaCompletionKind {
-  const document = parseSchema(text);
-  const token = tokenAtOffset(document.tokens, offset);
-  if (token?.kind === 'comment') return 'none';
-  const path = nodePathAtOffset(document.root, offset);
-
-  if (token?.kind === 'string') {
-    return path.some((node) => node.kind === 'actionRef') ? 'action-string' : 'none';
-  }
-
-  const annotationState = annotationArgumentState(document, path, offset);
-  if (annotationState === 'start') return 'annotation-argument-start';
-  if (annotationState === 'inside') return 'annotation-argument';
-
-  const previous = lastSchemaTokenBefore(document.tokens, offset);
-  const previousPrevious = previous
-    ? lastSchemaTokenBefore(document.tokens, previous.span.start)
-    : undefined;
-  if (
-    path.some((node) => node.kind === 'annotation') &&
-    (previous?.text === '@' || (previous?.kind === 'word' && previousPrevious?.text === '@'))
-  ) {
-    return 'annotation';
-  }
-
-  if (
-    path.some((node) =>
-      ['attribute', 'tagsType', 'principalTypes', 'resourceTypes', 'contextType'].includes(
-        node.kind,
-      ),
-    ) &&
-    (previous?.text === ':' || previous?.text === 'tags')
-  ) {
-    return 'type';
-  }
-
-  if (path.some((node) => node.kind === 'appliesTo')) {
-    if (previous?.text === '{' || previous?.text === ',') return 'applies-to-key';
-  }
-
-  if (path.some((node) => node.kind === 'memberOf')) return 'in';
-
-  return 'general';
-}
 
 type CompletionKinds = typeof languages.CompletionItemKind;
 
@@ -369,12 +286,14 @@ export function ensureCedarSchemaIntelligenceRegistered(monaco: MonacoApi): void
   });
 
   monaco.languages.registerHoverProvider('cedarschema', {
-    async provideHover(model, position) {
+    async provideHover(model, position, token) {
       const binding = getModelBinding(model);
       if (binding && !binding.isEnabled()) return null;
+      if (token?.isCancellationRequested) return null;
       const word = model.getWordAtPosition(position);
       if (!word) return null;
       const text = model.getValue();
+      const versionId = model.getVersionId();
       const offset = model.getOffsetAt(position);
       const staticHover = buildSchemaHover(
         word.word,
@@ -404,12 +323,24 @@ export function ensureCedarSchemaIntelligenceRegistered(monaco: MonacoApi): void
       const linkedSchemas = binding?.getLinkedSchemas?.() ?? [];
       const registry = binding?.getSchemaRegistry?.();
       if (registry) {
-        const resolved = await registry.resolve(
+        const resolution = await resolveSchemaModelForInteractive(
+          registry,
           { type: 'cedarFormat', value: text },
           linkedSchemas,
+          { token },
         );
-        if (!resolved.model || model.isDisposed() || model.getValue() !== text) return null;
-        return buildSchemaSymbolHover(resolved.model, text, target);
+        if (
+          resolution.cancelled ||
+          resolution.timedOut ||
+          token?.isCancellationRequested ||
+          !resolution.model
+        ) {
+          return null;
+        }
+        if (model.isDisposed() || model.getVersionId() !== versionId || model.getValue() !== text) {
+          return null;
+        }
+        return buildSchemaSymbolHover(resolution.model, text, target);
       }
       const service = binding?.getService();
       if (!service || !service.getSnapshot().isReady) return null;
@@ -422,7 +353,15 @@ export function ensureCedarSchemaIntelligenceRegistered(monaco: MonacoApi): void
       } catch {
         return null;
       }
-      if (!schema || model.isDisposed() || model.getValue() !== text) return null;
+      if (
+        token?.isCancellationRequested ||
+        !schema ||
+        model.isDisposed() ||
+        model.getVersionId() !== versionId ||
+        model.getValue() !== text
+      ) {
+        return null;
+      }
       let schemaModel;
       try {
         schemaModel = normalizeCedarSchema(schema);

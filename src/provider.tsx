@@ -18,6 +18,8 @@ export interface CedarProviderProps {
   workerFactory: WorkerFactory;
   /** Maximum time to wait for the worker init handshake before failing open. */
   initTimeoutMs?: number;
+  /** Maximum time to wait for a single worker request after initialization. */
+  requestTimeoutMs?: number;
   children?: React.ReactNode;
 }
 
@@ -47,10 +49,11 @@ export const CedarProvider: React.FC<CedarProviderProps> = ({
   monaco,
   workerFactory,
   initTimeoutMs,
+  requestTimeoutMs,
   children,
 }) => {
   const [runtime] = useState<CedarRuntime>(() => {
-    const client = new CedarClient({ workerFactory, initTimeoutMs });
+    const client = new CedarClient({ workerFactory, initTimeoutMs, requestTimeoutMs });
     return {
       monaco,
       service: client.service,

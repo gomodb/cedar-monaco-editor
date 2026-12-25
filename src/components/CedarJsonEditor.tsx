@@ -5,11 +5,12 @@ import { useCedarEditorHandle } from '../hooks/useCedarEditorHandle.js';
 import { useLatest } from '../hooks/useLatest.js';
 import { useStableSchema } from '../hooks/useStableSchema.js';
 import { useStableSchemas } from '../hooks/useStableSchemas.js';
-import { bindCedarQuickFixes } from '../languages/cedar-quick-fixes.js';
 import {
-  bindSchemaIntelligence,
-  primeSchemaIntelligence,
-} from '../languages/schema-intelligence.js';
+  bindCedarQuickFixes,
+  ensureCedarQuickFixesRegistered,
+} from '../languages/cedar-quick-fixes.js';
+import { ensureJsonIntelligenceRegistered } from '../languages/json-intelligence.js';
+import { bindSchemaIntelligence, primeSchemaIntelligence } from '../languages/schema-binding.js';
 import { useOptionalCedarRuntime } from '../provider.js';
 import type {
   CedarEditorDiagnostic,
@@ -50,6 +51,11 @@ export interface CedarJsonEditorProps {
 }
 
 const SEVERITY_MAP: Record<string, number> = { error: 8, warning: 4, info: 2 };
+
+function prepareJsonMonaco(monaco: MonacoApi): void {
+  ensureJsonIntelligenceRegistered(monaco);
+  ensureCedarQuickFixesRegistered(monaco);
+}
 
 export const CedarJsonEditor: React.FC<CedarJsonEditorProps> = ({
   ref,
@@ -145,11 +151,10 @@ export const CedarJsonEditor: React.FC<CedarJsonEditorProps> = ({
     (content: string) => {
       if (!runtime) return;
       validate(validateMode, content, stableSchema, stableLinkedSchemas).then((diagnostics) => {
-        const currentContent = editorRef.current?.getModel()?.getValue();
-        if (currentContent === undefined || currentContent === content) {
-          validatedContentRef.current = content;
-          diagnosticsRef.current = diagnostics;
-        }
+        if (!diagnostics) return;
+        if (editorRef.current?.getModel()?.getValue() !== content) return;
+        validatedContentRef.current = content;
+        diagnosticsRef.current = diagnostics;
         setMarkers(diagnostics);
       });
     },
@@ -242,6 +247,7 @@ export const CedarJsonEditor: React.FC<CedarJsonEditorProps> = ({
       language="json"
       theme={theme}
       value={value}
+      prepare={prepareJsonMonaco}
       onMount={handleMount}
       onChange={handleChange}
       onError={onError}

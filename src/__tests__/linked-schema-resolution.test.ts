@@ -6,8 +6,9 @@ import { ensureCedarSchemaIntelligenceRegistered } from '../languages/cedar-sche
 import {
   DEFAULT_LINKED_SCHEMA_TIMEOUT_MS,
   resolveLinkedSchemaModel,
+  resolveSchemaModelForInteractive,
 } from '../languages/linked-schema-resolution.js';
-import { bindSchemaIntelligence } from '../languages/schema-intelligence.js';
+import { bindSchemaIntelligence } from '../languages/schema-binding.js';
 import { normalizeCedarSchema } from '../languages/schema-model.js';
 import type { CedarSchemaLinkResult } from '../types.js';
 
@@ -67,24 +68,41 @@ function createCompletionModel(text: string) {
       startColumn: position.column,
       endColumn: position.column,
     }),
+    getWordAtPosition: (position: { lineNumber: number; column: number }) => {
+      const line = model.value.split('\n')[position.lineNumber - 1] ?? '';
+      let start = position.column - 1;
+      while (start > 0 && /[A-Za-z0-9_]/.test(line[start - 1] ?? '')) start -= 1;
+      let end = position.column - 1;
+      while (end < line.length && /[A-Za-z0-9_]/.test(line[end] ?? '')) end += 1;
+      return { word: line.slice(start, end), startColumn: start + 1, endColumn: end + 1 };
+    },
   };
   return model;
 }
 
-function createCompletionProvider(
+interface TestCompletionProvider {
+  provideCompletionItems: (
+    model: never,
+    position: { lineNumber: number; column: number },
+    context: never,
+    token?: CancellationToken,
+  ) => PromiseLike<{ suggestions: Array<{ label: string | { label: string } }> }>;
+}
+
+interface TestHoverProvider {
+  provideHover: (
+    model: never,
+    position: { lineNumber: number; column: number },
+    token?: CancellationToken,
+  ) => PromiseLike<unknown>;
+}
+
+function createSchemaProviders(
   registry: SchemaRegistry,
   model: ReturnType<typeof createCompletionModel>,
 ) {
-  let provider:
-    | {
-        provideCompletionItems: (
-          model: never,
-          position: { lineNumber: number; column: number },
-          context: never,
-          token?: CancellationToken,
-        ) => PromiseLike<{ suggestions: Array<{ label: string | { label: string } }> }>;
-      }
-    | undefined;
+  let completion: TestCompletionProvider | undefined;
+  let hover: TestHoverProvider | undefined;
   const monaco = {
     languages: {
       CompletionItemKind: {
@@ -97,10 +115,13 @@ function createCompletionProvider(
         TypeParameter: 25,
       },
       registerCompletionItemProvider: (language: string, itemProvider: unknown) => {
-        if (language === 'cedarschema') provider = itemProvider as typeof provider;
+        if (language === 'cedarschema') completion = itemProvider as TestCompletionProvider;
         return { dispose: () => {} };
       },
-      registerHoverProvider: () => ({ dispose: () => {} }),
+      registerHoverProvider: (language: string, hoverProvider: unknown) => {
+        if (language === 'cedarschema') hover = hoverProvider as TestHoverProvider;
+        return { dispose: () => {} };
+      },
     },
   };
   ensureCedarSchemaIntelligenceRegistered(monaco as never);
@@ -111,8 +132,9 @@ function createCompletionProvider(
     getSchemaRegistry: () => registry,
     isEnabled: () => true,
   });
-  expect(provider).toBeDefined();
-  return provider!;
+  expect(completion).toBeDefined();
+  expect(hover).toBeDefined();
+  return { completion: completion!, hover: hover! };
 }
 
 describe('linked schema resolution for completion', () => {
@@ -128,6 +150,26 @@ describe('linked schema resolution for completion', () => {
       ]),
     ).resolves.toEqual({ model, timedOut: false, cancelled: false });
     expect(registry.resolve).not.toHaveBeenCalled();
+  });
+
+  it('resolves a single schema for interactive hover through the registry describer', async () => {
+    const describe = vi.fn(async () => ({
+      App: {
+        entityTypes: { Folder: { shape: { type: 'Record', attributes: {} } } },
+        actions: {},
+      },
+    }));
+    const link = vi.fn();
+    const registry = new SchemaRegistry({ link, describe });
+    const result = await resolveSchemaModelForInteractive(
+      registry,
+      { type: 'cedarFormat', value: 'entity Folder;' },
+      [],
+    );
+    expect(result).toMatchObject({ timedOut: false, cancelled: false });
+    expect(result.model?.entityTypes.map((entity) => entity.name)).toEqual(['App::Folder']);
+    expect(describe).toHaveBeenCalledTimes(1);
+    expect(link).not.toHaveBeenCalled();
   });
 
   it('times out a slow link while the registry finishes and caches it in the background', async () => {
@@ -183,7 +225,7 @@ describe('linked schema resolution for completion', () => {
     } as unknown as SchemaRegistry;
     const text = 'namespace App { entity User in [';
     const model = createCompletionModel(text);
-    const provider = createCompletionProvider(registry, model);
+    const { completion: provider } = createSchemaProviders(registry, model);
     const completion = provider.provideCompletionItems(
       model as never,
       { lineNumber: 1, column: text.length + 1 },
@@ -196,6 +238,26 @@ describe('linked schema resolution for completion', () => {
     await expect(completion).resolves.toEqual({ suggestions: [] });
   });
 
+  it('stops schema hover when the Monaco cancellation token fires', async () => {
+    const pending = deferred<never>();
+    const registry = {
+      peek: vi.fn(() => undefined),
+      resolve: vi.fn(() => pending.promise),
+    } as unknown as SchemaRegistry;
+    const model = createCompletionModel('entity User;');
+    const { hover } = createSchemaProviders(registry, model);
+    const cancellation = fakeToken();
+    const result = hover.provideHover(
+      model as never,
+      { lineNumber: 1, column: 8 },
+      cancellation.token,
+    );
+    await Promise.resolve();
+    cancellation.cancel();
+    await expect(result).resolves.toBeNull();
+    expect(cancellation.dispose).toHaveBeenCalled();
+  });
+
   it('falls back to current-document suggestions after the linked timeout', async () => {
     vi.useFakeTimers();
     try {
@@ -206,7 +268,7 @@ describe('linked schema resolution for completion', () => {
       } as unknown as SchemaRegistry;
       const text = 'namespace App { entity User { name: ';
       const model = createCompletionModel(text);
-      const provider = createCompletionProvider(registry, model);
+      const { completion: provider } = createSchemaProviders(registry, model);
       const completion = provider.provideCompletionItems(
         model as never,
         { lineNumber: 1, column: text.length + 1 },

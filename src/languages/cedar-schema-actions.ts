@@ -3,7 +3,6 @@ import type { languages } from 'monaco-editor';
 import {
   type CedarDocument,
   type CedarNode,
-  type CedarToken,
   findAllNodes,
   parseSchema,
 } from '../core/cedar/index.js';
@@ -12,18 +11,6 @@ import type { CedarSchemaModel } from './schema-model.js';
 export interface SchemaActionDeclaration {
   id: string;
   namespace: string;
-}
-
-export function lastSchemaTokenBefore(
-  tokens: CedarToken[],
-  offset: number,
-): CedarToken | undefined {
-  for (let index = tokens.length - 1; index >= 0; index -= 1) {
-    const token = tokens[index];
-    if (token.kind === 'comment' || token.span.start >= offset) continue;
-    return token;
-  }
-  return undefined;
 }
 
 /**

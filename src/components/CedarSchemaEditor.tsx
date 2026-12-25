@@ -4,8 +4,13 @@ import React, { useCallback, useEffect, useRef } from 'react';
 import { useCedarEditorHandle } from '../hooks/useCedarEditorHandle.js';
 import { useLatest } from '../hooks/useLatest.js';
 import { useStableSchemas } from '../hooks/useStableSchemas.js';
-import { bindCedarQuickFixes } from '../languages/cedar-quick-fixes.js';
-import { bindSchemaIntelligence } from '../languages/schema-intelligence.js';
+import {
+  bindCedarQuickFixes,
+  ensureCedarQuickFixesRegistered,
+} from '../languages/cedar-quick-fixes.js';
+import { ensureCedarSchemaIntelligenceRegistered } from '../languages/cedar-schema-intelligence.js';
+import { registerCedarSchemaLanguage } from '../languages/register.js';
+import { bindSchemaIntelligence } from '../languages/schema-binding.js';
 import { useOptionalCedarRuntime } from '../provider.js';
 import type { CedarEditorDiagnostic, CedarEditorHandle, MonacoApi, SchemaInput } from '../types.js';
 import { MonacoEditor } from './MonacoEditor.js';
@@ -36,6 +41,12 @@ export interface CedarSchemaEditorProps {
 }
 
 const SEVERITY_MAP: Record<string, number> = { error: 8, warning: 4, info: 2 };
+
+function prepareSchemaMonaco(monaco: MonacoApi): void {
+  registerCedarSchemaLanguage(monaco);
+  ensureCedarSchemaIntelligenceRegistered(monaco);
+  ensureCedarQuickFixesRegistered(monaco);
+}
 
 export const CedarSchemaEditor: React.FC<CedarSchemaEditorProps> = ({
   ref,
@@ -105,6 +116,7 @@ export const CedarSchemaEditor: React.FC<CedarSchemaEditorProps> = ({
     (content: string) => {
       if (!runtime) return;
       validate(content, stableLinkedSchemas ?? []).then((diagnostics) => {
+        if (!diagnostics) return;
         const currentContent = editorRef.current?.getModel()?.getValue();
         if (currentContent === undefined || currentContent !== content) return;
         validatedContentRef.current = content;
@@ -183,6 +195,7 @@ export const CedarSchemaEditor: React.FC<CedarSchemaEditorProps> = ({
       language="cedarschema"
       theme={theme}
       value={value}
+      prepare={prepareSchemaMonaco}
       onMount={handleMount}
       onChange={handleChange}
       onError={onError}

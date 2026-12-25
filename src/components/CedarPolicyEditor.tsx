@@ -5,12 +5,17 @@ import { useCedarEditorHandle } from '../hooks/useCedarEditorHandle.js';
 import { useLatest } from '../hooks/useLatest.js';
 import { useStableSchema } from '../hooks/useStableSchema.js';
 import { useStableSchemas } from '../hooks/useStableSchemas.js';
-import { bindCedarQuickFixes } from '../languages/cedar-quick-fixes.js';
-import { bindFormatterToModel } from '../languages/format-provider.js';
 import {
-  bindSchemaIntelligence,
-  primeSchemaIntelligence,
-} from '../languages/schema-intelligence.js';
+  bindCedarQuickFixes,
+  ensureCedarQuickFixesRegistered,
+} from '../languages/cedar-quick-fixes.js';
+import {
+  bindFormatterToModel,
+  ensureCedarFormatProviderRegistered,
+} from '../languages/format-provider.js';
+import { registerCedarPolicyLanguage } from '../languages/register.js';
+import { bindSchemaIntelligence, primeSchemaIntelligence } from '../languages/schema-binding.js';
+import { ensureSchemaIntelligenceRegistered } from '../languages/schema-intelligence.js';
 import { useOptionalCedarRuntime } from '../provider.js';
 import type { CedarEditorDiagnostic, CedarEditorHandle, MonacoApi, SchemaInput } from '../types.js';
 import { MonacoEditor } from './MonacoEditor.js';
@@ -42,6 +47,13 @@ export interface CedarPolicyEditorProps {
 }
 
 const SEVERITY_MAP: Record<string, number> = { error: 8, warning: 4, info: 2 };
+
+function preparePolicyMonaco(monaco: MonacoApi): void {
+  registerCedarPolicyLanguage(monaco);
+  ensureCedarFormatProviderRegistered(monaco);
+  ensureSchemaIntelligenceRegistered(monaco);
+  ensureCedarQuickFixesRegistered(monaco);
+}
 
 export const CedarPolicyEditor: React.FC<CedarPolicyEditorProps> = ({
   ref,
@@ -124,11 +136,10 @@ export const CedarPolicyEditor: React.FC<CedarPolicyEditorProps> = ({
     (content: string) => {
       if (!runtime) return;
       validate(content, stableSchema, stableLinkedSchemas).then((diagnostics) => {
-        const currentContent = editorRef.current?.getModel()?.getValue();
-        if (currentContent === undefined || currentContent === content) {
-          validatedContentRef.current = content;
-          diagnosticsRef.current = diagnostics;
-        }
+        if (!diagnostics) return;
+        if (editorRef.current?.getModel()?.getValue() !== content) return;
+        validatedContentRef.current = content;
+        diagnosticsRef.current = diagnostics;
         setMarkers(diagnostics);
       });
     },
@@ -224,6 +235,7 @@ export const CedarPolicyEditor: React.FC<CedarPolicyEditorProps> = ({
       language="cedar"
       theme={theme}
       value={value}
+      prepare={preparePolicyMonaco}
       onMount={handleMount}
       onChange={handleChange}
       onError={onError}

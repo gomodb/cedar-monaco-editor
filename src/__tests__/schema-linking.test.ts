@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
-import { mapLinkDiagnostics, mapLinkIssues, mapSchemaLinkDiagnostics } from '../core/link-issues';
+import {
+  mapIncompleteExternalWarnings,
+  mapLinkDiagnostics,
+  mapLinkIssues,
+  mapSchemaLinkDiagnostics,
+} from '../core/link-issues';
 
 describe('link error source mapping', () => {
   it('maps duplicate declarations and parse errors to schema positions', () => {
@@ -112,5 +117,43 @@ describe('link error source mapping', () => {
       endColumn: content.indexOf('X') + 2,
     });
     expect(mapLinkDiagnostics(diagnostics, undefined, content)).toEqual(diagnostics);
+  });
+
+  it('anchors incomplete-external warnings to declarations and falls back to line 1', () => {
+    const schemaText = `namespace App {
+  external entity Missing;
+  external action "read";
+}`;
+    const warnings = mapIncompleteExternalWarnings(
+      schemaText,
+      ['App::Missing'],
+      ['App::Action::"read"'],
+    );
+    expect(warnings[0]).toMatchObject({
+      message:
+        'Schema is incomplete: external entity type `App::Missing` is not defined by a linked schema.',
+      severity: 'warning',
+      startLineNumber: 2,
+      startColumn: 19,
+      endLineNumber: 2,
+      endColumn: 26,
+    });
+    expect(warnings[1]).toMatchObject({
+      message:
+        'Schema is incomplete: external action `App::Action::"read"` is not defined by a linked schema.',
+      severity: 'warning',
+      startLineNumber: 3,
+      startColumn: 20,
+      endLineNumber: 3,
+      endColumn: 24,
+    });
+
+    const fallback = mapIncompleteExternalWarnings('entity User;', ['App::Nope'], []);
+    expect(fallback[0]).toMatchObject({
+      startLineNumber: 1,
+      startColumn: 1,
+      endLineNumber: 1,
+      endColumn: 1,
+    });
   });
 });

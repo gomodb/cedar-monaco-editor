@@ -826,6 +826,31 @@ describe('owned Monaco adapter with CedarProvider + shared Cedar worker', () => 
     });
   });
 
+  it('registers only the language providers needed by the mounted editor', async () => {
+    const { fake } = renderWithProvider(
+      <CedarPolicyEditor value="permit(principal, action, resource);" onValidate={vi.fn()} />,
+    );
+    await waitFor(() => expect(fake.editors).toHaveLength(1));
+
+    const completionLanguages = fake.monaco.languages.registerCompletionItemProvider.mock.calls.map(
+      (call) => call[0],
+    );
+    expect(completionLanguages).toContain('cedar');
+    expect(completionLanguages).not.toContain('json');
+    expect(completionLanguages).not.toContain('cedarschema');
+
+    const hoverLanguages = fake.monaco.languages.registerHoverProvider.mock.calls.map(
+      (call) => call[0],
+    );
+    expect(hoverLanguages).toContain('cedar');
+    expect(hoverLanguages).not.toContain('json');
+    expect(hoverLanguages).not.toContain('cedarschema');
+
+    expect(fake.monaco.languages.register.mock.calls.map((call) => call[0])).toEqual([
+      { id: 'cedar' },
+    ]);
+  });
+
   it('fails open when the shared worker reports init failure', async () => {
     const onValidate = vi.fn();
 

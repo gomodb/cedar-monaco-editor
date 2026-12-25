@@ -224,7 +224,10 @@ export class SchemaRegistry {
     }
     const inputs = entries.map((entry) => entry.input);
     const pending = this.resolveInputs(inputs, key).then((result) => {
-      this.resolved.set(key, result);
+      // Only publish a resolution if it is still the cache entry for this key.
+      // `invalidate()` / `clear()` remove the cache entry, so an in-flight
+      // resolution must not resurrect a stale result afterwards.
+      if (this.cache.get(key) === pending) this.resolved.set(key, result);
       return result;
     });
     return this.cacheSet(key, pending);

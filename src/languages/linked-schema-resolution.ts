@@ -20,22 +20,12 @@ export interface LinkedSchemaResolution {
   cancelled: boolean;
 }
 
-/**
- * Resolves a linked schema model for an interactive completion request.
- * Cached resolutions return synchronously via `peek`; cold resolutions are
- * awaited only up to the timeout and are never cancelled in the registry, so a
- * later completion can reuse the cached linkage result. Monaco cancellation
- * stops waiting immediately.
- */
-export async function resolveLinkedSchemaModel(
+async function resolveSchemaModelWithTimeout(
   registry: SchemaRegistry,
   current: SchemaInput,
   linkedSchemas: SchemaInput[],
   options: LinkedSchemaResolutionOptions = {},
 ): Promise<LinkedSchemaResolution> {
-  if (linkedSchemas.length === 0) {
-    return { model: null, timedOut: false, cancelled: false };
-  }
   const cached = registry.peek(current, linkedSchemas);
   if (cached) return { model: cached.model, timedOut: false, cancelled: false };
 
@@ -78,4 +68,37 @@ export async function resolveLinkedSchemaModel(
     if (timeoutHandle !== undefined) clearTimeout(timeoutHandle);
     cancelSubscription?.dispose();
   }
+}
+
+/**
+ * Resolves a linked schema model for an interactive completion request.
+ * Cached resolutions return synchronously via `peek`; cold resolutions are
+ * awaited only up to the timeout and are never cancelled in the registry, so a
+ * later completion can reuse the cached linkage result. Monaco cancellation
+ * stops waiting immediately.
+ */
+export async function resolveLinkedSchemaModel(
+  registry: SchemaRegistry,
+  current: SchemaInput,
+  linkedSchemas: SchemaInput[],
+  options: LinkedSchemaResolutionOptions = {},
+): Promise<LinkedSchemaResolution> {
+  if (linkedSchemas.length === 0) {
+    return { model: null, timedOut: false, cancelled: false };
+  }
+  return resolveSchemaModelWithTimeout(registry, current, linkedSchemas, options);
+}
+
+/**
+ * Resolves a schema model for interactive hover, including single-schema
+ * conversion through the registry describer. Uses the same bounded wait and
+ * Monaco cancellation behavior as linked completion.
+ */
+export function resolveSchemaModelForInteractive(
+  registry: SchemaRegistry,
+  current: SchemaInput,
+  linkedSchemas: SchemaInput[],
+  options: LinkedSchemaResolutionOptions = {},
+): Promise<LinkedSchemaResolution> {
+  return resolveSchemaModelWithTimeout(registry, current, linkedSchemas, options);
 }

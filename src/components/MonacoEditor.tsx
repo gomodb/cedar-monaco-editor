@@ -2,12 +2,6 @@ import type { editor, IDisposable } from 'monaco-editor';
 import React, { useEffect, useRef, useState } from 'react';
 
 import { useLatest } from '../hooks/useLatest.js';
-import { ensureCedarQuickFixesRegistered } from '../languages/cedar-quick-fixes.js';
-import { ensureCedarSchemaIntelligenceRegistered } from '../languages/cedar-schema-intelligence.js';
-import { ensureCedarFormatProviderRegistered } from '../languages/format-provider.js';
-import { ensureJsonIntelligenceRegistered } from '../languages/json-intelligence.js';
-import { registerCedarLanguages } from '../languages/register.js';
-import { ensureSchemaIntelligenceRegistered } from '../languages/schema-intelligence.js';
 import type { MonacoApi } from '../types.js';
 
 export interface MonacoEditorProps {
@@ -23,6 +17,8 @@ export interface MonacoEditorProps {
   loadingText?: string;
   errorText?: string;
   options?: editor.IStandaloneEditorConstructionOptions;
+  /** Registers only the language providers this editor needs before model creation. */
+  prepare?: (monaco: MonacoApi) => void;
   onMount?: (editor: editor.IStandaloneCodeEditor, monaco: MonacoApi) => void;
   onChange?: (value: string) => void;
   onError?: (error: unknown) => void;
@@ -69,6 +65,7 @@ export const MonacoEditor: React.FC<MonacoEditorProps> = ({
   loadingText = 'Loading editor…',
   errorText = 'Failed to load editor.',
   options,
+  prepare,
   onMount,
   onChange,
   onError,
@@ -87,6 +84,7 @@ export const MonacoEditor: React.FC<MonacoEditorProps> = ({
   const readOnlyRef = useLatest(readOnly);
   const ariaLabelRef = useLatest(ariaLabel);
   const optionsRef = useLatest(options);
+  const prepareRef = useLatest(prepare);
   const onMountRef = useLatest(onMount);
   const onChangeRef = useLatest(onChange);
   const onErrorRef = useLatest(onError);
@@ -146,16 +144,10 @@ export const MonacoEditor: React.FC<MonacoEditorProps> = ({
       return;
     }
 
-    // Register Cedar languages and the formatting provider in an effect before
-    // creating the model. Idempotent across editors and safe for SSR (effects
-    // do not run on the server).
+    // Each editor supplies only the providers it needs; registering them here
+    // keeps per-editor imports tree-shakeable while remaining idempotent.
     try {
-      registerCedarLanguages(monacoProp);
-      ensureCedarFormatProviderRegistered(monacoProp);
-      ensureSchemaIntelligenceRegistered(monacoProp);
-      ensureJsonIntelligenceRegistered(monacoProp);
-      ensureCedarSchemaIntelligenceRegistered(monacoProp);
-      ensureCedarQuickFixesRegistered(monacoProp);
+      prepareRef.current?.(monacoProp);
       createEditor(monacoProp);
     } catch (error) {
       fail(error);
@@ -180,6 +172,7 @@ export const MonacoEditor: React.FC<MonacoEditorProps> = ({
     readOnlyRef,
     ariaLabelRef,
     optionsRef,
+    prepareRef,
     onMountRef,
     onChangeRef,
     onErrorRef,

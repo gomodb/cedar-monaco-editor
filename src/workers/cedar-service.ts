@@ -19,12 +19,15 @@ import type {
   ValidatePolicyResponse,
   ValidateSchemaResponse,
 } from './cedar.protocol.js';
+import { type PendingWorkerRequest, sendWorkerRequest } from './worker-request.js';
 
 export interface CedarWorkerServiceOptions {
   /** Creates the single shared Worker; called lazily on first connect/request. */
   workerFactory: () => Worker;
   /** Maximum time to wait for the worker init handshake before failing open. */
   initTimeoutMs?: number;
+  /** Maximum time to wait for a single request after initialization. Defaults to 10s. */
+  requestTimeoutMs?: number;
 }
 
 export interface CedarServiceSnapshot {
@@ -36,13 +39,8 @@ export interface CedarServiceSnapshot {
 type InitState = 'idle' | 'initializing' | 'ready' | 'failed';
 type ReadyWaiter = (ready: boolean) => void;
 
-interface PendingRequest {
-  responseType: CedarWorkerResponse['type'];
-  onResponse: (message: CedarWorkerResponse) => void;
-  onFailOpen: () => void;
-}
-
 const DEFAULT_INIT_TIMEOUT_MS = 10_000;
+const DEFAULT_REQUEST_TIMEOUT_MS = 10_000;
 
 /**
  * Owns the single shared Cedar worker/WASM instance used by a provider.
@@ -52,16 +50,19 @@ const DEFAULT_INIT_TIMEOUT_MS = 10_000;
  * worker is created lazily on the first connect/request; requests wait for the
  * init-response handshake and fail open (empty diagnostics / null format) if
  * initialization times out, reports `ready: false`, errors, or is disposed.
+ * Each post-init request is separately bounded by `requestTimeoutMs`; timed-out
+ * requests fail open and ignore late responses.
  */
 export class CedarWorkerService {
   private readonly workerFactory: () => Worker;
   private readonly initTimeoutMs: number;
+  private readonly requestTimeoutMs: number;
 
   private worker: Worker | null = null;
   private initState: InitState = 'idle';
   private initTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly readyWaiters = new Set<ReadyWaiter>();
-  private readonly pending = new Map<number, PendingRequest>();
+  private readonly pending = new Map<number, PendingWorkerRequest>();
   private readonly schemaCache = new Map<string, Promise<Record<string, unknown> | null>>();
   private readonly listeners = new Set<(snapshot: CedarServiceSnapshot) => void>();
   private nextId = 0;
@@ -75,6 +76,7 @@ export class CedarWorkerService {
   constructor(options: CedarWorkerServiceOptions) {
     this.workerFactory = options.workerFactory;
     this.initTimeoutMs = options.initTimeoutMs ?? DEFAULT_INIT_TIMEOUT_MS;
+    this.requestTimeoutMs = Math.max(0, options.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS);
   }
 
   /** Stable snapshot for React's useSyncExternalStore. */
@@ -304,29 +306,15 @@ export class CedarWorkerService {
       if (!ready) return fallback;
       const worker = this.worker;
       if (!worker || this.disposed) return fallback;
-
-      const id = ++this.nextId;
-      return new Promise<Result>((resolve) => {
-        this.pending.set(id, {
-          responseType,
-          onResponse: (message) => {
-            try {
-              resolve(select(message as Response));
-            } catch (error) {
-              console.error('[cedar-monaco-editor] Failed to read worker response:', error);
-              resolve(fallback);
-            }
-          },
-          onFailOpen: () => resolve(fallback),
-        });
-
-        try {
-          worker.postMessage(createMessage(id));
-        } catch (error) {
-          this.pending.delete(id);
-          console.error('[cedar-monaco-editor] Failed to post worker request:', error);
-          resolve(fallback);
-        }
+      return sendWorkerRequest({
+        pending: this.pending,
+        worker,
+        id: ++this.nextId,
+        responseType,
+        timeoutMs: this.requestTimeoutMs,
+        createMessage,
+        select,
+        fallback,
       });
     });
   }

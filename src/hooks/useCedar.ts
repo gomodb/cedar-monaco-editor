@@ -109,7 +109,7 @@ export function useCedar() {
     [client],
   );
 
-  const retry = useCallback(() => service.retry(), [service]);
+  const retry = useCallback(() => client.retry(), [client]);
 
   return {
     validate,

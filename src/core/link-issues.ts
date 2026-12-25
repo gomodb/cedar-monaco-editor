@@ -90,6 +90,62 @@ function targetMatch(
   return null;
 }
 
+interface TargetRange {
+  startLineNumber: number;
+  startColumn: number;
+  endLineNumber: number;
+  endColumn: number;
+}
+
+function targetRange(content: string, target: string): TargetRange | null {
+  const match = targetMatch({ type: 'cedarFormat', value: content }, target);
+  if (!match) return null;
+  const start = positionAt(content, match.offset);
+  const end = positionAt(content, match.offset + match.length);
+  return {
+    startLineNumber: start.lineNumber,
+    startColumn: start.column,
+    endLineNumber: end.lineNumber,
+    endColumn: end.column,
+  };
+}
+
+/**
+ * Builds schema-editor incomplete-external warnings, anchored to the matching
+ * `external entity` / `external action` declaration when it can be located.
+ */
+export function mapIncompleteExternalWarnings(
+  schemaText: string,
+  externalEntityTypes: string[],
+  externalActions: string[],
+): CedarEditorDiagnostic[] {
+  const warnings: CedarEditorDiagnostic[] = [];
+  const push = (message: string, target: string) => {
+    const range = targetRange(schemaText, target);
+    warnings.push({
+      message,
+      severity: 'warning',
+      startLineNumber: range?.startLineNumber ?? 1,
+      startColumn: range?.startColumn ?? 1,
+      endLineNumber: range?.endLineNumber ?? 1,
+      endColumn: range?.endColumn ?? 1,
+    });
+  };
+  for (const entity of externalEntityTypes) {
+    push(
+      `Schema is incomplete: external entity type \`${entity}\` is not defined by a linked schema.`,
+      entity,
+    );
+  }
+  for (const action of externalActions) {
+    push(
+      `Schema is incomplete: external action \`${action}\` is not defined by a linked schema.`,
+      action,
+    );
+  }
+  return warnings;
+}
+
 function locateTarget(
   inputs: SchemaInput[],
   target: string,

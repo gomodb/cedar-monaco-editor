@@ -15,7 +15,7 @@ import {
   schemaEntityTypeValues,
   schemaNamespaceFromPath,
 } from './json-schema-names.js';
-import { getModelBinding, getSchemaModelForBinding } from './schema-intelligence.js';
+import { getModelBinding, getSchemaModelForBinding } from './schema-binding.js';
 import { attributeMarkdown } from './schema-markdown.js';
 import {
   type CedarSchemaModel,

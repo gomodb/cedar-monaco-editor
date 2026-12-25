@@ -7,12 +7,18 @@ import type {
   WorkerFactory,
 } from '../types.js';
 import { CedarWorkerService } from '../workers/cedar-service.js';
-import { linkIssuesToDiagnostics, mapSchemaLinkDiagnostics } from './link-issues.js';
+import {
+  linkIssuesToDiagnostics,
+  mapIncompleteExternalWarnings,
+  mapSchemaLinkDiagnostics,
+} from './link-issues.js';
 import { type ResolvedSchemaSet, SchemaRegistry } from './schema-registry.js';
 
 export interface CedarClientOptions {
   workerFactory: WorkerFactory;
   initTimeoutMs?: number;
+  /** Maximum time to wait for a single worker request after initialization. */
+  requestTimeoutMs?: number;
   /** Maximum resolved schema sets cached by the registry. Default 32. */
   schemaCacheSize?: number;
 }
@@ -33,6 +39,7 @@ export class CedarClient {
     this.service = new CedarWorkerService({
       workerFactory: options.workerFactory,
       initTimeoutMs: options.initTimeoutMs,
+      requestTimeoutMs: options.requestTimeoutMs,
     });
     this.schemas = new SchemaRegistry({
       link: (inputs) => this.service.linkSchemas(inputs),
@@ -55,8 +62,14 @@ export class CedarClient {
     return this.service.subscribe(listener);
   }
 
-  retry(): void {
-    this.service.retry();
+  /**
+   * Retries a failed worker and discards cached schema resolutions so linked
+   * validation/completion can re-link through the fresh worker. No-op when the
+   * worker is already healthy.
+   */
+  retry(): Promise<boolean> {
+    if (!this.service.getSnapshot().isReady) this.schemas.invalidate();
+    return this.service.retry();
   }
 
   dispose(): void {
@@ -195,30 +208,14 @@ export class CedarClient {
     if (!resolved.schema) {
       return mapSchemaLinkDiagnostics(resolved.issues, resolved.errors, schemaText);
     }
-    const diagnostics: CedarEditorDiagnostic[] = [];
     if (resolved.complete === false) {
-      for (const entity of resolved.externalEntityTypes) {
-        diagnostics.push({
-          message: `Schema is incomplete: external entity type \`${entity}\` is not defined by a linked schema.`,
-          severity: 'warning',
-          startLineNumber: 1,
-          startColumn: 1,
-          endLineNumber: 1,
-          endColumn: 1,
-        });
-      }
-      for (const action of resolved.externalActions) {
-        diagnostics.push({
-          message: `Schema is incomplete: external action \`${action}\` is not defined by a linked schema.`,
-          severity: 'warning',
-          startLineNumber: 1,
-          startColumn: 1,
-          endLineNumber: 1,
-          endColumn: 1,
-        });
-      }
+      return mapIncompleteExternalWarnings(
+        schemaText,
+        resolved.externalEntityTypes,
+        resolved.externalActions,
+      );
     }
-    return diagnostics;
+    return [];
   }
 
   async validateJson(

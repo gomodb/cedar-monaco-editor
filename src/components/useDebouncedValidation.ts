@@ -4,17 +4,20 @@ import type { CedarEditorDiagnostic } from '../types.js';
 
 const DEFAULT_VALIDATE_DEBOUNCE_MS = 300;
 
+export type DebouncedValidationResult = CedarEditorDiagnostic[] | null;
+
 /**
  * Debounces validation calls (300ms by default). Superseded or in-flight
- * validations resolve with [] when a newer request arrives or the component
- * unmounts, so stale diagnostics never overwrite newer markers.
+ * validations resolve with `null` when a newer request arrives or the component
+ * unmounts, so callers can ignore stale results without clearing markers or
+ * firing an empty `onValidate([])`.
  */
 export function useDebouncedValidation<Args extends unknown[]>(
   validateImmediate: (...args: Args) => Promise<CedarEditorDiagnostic[]>,
   delayMs = DEFAULT_VALIDATE_DEBOUNCE_MS,
-): (...args: Args) => Promise<CedarEditorDiagnostic[]> {
+): (...args: Args) => Promise<DebouncedValidationResult> {
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const prevResolveRef = useRef<((value: CedarEditorDiagnostic[]) => void) | null>(null);
+  const activeResolveRef = useRef<((value: DebouncedValidationResult) => void) | null>(null);
 
   useEffect(() => {
     return () => {
@@ -22,26 +25,34 @@ export function useDebouncedValidation<Args extends unknown[]>(
         clearTimeout(timerRef.current);
         timerRef.current = null;
       }
-      if (prevResolveRef.current) {
-        const resolvePrev = prevResolveRef.current;
-        prevResolveRef.current = null;
-        resolvePrev([]);
+      if (activeResolveRef.current) {
+        const resolveActive = activeResolveRef.current;
+        activeResolveRef.current = null;
+        resolveActive(null);
       }
     };
   }, []);
 
   return useCallback(
-    (...args: Args): Promise<CedarEditorDiagnostic[]> => {
+    (...args: Args): Promise<DebouncedValidationResult> => {
       return new Promise((resolve) => {
-        if (prevResolveRef.current) {
-          prevResolveRef.current([]);
-        }
-        prevResolveRef.current = resolve;
+        activeResolveRef.current?.(null);
+        activeResolveRef.current = resolve;
         if (timerRef.current !== null) clearTimeout(timerRef.current);
         timerRef.current = setTimeout(() => {
-          prevResolveRef.current = null;
           timerRef.current = null;
-          validateImmediate(...args).then(resolve);
+          const settle = (value: DebouncedValidationResult) => {
+            if (activeResolveRef.current === resolve) activeResolveRef.current = null;
+            resolve(value);
+          };
+          let pending: Promise<CedarEditorDiagnostic[]>;
+          try {
+            pending = validateImmediate(...args);
+          } catch {
+            settle([]);
+            return;
+          }
+          pending.then(settle, () => settle([]));
         }, delayMs);
       });
     },

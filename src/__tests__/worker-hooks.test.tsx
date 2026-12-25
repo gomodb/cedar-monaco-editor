@@ -326,6 +326,41 @@ describe('CedarWorkerService', () => {
       await expect(pending).resolves.toEqual([diag('real')]);
       expect(settlement.settled).toBe(true);
     });
+
+    it('times out an unanswered request, fails open, and ignores late responses', async () => {
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const { workers, factory } = createWorkerFactory();
+      const service = createService({ workerFactory: factory, requestTimeoutMs: 30 });
+      const ready = service.connect();
+      const worker = workers[0];
+      worker.completeInit();
+      await expect(ready).resolves.toBe(true);
+
+      const pending = service.validateSchema('entity User;');
+      await flushMicrotasks();
+      const request = worker.messagesOfType<{ id: number }>('validate-schema')[0];
+      await expect(pending).resolves.toEqual([]);
+      expect(warnSpy).toHaveBeenCalledWith(
+        expect.stringContaining("Worker request 'validate-schema-response' timed out"),
+      );
+
+      // A late response for the timed-out id is ignored, and a later request still works.
+      worker.emit({
+        type: 'validate-schema-response',
+        id: request.id,
+        diagnostics: [diag('late')],
+      });
+      const next = service.validateSchema('entity User;');
+      await flushMicrotasks();
+      const nextRequest = worker.messagesOfType<{ id: number }>('validate-schema')[1];
+      worker.emit({
+        type: 'validate-schema-response',
+        id: nextRequest.id,
+        diagnostics: [diag('fresh')],
+      });
+      await expect(next).resolves.toEqual([diag('fresh')]);
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+    });
   });
 
   describe('schema description', () => {
