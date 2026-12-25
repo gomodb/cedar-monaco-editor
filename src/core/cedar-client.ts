@@ -40,6 +40,7 @@ export class CedarClient {
       workerFactory: options.workerFactory,
       initTimeoutMs: options.initTimeoutMs,
       requestTimeoutMs: options.requestTimeoutMs,
+      onWorkerRestart: () => this.schemas.invalidate(),
     });
     this.schemas = new SchemaRegistry({
       link: (inputs) => this.service.linkSchemas(inputs),

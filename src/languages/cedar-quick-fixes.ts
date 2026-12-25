@@ -1,40 +1,10 @@
-import type { editor, languages } from 'monaco-editor';
+import type { CedarEditorDiagnostic, MonacoApi } from '../types.js';
+import { type CedarQuickFix, registerVerifiedQuickFixProvider } from './quick-fix-shared.js';
 
-import type {
-  CedarEditorDiagnostic,
-  CedarJsonEditorMode,
-  MonacoApi,
-  SchemaInput,
-} from '../types.js';
-import type { CedarWorkerService } from '../workers/cedar-service.js';
-import { buildJsonQuickFixes } from './json-quick-fixes.js';
+export type { QuickFixTextEdit } from './quick-fix-shared.js';
+export { applyQuickFixEdits } from './quick-fix-shared.js';
 
-export interface QuickFixTextEdit {
-  /** 0-based start offset. */
-  start: number;
-  /** 0-based end offset (exclusive). */
-  end: number;
-  text: string;
-}
-
-export interface CedarQuickFix {
-  title: string;
-  edits: QuickFixTextEdit[];
-}
-
-export interface CedarQuickFixBinding {
-  getState: () => { content: string; diagnostics: CedarEditorDiagnostic[] };
-  getService: () => CedarWorkerService | null;
-  getSchema: () => SchemaInput | undefined;
-  isEnabled: () => boolean;
-  /** Additional schemas linked with the primary schema. */
-  getLinkedSchemas?: () => SchemaInput[] | undefined;
-  /** Present for Cedar JSON editor bindings. */
-  getJsonMode?: () => CedarJsonEditorMode | null;
-}
-
-const quickFixBindings = new WeakMap<editor.ITextModel, CedarQuickFixBinding>();
-const codeActionProvidersRegistered = new WeakSet<MonacoApi>();
+const cedarQuickFixProvidersRegistered = new WeakSet<MonacoApi>();
 
 const SEMICOLON_TITLE = 'Add missing semicolon';
 const CLOSER_TITLE = 'Insert missing closing characters';
@@ -279,143 +249,18 @@ export function buildCedarQuickFixes(
   return fixes;
 }
 
-/** Applies text edits to produce the candidate document. */
-export function applyQuickFixEdits(text: string, edits: QuickFixTextEdit[]): string {
-  const sorted = [...edits].sort((left, right) => right.start - left.start);
-  let result = text;
-  for (const edit of sorted) {
-    if (edit.start < 0 || edit.end > result.length || edit.start > edit.end) continue;
-    result = result.slice(0, edit.start) + edit.text + result.slice(edit.end);
-  }
-  return result;
-}
-
-export function bindCedarQuickFixes(
-  model: editor.ITextModel,
-  binding: CedarQuickFixBinding,
-): () => void {
-  quickFixBindings.set(model, binding);
-  return () => {
-    if (quickFixBindings.get(model) === binding) quickFixBindings.delete(model);
-  };
-}
-
-function toCodeAction(
-  model: editor.ITextModel,
-  fix: CedarQuickFix,
-  isPreferred: boolean,
-): languages.CodeAction {
-  return {
-    title: fix.title,
-    kind: 'quickfix',
-    isPreferred,
-    edit: {
-      edits: fix.edits.map((edit) => {
-        const start = model.getPositionAt(edit.start);
-        const end = model.getPositionAt(edit.end);
-        return {
-          resource: model.uri,
-          versionId: model.getVersionId(),
-          textEdit: {
-            range: {
-              startLineNumber: start.lineNumber,
-              startColumn: start.column,
-              endLineNumber: end.lineNumber,
-              endColumn: end.column,
-            },
-            text: edit.text,
-          },
-        };
-      }),
-    },
-  };
-}
-
-function actionList(actions: languages.CodeAction[]): languages.CodeActionList {
-  return { actions, dispose: () => {} };
-}
-
-/**
- * Registers verified quick fixes for policy editors (missing
- * semicolon/closers and schema-provided "did you mean" replacements), Cedar
- * schema editors (missing semicolon/closers), and Cedar JSON editors (missing
- * JSON closing quotes/brackets).
- */
+/** Registers verified quick fixes for policy and Cedar schema editors. */
 export function ensureCedarQuickFixesRegistered(monaco: MonacoApi): void {
-  if (codeActionProvidersRegistered.has(monaco)) return;
-  codeActionProvidersRegistered.add(monaco);
+  if (cedarQuickFixProvidersRegistered.has(monaco)) return;
+  cedarQuickFixProvidersRegistered.add(monaco);
 
-  for (const language of ['cedar', 'cedarschema', 'json'] as const) {
-    registerQuickFixProvider(monaco, language);
-  }
-}
-
-function registerQuickFixProvider(
-  monaco: MonacoApi,
-  language: 'cedar' | 'cedarschema' | 'json',
-): void {
-  monaco.languages.registerCodeActionProvider(
-    language,
-    {
-      async provideCodeActions(model) {
-        const binding = quickFixBindings.get(model);
-        if (!binding || !binding.isEnabled()) return actionList([]);
-        const state = binding.getState();
-        if (state.diagnostics.length === 0) return actionList([]);
-        const text = model.getValue();
-        if (state.content !== text) return actionList([]);
-        const versionId = model.getVersionId();
-        const service = binding.getService();
-        if (!service) return actionList([]);
-
-        const candidates =
-          language === 'json'
-            ? buildJsonQuickFixes(text, state.diagnostics)
-            : buildCedarQuickFixes(text, state.diagnostics);
-        if (candidates.length === 0) return actionList([]);
-        const schema = binding.getSchema();
-        const linkedSchemas = binding.getLinkedSchemas?.();
-        const jsonMode = language === 'json' ? binding.getJsonMode?.() : undefined;
-        if (language === 'json' && !jsonMode) return actionList([]);
-        const currentCount = state.diagnostics.length;
-
-        const verified = await Promise.all(
-          candidates.map(async (candidate) => {
-            const candidateText = applyQuickFixEdits(text, candidate.edits);
-            if (candidateText === text) return null;
-            let diagnostics: CedarEditorDiagnostic[];
-            if (language === 'json') {
-              diagnostics = await service.validateJson(
-                jsonMode!,
-                candidateText,
-                schema,
-                linkedSchemas,
-              );
-            } else if (language === 'cedarschema') {
-              diagnostics = await service.validateSchema(candidateText);
-            } else {
-              diagnostics = await service.validatePolicy(candidateText, schema, linkedSchemas);
-            }
-            // A failed/disposed worker fails open with zero diagnostics; never
-            // treat that as proof that the candidate fixed the document.
-            if (!service.getSnapshot().isReady) return null;
-            return diagnostics.length < currentCount ? candidate : null;
-          }),
-        );
-        // The document may have changed while candidate validation was in flight;
-        // stale offsets must never become workspace edits.
-        if (model.getValue() !== text || model.getVersionId() !== versionId) {
-          return actionList([]);
-        }
-
-        const actions: languages.CodeAction[] = [];
-        for (const fix of verified) {
-          if (!fix) continue;
-          actions.push(toCodeAction(model, fix, actions.length === 0));
-        }
-        return actionList(actions);
-      },
-    },
-    { providedCodeActionKinds: ['quickfix'] },
-  );
+  registerVerifiedQuickFixProvider(monaco, 'cedar', {
+    buildCandidates: buildCedarQuickFixes,
+    validateCandidate: ({ service, candidateText, schema, linkedSchemas }) =>
+      service.validatePolicy(candidateText, schema, linkedSchemas),
+  });
+  registerVerifiedQuickFixProvider(monaco, 'cedarschema', {
+    buildCandidates: buildCedarQuickFixes,
+    validateCandidate: ({ service, candidateText }) => service.validateSchema(candidateText),
+  });
 }

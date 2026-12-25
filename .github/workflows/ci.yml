@@ -27,11 +27,13 @@ jobs:
       - name: Install workspace dependencies
         run: pnpm install --frozen-lockfile
       - name: Run tests
-        run: pnpm test
+        run: pnpm test:coverage
       - name: Lint
         run: pnpm lint
       - name: Build package
         run: pnpm build
+      - name: Check library size budgets
+        run: pnpm check:size
       - name: Check built package ESM SSR
         run: pnpm check:package
       - name: Validate package exports and types
@@ -129,6 +131,7 @@ jobs:
         run: |
           pnpm typecheck
           pnpm build
+          pnpm check:size
           pnpm check:package
       - name: Typecheck and build example on React 19.2.0
         run: |

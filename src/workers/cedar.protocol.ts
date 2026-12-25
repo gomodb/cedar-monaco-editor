@@ -16,6 +16,24 @@ export type CedarJsonValidateMode =
       action: { type: string; id: string } | { actionType: string; id: string };
     };
 
+/** Stable worker-service state exposed through `useCedar`/`useSyncExternalStore`. */
+export interface CedarServiceSnapshot {
+  isReady: boolean;
+  error: Error | null;
+  cedarVersion: string;
+}
+
+export interface CedarWorkerServiceOptions {
+  /** Creates the single shared Worker; called lazily on first connect/request. */
+  workerFactory: () => Worker;
+  /** Maximum time to wait for the worker init handshake before failing open. */
+  initTimeoutMs?: number;
+  /** Maximum time to wait for a single request after initialization. Defaults to 10s. */
+  requestTimeoutMs?: number;
+  /** Called when repeated request timeouts trigger an automatic worker restart. */
+  onWorkerRestart?: () => void;
+}
+
 export interface InitRequest {
   type: 'init';
 }

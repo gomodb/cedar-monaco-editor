@@ -344,4 +344,94 @@ describe('CedarClient', () => {
       errorSpy.mockRestore();
     }
   });
+
+  it('invalidates cached link failures when repeated timeouts auto-restart the worker', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    interface FakeWorker {
+      onmessage: ((event: MessageEvent) => void) | null;
+      onerror: ((event: ErrorEvent) => void) | null;
+      terminated: boolean;
+      posted: Array<{ type: string; id?: number }>;
+      postMessage: (message: { type: string; id?: number }) => void;
+      terminate: () => void;
+    }
+    const workers: FakeWorker[] = [];
+    const client = new CedarClient({
+      requestTimeoutMs: 20,
+      workerFactory: () => {
+        const firstWorker = workers.length === 0;
+        const worker: FakeWorker = {
+          onmessage: null,
+          onerror: null,
+          terminated: false,
+          posted: [],
+          postMessage(message) {
+            worker.posted.push(message);
+            if (message.type === 'init') {
+              queueMicrotask(() =>
+                worker.onmessage?.({
+                  data: { type: 'init-response', ready: true, version: '4.16.0' },
+                } as MessageEvent),
+              );
+              return;
+            }
+            if (firstWorker) return;
+            if (message.type === 'link-schemas') {
+              queueMicrotask(() =>
+                worker.onmessage?.({
+                  data: {
+                    type: 'link-schemas-response',
+                    id: message.id,
+                    schema: linkedSchema,
+                    complete: true,
+                    externalEntityTypes: [],
+                    externalActions: [],
+                  },
+                } as MessageEvent),
+              );
+            } else if (message.type === 'describe-schema') {
+              queueMicrotask(() =>
+                worker.onmessage?.({
+                  data: { type: 'describe-schema-response', id: message.id, schema: linkedSchema },
+                } as MessageEvent),
+              );
+            } else if (message.type === 'validate-policy') {
+              queueMicrotask(() =>
+                worker.onmessage?.({
+                  data: { type: 'validate-policy-response', id: message.id, diagnostics: [] },
+                } as MessageEvent),
+              );
+            }
+          },
+          terminate() {
+            worker.terminated = true;
+          },
+        };
+        workers.push(worker);
+        return worker as unknown as Worker;
+      },
+    });
+    const policy = 'permit(principal is App::User, action, resource);';
+    const primary = { type: 'cedarFormat' as const, value: 'entity User;' };
+    const linked = [{ type: 'cedarFormat' as const, value: 'entity Team;' }];
+    try {
+      const failed = await client.validatePolicy(policy, primary, linked);
+      expect(failed[0]?.message).toContain('Cedar worker did not return a link result');
+
+      // The second consecutive timeout restarts the worker and invalidates the cached failure.
+      await expect(client.formatPolicy('permit(principal, action, resource);')).resolves.toBeNull();
+      expect(workers).toHaveLength(2);
+      await vi.waitFor(() => expect(client.getSnapshot().isReady).toBe(true));
+      await expect(client.validatePolicy(policy, primary, linked)).resolves.toEqual([]);
+      expect(workers[1]?.posted.filter((message) => message.type === 'link-schemas')).toHaveLength(
+        1,
+      );
+      expect(warnSpy).toHaveBeenCalledWith(
+        expect.stringContaining('Repeated worker request timeouts; restarting the worker'),
+      );
+    } finally {
+      client.dispose();
+      warnSpy.mockRestore();
+    }
+  });
 });

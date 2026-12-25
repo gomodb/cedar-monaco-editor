@@ -20,6 +20,7 @@ interface FakeWorkerConfig {
   init?: InitMode;
   initError?: string;
   version?: string;
+  holdPolicyValidations?: boolean;
   policyDiagnostics?: CedarEditorDiagnostic[];
   schemaDiagnostics?: CedarEditorDiagnostic[];
   jsonDiagnostics?: CedarEditorDiagnostic[];
@@ -55,6 +56,7 @@ class FakeWorker {
         break;
       }
       case 'validate-policy': {
+        if (this.config.holdPolicyValidations) break;
         const diagnostics = this.config.policyDiagnostics ?? [];
         queueMicrotask(() => {
           this.emit({ type: 'validate-policy-response', id: message.id, diagnostics });
@@ -111,7 +113,7 @@ class FakeWorker {
     );
   }
 
-  private emit(message: CedarWorkerResponse): void {
+  emit(message: CedarWorkerResponse): void {
     if (!this.terminated) this.onmessage?.({ data: message } as MessageEvent);
   }
 }
@@ -630,6 +632,78 @@ describe('owned Monaco adapter with CedarProvider + shared Cedar worker', () => 
     expect(calls).toBe(settled);
   });
 
+  it('ignores superseded in-flight validation results and stops callbacks after unmount', async () => {
+    const initialDiagnostic: CedarEditorDiagnostic = {
+      message: 'initial error',
+      severity: 'error',
+      startLineNumber: 1,
+      startColumn: 1,
+      endLineNumber: 1,
+      endColumn: 2,
+    };
+    const staleDiagnostic: CedarEditorDiagnostic = {
+      message: 'stale error',
+      severity: 'error',
+      startLineNumber: 1,
+      startColumn: 3,
+      endLineNumber: 1,
+      endColumn: 4,
+    };
+    const onValidate = vi.fn();
+    const workerConfig: FakeWorkerConfig = { policyDiagnostics: [initialDiagnostic] };
+    const { fake, unmount } = renderWithProvider(
+      <CedarPolicyEditor
+        value="permit(principal, action, resource);"
+        debounceMs={10}
+        onValidate={onValidate}
+      />,
+      { workerConfig },
+    );
+    await waitFor(() => expect(FakeWorker.instances).toHaveLength(1), { timeout: 3000 });
+    const worker = FakeWorker.instances[0];
+    await waitFor(() => expect(onValidate).toHaveBeenLastCalledWith([initialDiagnostic]), {
+      timeout: 3000,
+    });
+    const markerCalls = fake.monaco.editor.setModelMarkers.mock.calls.length;
+
+    // Hold the next validation, then supersede it while it is in flight.
+    workerConfig.holdPolicyValidations = true;
+    const editor = fake.editors[0];
+    editor.simulateChange('permit(principal, action, resource) when { true };');
+    await waitFor(() => expect(worker.messagesOfType('validate-policy')).toHaveLength(2), {
+      timeout: 3000,
+    });
+    const superseded = worker.messagesOfType('validate-policy')[1];
+    editor.simulateChange('permit(principal, action, resource) when { false };');
+
+    // A late response for the superseded request must not clear markers or win.
+    worker.emit({
+      type: 'validate-policy-response',
+      id: superseded.id,
+      diagnostics: [staleDiagnostic],
+    });
+    await flush(30);
+    expect(onValidate).not.toHaveBeenCalledWith([staleDiagnostic]);
+    expect(fake.monaco.editor.setModelMarkers.mock.calls.length).toBe(markerCalls);
+
+    // The latest request resolves normally; unmounting emits nothing further.
+    await waitFor(() => expect(worker.messagesOfType('validate-policy')).toHaveLength(3), {
+      timeout: 3000,
+    });
+    const latest = worker.messagesOfType('validate-policy')[2];
+    worker.emit({ type: 'validate-policy-response', id: latest.id, diagnostics: [] });
+    await waitFor(() => expect(onValidate).toHaveBeenLastCalledWith([]), { timeout: 3000 });
+    expect(fake.monaco.editor.setModelMarkers).toHaveBeenLastCalledWith(
+      fake.models[0],
+      'cedar',
+      [],
+    );
+    const callsBeforeUnmount = onValidate.mock.calls.length;
+    unmount();
+    await flush(40);
+    expect(onValidate.mock.calls.length).toBe(callsBeforeUnmount);
+  });
+
   it('shows an error state and reports Monaco initialization failures', () => {
     const onError = vi.fn();
     const fake = createFakeMonaco();
@@ -849,6 +923,52 @@ describe('owned Monaco adapter with CedarProvider + shared Cedar worker', () => 
     expect(fake.monaco.languages.register.mock.calls.map((call) => call[0])).toEqual([
       { id: 'cedar' },
     ]);
+
+    const codeActionLanguages = fake.monaco.languages.registerCodeActionProvider.mock.calls.map(
+      (call) => call[0],
+    );
+    expect(codeActionLanguages).toEqual(expect.arrayContaining(['cedar', 'cedarschema']));
+    expect(codeActionLanguages).not.toContain('json');
+  });
+
+  it('registers only schema-editor providers for a mounted schema editor', async () => {
+    const { fake } = renderWithProvider(
+      <CedarSchemaEditor value="entity User;" onValidate={vi.fn()} />,
+    );
+    await waitFor(() => expect(fake.editors).toHaveLength(1));
+
+    expect(
+      fake.monaco.languages.registerCompletionItemProvider.mock.calls.map((call) => call[0]),
+    ).toEqual(['cedarschema']);
+    expect(fake.monaco.languages.registerHoverProvider.mock.calls.map((call) => call[0])).toEqual([
+      'cedarschema',
+    ]);
+    expect(fake.monaco.languages.register.mock.calls.map((call) => call[0])).toEqual([
+      { id: 'cedarschema' },
+    ]);
+    const codeActionLanguages = fake.monaco.languages.registerCodeActionProvider.mock.calls.map(
+      (call) => call[0],
+    );
+    expect(codeActionLanguages).toEqual(expect.arrayContaining(['cedar', 'cedarschema']));
+    expect(codeActionLanguages).not.toContain('json');
+  });
+
+  it('registers only JSON providers for a mounted JSON editor', async () => {
+    const { fake } = renderWithProvider(
+      <CedarJsonEditor value="{}" mode={{ type: 'json' }} onValidate={vi.fn()} />,
+    );
+    await waitFor(() => expect(fake.editors).toHaveLength(1));
+
+    expect(
+      fake.monaco.languages.registerCompletionItemProvider.mock.calls.map((call) => call[0]),
+    ).toEqual(['json']);
+    expect(fake.monaco.languages.registerHoverProvider.mock.calls.map((call) => call[0])).toEqual([
+      'json',
+    ]);
+    expect(fake.monaco.languages.register).not.toHaveBeenCalled();
+    expect(
+      fake.monaco.languages.registerCodeActionProvider.mock.calls.map((call) => call[0]),
+    ).toEqual(['json']);
   });
 
   it('fails open when the shared worker reports init failure', async () => {

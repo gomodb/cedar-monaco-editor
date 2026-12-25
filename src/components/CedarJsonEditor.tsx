@@ -5,11 +5,9 @@ import { useCedarEditorHandle } from '../hooks/useCedarEditorHandle.js';
 import { useLatest } from '../hooks/useLatest.js';
 import { useStableSchema } from '../hooks/useStableSchema.js';
 import { useStableSchemas } from '../hooks/useStableSchemas.js';
-import {
-  bindCedarQuickFixes,
-  ensureCedarQuickFixesRegistered,
-} from '../languages/cedar-quick-fixes.js';
 import { ensureJsonIntelligenceRegistered } from '../languages/json-intelligence.js';
+import { ensureJsonQuickFixesRegistered } from '../languages/json-quick-fixes-provider.js';
+import { bindQuickFixes } from '../languages/quick-fix-shared.js';
 import { bindSchemaIntelligence, primeSchemaIntelligence } from '../languages/schema-binding.js';
 import { useOptionalCedarRuntime } from '../provider.js';
 import type {
@@ -54,7 +52,7 @@ const SEVERITY_MAP: Record<string, number> = { error: 8, warning: 4, info: 2 };
 
 function prepareJsonMonaco(monaco: MonacoApi): void {
   ensureJsonIntelligenceRegistered(monaco);
-  ensureCedarQuickFixesRegistered(monaco);
+  ensureJsonQuickFixesRegistered(monaco);
 }
 
 export const CedarJsonEditor: React.FC<CedarJsonEditorProps> = ({
@@ -180,7 +178,7 @@ export const CedarJsonEditor: React.FC<CedarJsonEditorProps> = ({
         });
         primeSchemaIntelligence(model);
         unbindQuickFixesRef.current?.();
-        unbindQuickFixesRef.current = bindCedarQuickFixes(model, {
+        unbindQuickFixesRef.current = bindQuickFixes(model, {
           getState: () => ({
             content: validatedContentRef.current,
             diagnostics: diagnosticsRef.current,

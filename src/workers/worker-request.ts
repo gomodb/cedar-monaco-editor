@@ -15,6 +15,8 @@ export interface SendWorkerRequestOptions<Response extends CedarWorkerResponse, 
   createMessage: (id: number) => CedarWorkerRequest;
   select: (response: Response) => Result;
   fallback: Result;
+  /** Called when the timeout fires, before the request settles with its fallback. */
+  onTimeout?: () => void;
 }
 
 /**
@@ -55,7 +57,13 @@ export function sendWorkerRequest<Response extends CedarWorkerResponse, Result>(
         console.warn(
           `[cedar-monaco-editor] Worker request '${responseType}' timed out after ${timeoutMs}ms; failing open.`,
         );
-        settle(fallback);
+        try {
+          options.onTimeout?.();
+        } catch (error) {
+          console.error('[cedar-monaco-editor] Failed to handle worker request timeout:', error);
+        } finally {
+          settle(fallback);
+        }
       }, timeoutMs);
     }
 

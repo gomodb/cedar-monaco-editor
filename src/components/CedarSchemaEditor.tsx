@@ -4,11 +4,9 @@ import React, { useCallback, useEffect, useRef } from 'react';
 import { useCedarEditorHandle } from '../hooks/useCedarEditorHandle.js';
 import { useLatest } from '../hooks/useLatest.js';
 import { useStableSchemas } from '../hooks/useStableSchemas.js';
-import {
-  bindCedarQuickFixes,
-  ensureCedarQuickFixesRegistered,
-} from '../languages/cedar-quick-fixes.js';
+import { ensureCedarQuickFixesRegistered } from '../languages/cedar-quick-fixes.js';
 import { ensureCedarSchemaIntelligenceRegistered } from '../languages/cedar-schema-intelligence.js';
+import { bindQuickFixes } from '../languages/quick-fix-shared.js';
 import { registerCedarSchemaLanguage } from '../languages/register.js';
 import { bindSchemaIntelligence } from '../languages/schema-binding.js';
 import { useOptionalCedarRuntime } from '../provider.js';
@@ -144,7 +142,7 @@ export const CedarSchemaEditor: React.FC<CedarSchemaEditorProps> = ({
           isEnabled: () => schemaIntelligenceRef.current,
         });
         unbindQuickFixesRef.current?.();
-        unbindQuickFixesRef.current = bindCedarQuickFixes(model, {
+        unbindQuickFixesRef.current = bindQuickFixes(model, {
           getState: () => ({
             content: validatedContentRef.current,
             diagnostics: diagnosticsRef.current,

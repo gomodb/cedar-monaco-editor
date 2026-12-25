@@ -361,6 +361,37 @@ describe('CedarWorkerService', () => {
       await expect(next).resolves.toEqual([diag('fresh')]);
       expect(warnSpy).toHaveBeenCalledTimes(1);
     });
+
+    it('restarts the worker after two consecutive request timeouts', async () => {
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const { workers, factory } = createWorkerFactory();
+      const service = createService({ workerFactory: factory, requestTimeoutMs: 20 });
+      const ready = service.connect();
+      const firstWorker = workers[0];
+      firstWorker.completeInit();
+      await expect(ready).resolves.toBe(true);
+
+      await expect(service.validateSchema('entity User;')).resolves.toEqual([]);
+      await expect(service.validateSchema('entity User;')).resolves.toEqual([]);
+      expect(workers).toHaveLength(2);
+      expect(firstWorker.terminated).toBe(true);
+      expect(warnSpy).toHaveBeenCalledWith(
+        expect.stringContaining('Repeated worker request timeouts; restarting the worker'),
+      );
+
+      // The fresh worker initializes and serves subsequent requests.
+      workers[1].completeInit();
+      await flushMicrotasks();
+      const next = service.validateSchema('entity User;');
+      await flushMicrotasks();
+      const request = workers[1].messagesOfType<{ id: number }>('validate-schema')[0];
+      workers[1].emit({
+        type: 'validate-schema-response',
+        id: request.id,
+        diagnostics: [diag('fresh')],
+      });
+      await expect(next).resolves.toEqual([diag('fresh')]);
+    });
   });
 
   describe('schema description', () => {

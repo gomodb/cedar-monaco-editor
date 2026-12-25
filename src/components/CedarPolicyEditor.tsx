@@ -5,14 +5,12 @@ import { useCedarEditorHandle } from '../hooks/useCedarEditorHandle.js';
 import { useLatest } from '../hooks/useLatest.js';
 import { useStableSchema } from '../hooks/useStableSchema.js';
 import { useStableSchemas } from '../hooks/useStableSchemas.js';
-import {
-  bindCedarQuickFixes,
-  ensureCedarQuickFixesRegistered,
-} from '../languages/cedar-quick-fixes.js';
+import { ensureCedarQuickFixesRegistered } from '../languages/cedar-quick-fixes.js';
 import {
   bindFormatterToModel,
   ensureCedarFormatProviderRegistered,
 } from '../languages/format-provider.js';
+import { bindQuickFixes } from '../languages/quick-fix-shared.js';
 import { registerCedarPolicyLanguage } from '../languages/register.js';
 import { bindSchemaIntelligence, primeSchemaIntelligence } from '../languages/schema-binding.js';
 import { ensureSchemaIntelligenceRegistered } from '../languages/schema-intelligence.js';
@@ -167,7 +165,7 @@ export const CedarPolicyEditor: React.FC<CedarPolicyEditorProps> = ({
         });
         primeSchemaIntelligence(model);
         unbindQuickFixesRef.current?.();
-        unbindQuickFixesRef.current = bindCedarQuickFixes(model, {
+        unbindQuickFixesRef.current = bindQuickFixes(model, {
           getState: () => ({
             content: validatedContentRef.current,
             diagnostics: diagnosticsRef.current,

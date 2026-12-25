@@ -7,8 +7,10 @@ import type {
   SchemaInput,
 } from '../types.js';
 import type {
+  CedarServiceSnapshot,
   CedarWorkerRequest,
   CedarWorkerResponse,
+  CedarWorkerServiceOptions,
   DescribeSchemaResponse,
   FormatPolicyResponse,
   InitRequest,
@@ -21,26 +23,14 @@ import type {
 } from './cedar.protocol.js';
 import { type PendingWorkerRequest, sendWorkerRequest } from './worker-request.js';
 
-export interface CedarWorkerServiceOptions {
-  /** Creates the single shared Worker; called lazily on first connect/request. */
-  workerFactory: () => Worker;
-  /** Maximum time to wait for the worker init handshake before failing open. */
-  initTimeoutMs?: number;
-  /** Maximum time to wait for a single request after initialization. Defaults to 10s. */
-  requestTimeoutMs?: number;
-}
-
-export interface CedarServiceSnapshot {
-  isReady: boolean;
-  error: Error | null;
-  cedarVersion: string;
-}
+export type { CedarServiceSnapshot, CedarWorkerServiceOptions } from './cedar.protocol.js';
 
 type InitState = 'idle' | 'initializing' | 'ready' | 'failed';
 type ReadyWaiter = (ready: boolean) => void;
 
 const DEFAULT_INIT_TIMEOUT_MS = 10_000;
 const DEFAULT_REQUEST_TIMEOUT_MS = 10_000;
+const REQUEST_TIMEOUT_RESET_THRESHOLD = 2;
 
 /**
  * Owns the single shared Cedar worker/WASM instance used by a provider.
@@ -57,6 +47,7 @@ export class CedarWorkerService {
   private readonly workerFactory: () => Worker;
   private readonly initTimeoutMs: number;
   private readonly requestTimeoutMs: number;
+  private readonly onWorkerRestart?: () => void;
 
   private worker: Worker | null = null;
   private initState: InitState = 'idle';
@@ -66,6 +57,7 @@ export class CedarWorkerService {
   private readonly schemaCache = new Map<string, Promise<Record<string, unknown> | null>>();
   private readonly listeners = new Set<(snapshot: CedarServiceSnapshot) => void>();
   private nextId = 0;
+  private consecutiveRequestTimeouts = 0;
   private disposed = false;
 
   private isReady = false;
@@ -77,6 +69,7 @@ export class CedarWorkerService {
     this.workerFactory = options.workerFactory;
     this.initTimeoutMs = options.initTimeoutMs ?? DEFAULT_INIT_TIMEOUT_MS;
     this.requestTimeoutMs = Math.max(0, options.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS);
+    this.onWorkerRestart = options.onWorkerRestart;
   }
 
   /** Stable snapshot for React's useSyncExternalStore. */
@@ -267,6 +260,7 @@ export class CedarWorkerService {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.consecutiveRequestTimeouts = 0;
     this.clearInitTimer();
     this.failOpen();
     const worker = this.worker;
@@ -315,8 +309,25 @@ export class CedarWorkerService {
         createMessage,
         select,
         fallback,
+        onTimeout: () => this.handleRequestTimeout(),
       });
     });
+  }
+
+  /**
+   * A single timeout fails open; repeated consecutive timeouts mean the worker
+   * is likely wedged, so restart it and let the next request initialize a fresh
+   * worker instead of making every caller wait through its own timeout.
+   */
+  private handleRequestTimeout(): void {
+    this.consecutiveRequestTimeouts += 1;
+    if (this.consecutiveRequestTimeouts < REQUEST_TIMEOUT_RESET_THRESHOLD) return;
+    this.consecutiveRequestTimeouts = 0;
+    if (this.disposed || !this.worker) return;
+    console.warn('[cedar-monaco-editor] Repeated worker request timeouts; restarting the worker.');
+    this.reset();
+    void this.connect();
+    this.onWorkerRestart?.();
   }
 
   private startWorker(): void {
@@ -367,6 +378,7 @@ export class CedarWorkerService {
     const worker = this.worker;
     this.worker = null;
     this.initState = 'idle';
+    this.consecutiveRequestTimeouts = 0;
     this.isReady = false;
     this.error = null;
     this.cedarVersion = '';
@@ -398,6 +410,7 @@ export class CedarWorkerService {
     const entry = this.pending.get(message.id);
     if (!entry || entry.responseType !== message.type) return;
     this.pending.delete(message.id);
+    this.consecutiveRequestTimeouts = 0;
     entry.onResponse(message);
   }
 

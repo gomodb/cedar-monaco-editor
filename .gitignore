@@ -11,3 +11,4 @@ test-results-cross-browser/
 next-env.d.ts
 *.tsbuildinfo
 playwright-report/
+coverage/

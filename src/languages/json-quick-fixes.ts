@@ -1,6 +1,6 @@
 import { JSON_ISSUE_MESSAGES, type JsonDocument, parseJsonDocument } from '../core/json/index.js';
 import type { CedarEditorDiagnostic } from '../types.js';
-import type { CedarQuickFix } from './cedar-quick-fixes.js';
+import type { CedarQuickFix } from './quick-fix-shared.js';
 
 const JSON_CLOSER_TITLE = 'Insert missing closing characters';
 const JSON_REPAIR_TITLE = 'Repair mismatched closing characters';
