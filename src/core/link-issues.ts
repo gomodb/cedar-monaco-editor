@@ -10,7 +10,7 @@ function schemaSourceText(input: SchemaInput): string {
   return typeof input === 'string' ? input : input.value;
 }
 
-function positionAt(text: string, offset: number): { lineNumber: number; column: number } {
+export function positionAt(text: string, offset: number): { lineNumber: number; column: number } {
   const bounded = Math.max(0, Math.min(text.length, offset));
   let lineNumber = 1;
   let column = 1;
@@ -90,14 +90,14 @@ function targetMatch(
   return null;
 }
 
-interface TargetRange {
+export interface TargetRange {
   startLineNumber: number;
   startColumn: number;
   endLineNumber: number;
   endColumn: number;
 }
 
-function targetRange(content: string, target: string): TargetRange | null {
+export function targetRange(content: string, target: string): TargetRange | null {
   const match = targetMatch({ type: 'cedarFormat', value: content }, target);
   if (!match) return null;
   const start = positionAt(content, match.offset);
@@ -108,42 +108,6 @@ function targetRange(content: string, target: string): TargetRange | null {
     endLineNumber: end.lineNumber,
     endColumn: end.column,
   };
-}
-
-/**
- * Builds schema-editor incomplete-external warnings, anchored to the matching
- * `external entity` / `external action` declaration when it can be located.
- */
-export function mapIncompleteExternalWarnings(
-  schemaText: string,
-  externalEntityTypes: string[],
-  externalActions: string[],
-): CedarEditorDiagnostic[] {
-  const warnings: CedarEditorDiagnostic[] = [];
-  const push = (message: string, target: string) => {
-    const range = targetRange(schemaText, target);
-    warnings.push({
-      message,
-      severity: 'warning',
-      startLineNumber: range?.startLineNumber ?? 1,
-      startColumn: range?.startColumn ?? 1,
-      endLineNumber: range?.endLineNumber ?? 1,
-      endColumn: range?.endColumn ?? 1,
-    });
-  };
-  for (const entity of externalEntityTypes) {
-    push(
-      `Schema is incomplete: external entity type \`${entity}\` is not defined by a linked schema.`,
-      entity,
-    );
-  }
-  for (const action of externalActions) {
-    push(
-      `Schema is incomplete: external action \`${action}\` is not defined by a linked schema.`,
-      action,
-    );
-  }
-  return warnings;
 }
 
 function locateTarget(

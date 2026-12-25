@@ -7,11 +7,8 @@ import type {
   WorkerFactory,
 } from '../types.js';
 import { CedarWorkerService } from '../workers/cedar-service.js';
-import {
-  linkIssuesToDiagnostics,
-  mapIncompleteExternalWarnings,
-  mapSchemaLinkDiagnostics,
-} from './link-issues.js';
+import { mapIncompleteExternalWarnings } from './incomplete-external-warnings.js';
+import { linkIssuesToDiagnostics, mapSchemaLinkDiagnostics } from './link-issues.js';
 import { type ResolvedSchemaSet, SchemaRegistry } from './schema-registry.js';
 
 export interface CedarClientOptions {

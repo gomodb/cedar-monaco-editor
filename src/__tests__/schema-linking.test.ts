@@ -1,11 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import {
-  mapIncompleteExternalWarnings,
-  mapLinkDiagnostics,
-  mapLinkIssues,
-  mapSchemaLinkDiagnostics,
-} from '../core/link-issues';
+import { mapIncompleteExternalWarnings } from '../core/incomplete-external-warnings';
+import { mapLinkDiagnostics, mapLinkIssues, mapSchemaLinkDiagnostics } from '../core/link-issues';
 
 describe('link error source mapping', () => {
   it('maps duplicate declarations and parse errors to schema positions', () => {
@@ -155,5 +151,63 @@ describe('link error source mapping', () => {
       endLineNumber: 1,
       endColumn: 1,
     });
+  });
+
+  it('anchors duplicate short names and nested namespaces by qualified name', () => {
+    const schemaText = `namespace Alpha {
+  external entity Missing;
+  external action "read";
+}
+namespace Beta {
+  external entity Missing;
+  external action "read";
+}
+namespace App {
+  namespace Nested {
+    external entity Missing;
+  }
+}`;
+    const warnings = mapIncompleteExternalWarnings(
+      schemaText,
+      ['Alpha::Missing', 'Beta::Missing', 'App::Nested::Missing'],
+      ['Alpha::Action::"read"', 'Beta::Action::"read"'],
+    );
+    expect(
+      warnings.map((warning) => [warning.startLineNumber, warning.startColumn, warning.endColumn]),
+    ).toEqual([
+      [2, 19, 26],
+      [6, 19, 26],
+      [11, 21, 28],
+      [3, 20, 24],
+      [7, 20, 24],
+    ]);
+  });
+
+  it('handles root declarations, multi-name lists, comments, and annotation strings', () => {
+    const schemaText = `external entity Root;
+external action "root";
+namespace App {
+  // namespace Fake { external entity Missing; }
+  external entity First, Second;
+  external action "read", "write";
+  @doc("external entity Fake; namespace Fake { }")
+  external entity Documented;
+}`;
+    const warnings = mapIncompleteExternalWarnings(
+      schemaText,
+      ['Root', 'App::First', 'App::Second', 'App::Documented'],
+      ['Action::"root"', 'App::Action::"read"', 'App::Action::"write"'],
+    );
+    expect(
+      warnings.map((warning) => [warning.startLineNumber, warning.startColumn, warning.endColumn]),
+    ).toEqual([
+      [1, 17, 21],
+      [5, 19, 24],
+      [5, 26, 32],
+      [8, 19, 29],
+      [2, 18, 22],
+      [6, 20, 24],
+      [6, 28, 33],
+    ]);
   });
 });

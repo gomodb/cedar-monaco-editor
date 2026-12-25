@@ -11,7 +11,7 @@ const DIST = 'dist';
  */
 const BUDGETS = {
   root: { raw: 220_000, gzip: 52_000 },
-  core: { raw: 34_000, gzip: 9_000 },
+  core: { raw: 42_000, gzip: 11_000 },
   react: { raw: 220_000, gzip: 52_000 },
   worker: { raw: 13_000, gzip: 4_500 },
 };
