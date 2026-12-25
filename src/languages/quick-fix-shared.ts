@@ -1,5 +1,6 @@
 import type { editor, languages } from 'monaco-editor';
 
+import type { CedarClient } from '../core/cedar-client.js';
 import type {
   CedarEditorDiagnostic,
   CedarJsonEditorMode,
@@ -28,6 +29,8 @@ export interface CedarQuickFixBinding {
   isEnabled: () => boolean;
   /** Additional schemas linked with the primary schema. */
   getLinkedSchemas?: () => SchemaInput[] | undefined;
+  /** Shared client used by schema-editor fixes so candidates link like validation. */
+  getClient?: () => CedarClient | null;
   /** Present for Cedar JSON editor bindings. */
   getJsonMode?: () => CedarJsonEditorMode | null;
 }

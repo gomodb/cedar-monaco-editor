@@ -144,4 +144,31 @@ test.describe('linked schemas', () => {
       page.locator('.suggest-widget .monaco-list-row').filter({ hasText: 'String' }).first(),
     ).toBeVisible();
   });
+
+  test('fixes schema diagnostics using linked schemas', async ({ page }) => {
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Linked Schemas', exact: true }).click();
+    await page.getByRole('button', { name: 'Schema', exact: true }).click();
+    const wrapper = await expectMonacoReady(page);
+    await expect(page.locator('.diagnostics')).toContainText('No issues found.');
+
+    await pasteEditorContent(
+      page,
+      wrapper,
+      `namespace App {
+  external entity Folder;
+  entity User { name: String }
+}`,
+    );
+    await expect(page.locator('.diagnostics')).toContainText('unexpected token');
+
+    await page.keyboard.press('Control+.');
+    const widget = page.locator('.action-widget').filter({ hasText: 'Quick Fix' });
+    const action = widget.locator('.monaco-list-row').filter({ hasText: 'Add missing semicolon' });
+    await expect(widget).toBeVisible();
+    await expect(action.first()).toBeVisible();
+    await action.first().click();
+
+    await expect(page.locator('.diagnostics')).toContainText('No issues found.');
+  });
 });

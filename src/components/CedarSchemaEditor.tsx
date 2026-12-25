@@ -149,6 +149,8 @@ export const CedarSchemaEditor: React.FC<CedarSchemaEditorProps> = ({
           }),
           getService: () => runtimeRef.current?.service ?? null,
           getSchema: () => undefined,
+          getLinkedSchemas: () => stableLinkedSchemasRef.current,
+          getClient: () => runtimeRef.current?.client ?? null,
           isEnabled: () => quickFixesRef.current && !readOnlyRef.current,
         });
       }

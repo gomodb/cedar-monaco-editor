@@ -261,6 +261,11 @@ export function ensureCedarQuickFixesRegistered(monaco: MonacoApi): void {
   });
   registerVerifiedQuickFixProvider(monaco, 'cedarschema', {
     buildCandidates: buildCedarQuickFixes,
-    validateCandidate: ({ service, candidateText }) => service.validateSchema(candidateText),
+    validateCandidate: ({ binding, service, candidateText, linkedSchemas }) => {
+      const client = binding.getClient?.();
+      return client
+        ? client.validateSchema(candidateText, linkedSchemas)
+        : service.validateSchema(candidateText);
+    },
   });
 }
