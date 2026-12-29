@@ -2,65 +2,53 @@ import type { editor, languages } from 'monaco-editor';
 
 import type { CedarJsonEditorMode, MonacoApi } from '../types.js';
 import {
+  booleanItems,
+  completionRangeForContext,
+  finalizeCompletionItems,
+} from './json-completion-range.js';
+import {
+  currentAncestorTypes,
   currentEntityType,
+  findExactEntity,
   getJsonCompletionContext,
+  isParentUidPath,
+  isTagValueObjectPath,
+  isTopLevelUidPath,
   type JsonCompletionContext,
+  parentEntityTypeValues,
+  selectedSiblingType,
+  tagValueType,
 } from './json-context.js';
 import { registerJsonHoverProvider } from './json-hover.js';
-import { JSON_SCHEMA_KEY_DOCS, JSON_SCHEMA_TYPE_VALUES } from './json-schema-data.js';
+import {
+  ENTITY_OBJECT_KEYS,
+  entityTypeName,
+  enumValueItems,
+  escapeStringContent,
+  EXTENSION_KEYS,
+  extensionFunctionForType,
+  extensionTypeName,
+  isBooleanSchemaValueContext,
+  JSON_SCHEMA_EXTENSION_FUNCTIONS,
+  JSON_SCHEMA_KEY_DOCS,
+  KEY_INSERT_ORDER,
+  orderedKeys,
+  resolveJsonModeValueContext,
+  type SchemaJsonValueContext,
+  schemaValueCandidates,
+  UID_KEYS,
+  valueItems,
+} from './json-schema-data.js';
 import {
   collectSchemaNames,
-  schemaActionIdValues,
-  schemaActionTypeValues,
-  schemaEntityTypeValues,
-  schemaNamespaceFromPath,
+  mergeSchemaNamesWithModel,
+  schemaKeyCandidates,
 } from './json-schema-names.js';
 import { getModelBinding, getSchemaModelForBinding } from './schema-binding.js';
 import { attributeMarkdown } from './schema-markdown.js';
-import {
-  type CedarSchemaModel,
-  findAction,
-  findEntityType,
-  findNestedAttributes,
-  getAllEntityAttributes,
-  getContextAttributes,
-  recordAttributes,
-  resolveTypeInfo,
-  type SchemaAttributeInfo,
-} from './schema-model.js';
+import { type CedarSchemaModel, type SchemaAttributeInfo } from './schema-model.js';
 
-const ENTITY_OBJECT_KEYS = ['uid', 'attrs', 'parents', 'tags'] as const;
-const UID_KEYS = ['type', 'id'] as const;
-const SCHEMA_NAMESPACE_KEYS = ['entityTypes', 'actions', 'commonTypes', 'annotations'] as const;
-const SCHEMA_ENTITY_KEYS = [
-  'shape',
-  'enum',
-  'memberOfTypes',
-  'tags',
-  'annotations',
-  'external',
-] as const;
-const SCHEMA_ACTION_KEYS = ['appliesTo', 'memberOf', 'annotations', 'external'] as const;
-const SCHEMA_APPLIES_TO_KEYS = ['principalTypes', 'resourceTypes', 'context'] as const;
-const SCHEMA_SHAPE_KEYS = ['type', 'attributes', 'additionalAttributes'] as const;
-const SCHEMA_TYPE_KEYS = [
-  'type',
-  'attributes',
-  'additionalAttributes',
-  'element',
-  'name',
-  'annotations',
-] as const;
-const SCHEMA_ATTRIBUTE_TYPE_KEYS = [...SCHEMA_TYPE_KEYS, 'required'] as const;
-const KEY_INSERT_ORDER = new Map<string, number>();
 const jsonProvidersRegistered = new WeakSet<MonacoApi>();
-
-function orderedKeys(keys: readonly string[]): string[] {
-  for (const [index, key] of keys.entries()) {
-    if (!KEY_INSERT_ORDER.has(key)) KEY_INSERT_ORDER.set(key, index);
-  }
-  return [...keys];
-}
 
 function createKeyItem(
   key: string,
@@ -73,7 +61,7 @@ function createKeyItem(
   return {
     label: key,
     kind: kinds.Property,
-    insertText: inString ? key : `${JSON.stringify(key)}: `,
+    insertText: inString ? escapeStringContent(key) : `${JSON.stringify(key)}: `,
     filterText: key,
     detail: 'property',
     documentation: documentation ? { value: documentation } : undefined,
@@ -94,7 +82,9 @@ function attributeKeys(
     .map((attribute) => ({
       label: attribute.name,
       kind: kinds.Property,
-      insertText: context.inString ? attribute.name : `${JSON.stringify(attribute.name)}: `,
+      insertText: context.inString
+        ? escapeStringContent(attribute.name)
+        : `${JSON.stringify(attribute.name)}: `,
       filterText: attribute.name,
       detail: attribute.type,
       documentation: { value: attributeMarkdown(attribute) },
@@ -115,130 +105,123 @@ function structuralKeys(
   );
 }
 
-function isUidObjectPath(path: string[]): boolean {
-  if (path.length === 2 && path[1] === 'uid') return true;
-  return path.length >= 2 && path[path.length - 2] === 'parents';
-}
-
-function isActionMemberOfPath(path: string[]): boolean {
-  const actionsIndex = path[0] === 'actions' ? 0 : path[1] === 'actions' ? 1 : -1;
-  return (
-    actionsIndex >= 0 && path[actionsIndex + 2] === 'memberOf' && path.length >= actionsIndex + 4
-  );
-}
-
-function selectedMemberOfType(text: string, context: JsonCompletionContext): string | undefined {
-  const object = [...context.enclosingObjects]
-    .reverse()
-    .find(
-      (candidate) =>
-        candidate.path.length === context.path.length &&
-        candidate.path.every((segment, index) => segment === context.path[index]),
-    );
-  if (!object) return undefined;
-  const match = /"type"\s*:\s*"([^"]+)"/.exec(text.slice(object.start, object.end));
-  return match?.[1];
-}
-
-function schemaKeyCandidates(path: string[], rootSchema: boolean): string[] {
-  if (!rootSchema && path.length === 1) return [...SCHEMA_NAMESPACE_KEYS];
-  if (rootSchema && path.length === 0) return [...SCHEMA_NAMESPACE_KEYS];
-
-  const offset = rootSchema ? 0 : 1;
-  const container = path[offset];
-  const depth = path.length - offset;
-  if (depth < 2) return [];
-  if (depth === 2) {
-    if (container === 'entityTypes') return [...SCHEMA_ENTITY_KEYS];
-    if (container === 'actions') return [...SCHEMA_ACTION_KEYS];
-    if (container === 'commonTypes') return [...SCHEMA_TYPE_KEYS];
-    return [];
-  }
-
-  const last = path[path.length - 1];
-  const previous = path[path.length - 2];
-
-  if (container === 'entityTypes' && last === 'shape') return [...SCHEMA_SHAPE_KEYS];
-  if (container === 'actions' && last === 'appliesTo') return [...SCHEMA_APPLIES_TO_KEYS];
-  if (isActionMemberOfPath(path)) return ['type', 'id'];
-  if (last === 'shape' || last === 'context') return [...SCHEMA_SHAPE_KEYS];
-  if (previous === 'attributes') return [...SCHEMA_ATTRIBUTE_TYPE_KEYS];
-  if (last === 'element' || last === 'tags') return [...SCHEMA_TYPE_KEYS];
-  return [];
-}
-
-function schemaValueCandidates(
-  context: JsonCompletionContext,
-  schemaModel: CedarSchemaModel | null,
-  text: string,
-  names = collectSchemaNames(text),
-): string[] {
-  const { path, key } = context;
-  const namespace = schemaNamespaceFromPath(names, path);
-  if (key === 'type' && path.length >= 3) {
-    if (isActionMemberOfPath(path)) return schemaActionTypeValues(names, namespace);
-    return [...JSON_SCHEMA_TYPE_VALUES];
-  }
-  if (key === 'id' && isActionMemberOfPath(path)) {
-    return schemaActionIdValues(names, namespace, selectedMemberOfType(text, context));
-  }
-  const last = path[path.length - 1];
-  if (
-    key === 'principalTypes' ||
-    key === 'resourceTypes' ||
-    key === 'memberOfTypes' ||
-    last === 'principalTypes' ||
-    last === 'resourceTypes' ||
-    last === 'memberOfTypes'
-  ) {
-    const inferred = schemaEntityTypeValues(names, namespace);
-    if (inferred.length > 0) return inferred;
-    return schemaModel ? schemaModel.entityTypes.map((entity) => entity.name) : [];
-  }
-  return [];
-}
-
-function valueItems(
-  values: string[],
+/**
+ * Key completion for entity/extension value objects: wrapper fields inside
+ * `__entity`/`__extn`, direct `type`/`id` or `fn`/`arg` fields, or the wrapper
+ * key itself when an object is opened for an entity/extension-typed value.
+ */
+function wrapperKeyItems(
+  resolution: SchemaJsonValueContext | null,
   context: JsonCompletionContext,
   range: languages.CompletionItem['range'],
   kinds: typeof languages.CompletionItemKind,
-  detail: string,
-): languages.CompletionItem[] {
-  return values.map((value, index) => ({
-    label: value,
-    kind: kinds.Value,
-    insertText: context.inString ? value : JSON.stringify(value),
-    filterText: value,
-    detail,
+): languages.CompletionItem[] | null {
+  if (!resolution) return null;
+  if (resolution.wrapper === 'entity') return structuralKeys(UID_KEYS, context, range, kinds);
+  if (resolution.wrapper === 'extension') {
+    return structuralKeys(EXTENSION_KEYS, context, range, kinds);
+  }
+  if (!resolution.expectsWrapper) return null;
+  const directKeys = resolution.expectsWrapper === 'entity' ? UID_KEYS : EXTENSION_KEYS;
+  const existing = new Set(context.existingKeys);
+  if (directKeys.some((key) => existing.has(key))) {
+    return structuralKeys(directKeys, context, range, kinds);
+  }
+  return structuralKeys(
+    [resolution.expectsWrapper === 'entity' ? '__entity' : '__extn'],
+    context,
     range,
-    sortText: `3_${index.toString().padStart(3, '0')}`,
-  }));
+    kinds,
+  );
 }
 
-function contextModeAttributes(
-  schemaModel: CedarSchemaModel | null,
-  mode: Extract<CedarJsonEditorMode, { type: 'context' }>,
-): SchemaAttributeInfo[] {
-  if (!schemaModel) return [];
-  const action = findAction(schemaModel, mode.action.actionType, mode.action.id);
-  return getContextAttributes(schemaModel, action ? [action] : []);
+/**
+ * Shared key fallback for entity `attrs`/`tags` and context containers: offer
+ * wrapper keys inside an entity/extension value, otherwise the resolved record
+ * attributes. Returns null when neither applies so callers can emit `[]`.
+ */
+function resolutionKeyItems(
+  resolution: SchemaJsonValueContext | null,
+  context: JsonCompletionContext,
+  range: languages.CompletionItem['range'],
+  kinds: typeof languages.CompletionItemKind,
+): languages.CompletionItem[] | null {
+  const wrapperKeys = wrapperKeyItems(resolution, context, range, kinds);
+  if (wrapperKeys) return wrapperKeys;
+  return resolution?.attributes
+    ? attributeKeys(resolution.attributes, context, range, kinds)
+    : null;
 }
 
-function isTagValueObjectPath(path: string[]): boolean {
-  if (path.length === 3 && path[1] === 'tags') return true;
-  return path.length === 4 && path[1] === 'tags' && path[3] === '__entity';
-}
-
-function tagValueType(
+function schemaJsonValueItems(
+  resolution: SchemaJsonValueContext | null,
   context: JsonCompletionContext,
   schemaModel: CedarSchemaModel | null,
   text: string,
-) {
-  if (!schemaModel || context.path[1] !== 'tags') return undefined;
-  const entityType = currentEntityType(text, context);
-  const entity = entityType ? findEntityType(schemaModel, entityType) : undefined;
-  return resolveTypeInfo(entity?.tagsType);
+  range: languages.CompletionItem['range'],
+  kinds: typeof languages.CompletionItemKind,
+): languages.CompletionItem[] | null {
+  if (!resolution) return null;
+  const key = context.key;
+  const wrapper = resolution.wrapper ?? resolution.direct;
+
+  if (wrapper === 'entity') {
+    const target = entityTypeName(resolution.typeInfo);
+    if (key === 'type') {
+      const values = target
+        ? [target]
+        : (schemaModel?.entityTypes.map((entity) => entity.name) ?? []);
+      return valueItems(values, context, range, kinds, 'entity type');
+    }
+    if (key === 'id') {
+      const typeName = target ?? selectedSiblingType(text, context);
+      const entity = typeName && schemaModel ? findExactEntity(schemaModel, typeName) : undefined;
+      return enumValueItems(entity, context, range, kinds);
+    }
+    return [];
+  }
+
+  if (wrapper === 'extension') {
+    if (key !== 'fn') return [];
+    const fn = extensionFunctionForType(extensionTypeName(resolution.typeInfo));
+    return valueItems(
+      fn ? [fn] : [...JSON_SCHEMA_EXTENSION_FUNCTIONS],
+      context,
+      range,
+      kinds,
+      'extension function',
+    );
+  }
+
+  if (!resolution.expectsWrapper) return null;
+  if (context.inString) return [];
+  const expected = resolution.expectedType ?? resolution.typeInfo;
+  if (resolution.expectsWrapper === 'entity') {
+    const target = entityTypeName(expected) ?? '';
+    return [
+      {
+        label: '__entity',
+        kind: kinds.Value,
+        insertText: `{"__entity": {"type": ${JSON.stringify(target)}, "id": ""}}`,
+        filterText: '__entity',
+        detail: 'entity value',
+        range,
+        sortText: '3_000',
+      },
+    ];
+  }
+  const fn = extensionFunctionForType(extensionTypeName(expected)) ?? '';
+  return [
+    {
+      label: '__extn',
+      kind: kinds.Value,
+      insertText: `{"__extn": {"fn": ${JSON.stringify(fn)}, "arg": ""}}`,
+      filterText: '__extn',
+      detail: 'extension value',
+      range,
+      sortText: '3_000',
+    },
+  ];
 }
 
 function entityModeItems(
@@ -248,6 +231,7 @@ function entityModeItems(
   range: languages.CompletionItem['range'],
   kinds: typeof languages.CompletionItemKind,
 ): languages.CompletionItem[] {
+  const entityMode = { type: 'entities' as const };
   if (context.kind === 'value') {
     const tagsType = tagValueType(context, schemaModel, text);
     if (tagsType && isTagValueObjectPath(context.path)) {
@@ -255,61 +239,83 @@ function entityModeItems(
         return valueItems([tagsType.name], context, range, kinds, 'entity type');
       }
       if (context.key === 'id' && tagsType.kind === 'entity' && schemaModel) {
-        const entity = schemaModel.entityTypes.find(
-          (candidate) => candidate.name === tagsType.name,
-        );
-        return entity?.enumValues
-          ? valueItems(entity.enumValues, context, range, kinds, `enum value for ${entity.name}`)
-          : [];
+        return enumValueItems(findExactEntity(schemaModel, tagsType.name), context, range, kinds);
       }
     }
-    if (context.key === 'id' && context.path.length === 2 && context.path[1] === 'uid') {
-      const entityType = currentEntityType(text, context);
-      const entity =
-        entityType && schemaModel
-          ? schemaModel.entityTypes.find((candidate) => candidate.name === entityType)
-          : undefined;
-      return entity?.enumValues
-        ? valueItems(entity.enumValues, context, range, kinds, `enum value for ${entity.name}`)
-        : [];
+    if (isParentUidPath(context.path)) {
+      if (context.key === 'type') {
+        return valueItems(
+          parentEntityTypeValues(schemaModel, text, context),
+          context,
+          range,
+          kinds,
+          'parent entity type',
+        );
+      }
+      if (context.key === 'id' && schemaModel) {
+        const parentType = selectedSiblingType(text, context);
+        const allowed = currentAncestorTypes(schemaModel, text, context);
+        if (allowed !== null && parentType && !allowed.includes(parentType)) return [];
+        const entity = parentType ? findExactEntity(schemaModel, parentType) : undefined;
+        return enumValueItems(entity, context, range, kinds);
+      }
+      return [];
     }
-    if (context.key !== 'type' || !isUidObjectPath(context.path)) return [];
-    const entityTypes = schemaModel ? schemaModel.entityTypes.map((entity) => entity.name) : [];
-    return valueItems(entityTypes, context, range, kinds, 'entity type');
+    if (isTopLevelUidPath(context.path)) {
+      if (context.key === 'type') {
+        const entityTypes = schemaModel ? schemaModel.entityTypes.map((entity) => entity.name) : [];
+        return valueItems(entityTypes, context, range, kinds, 'entity type');
+      }
+      if (context.key === 'id' && schemaModel) {
+        const entityType = currentEntityType(text, context);
+        const entity = entityType ? findExactEntity(schemaModel, entityType) : undefined;
+        return enumValueItems(entity, context, range, kinds);
+      }
+      return [];
+    }
+    const resolution = resolveJsonModeValueContext({
+      mode: entityMode,
+      context,
+      schemaModel,
+      text,
+    });
+    return schemaJsonValueItems(resolution, context, schemaModel, text, range, kinds) ?? [];
   }
   if (context.kind !== 'key') return [];
 
   if (context.path.length === 1) {
-    return structuralKeys(ENTITY_OBJECT_KEYS, context, range, kinds);
+    let keys: readonly string[] = ENTITY_OBJECT_KEYS;
+    if (schemaModel) {
+      const entityType = currentEntityType(text, context);
+      const entity = entityType ? findExactEntity(schemaModel, entityType) : undefined;
+      if (entity && !entity.tags) keys = keys.filter((key) => key !== 'tags');
+    }
+    return structuralKeys(keys, context, range, kinds);
   }
-  if (isUidObjectPath(context.path)) {
+  if (isTopLevelUidPath(context.path) || isParentUidPath(context.path)) {
     return structuralKeys(UID_KEYS, context, range, kinds);
   }
   if (context.path.length >= 2 && context.path[1] === 'attrs') {
-    const entityType = currentEntityType(text, context);
-    const entity = entityType && schemaModel ? findEntityType(schemaModel, entityType) : undefined;
-    const topLevel = entity
-      ? entity.attributes
-      : schemaModel
-        ? getAllEntityAttributes(schemaModel)
-        : null;
-    if (topLevel) {
-      const nestedPath = context.path.slice(2);
-      const attributes =
-        nestedPath.length === 0 ? topLevel : findNestedAttributes(topLevel, nestedPath);
-      if (attributes) return attributeKeys(attributes, context, range, kinds);
-    }
+    const resolution = resolveJsonModeValueContext({
+      mode: entityMode,
+      context,
+      schemaModel,
+      text,
+    });
+    return resolutionKeyItems(resolution, context, range, kinds) ?? [];
   }
   if (context.path.length >= 3 && context.path[1] === 'tags') {
     const tagsType = tagValueType(context, schemaModel, text);
     if (tagsType?.kind === 'entity' && isTagValueObjectPath(context.path)) {
       return structuralKeys(UID_KEYS, context, range, kinds);
     }
-    const record = recordAttributes(tagsType);
-    if (record) {
-      const attributes = findNestedAttributes(record, context.path.slice(3));
-      if (attributes) return attributeKeys(attributes, context, range, kinds);
-    }
+    const resolution = resolveJsonModeValueContext({
+      mode: entityMode,
+      context,
+      schemaModel,
+      text,
+    });
+    return resolutionKeyItems(resolution, context, range, kinds) ?? [];
   }
   return [];
 }
@@ -318,28 +324,29 @@ function schemaModeItems(
   context: JsonCompletionContext,
   schemaModel: CedarSchemaModel | null,
   text: string,
+  offset: number,
   range: languages.CompletionItem['range'],
   kinds: typeof languages.CompletionItemKind,
 ): languages.CompletionItem[] {
-  const names = collectSchemaNames(text);
   if (context.kind === 'key') {
-    return structuralKeys(
-      schemaKeyCandidates(context.path, names.rootSchema),
-      context,
-      range,
-      kinds,
-    );
+    return structuralKeys(schemaKeyCandidates(context, text), context, range, kinds);
   }
-  if (context.kind === 'value') {
-    return valueItems(
-      schemaValueCandidates(context, schemaModel, text, names),
-      context,
-      range,
-      kinds,
-      'schema value',
-    );
+  if (context.kind !== 'value') return [];
+  // Boolean values (`required`/`external`) are inserted unquoted and need no
+  // schema names, so answer before building the name index.
+  if (isBooleanSchemaValueContext(context)) {
+    return booleanItems(context, text, offset, range, kinds);
   }
-  return [];
+  // Name extraction/classification and model merging are only needed for
+  // type/name values; key and boolean suggestions depend on path/context alone.
+  const names = mergeSchemaNamesWithModel(collectSchemaNames(text, context.document), schemaModel);
+  return valueItems(
+    schemaValueCandidates(context, text, names),
+    context,
+    range,
+    kinds,
+    'schema value',
+  );
 }
 
 /**
@@ -358,19 +365,32 @@ export function buildJsonCompletions(options: {
   if (mode.type === 'json') return [];
   const context = getJsonCompletionContext(text, offset);
   if (context.kind === 'none') return [];
+  const effectiveRange = completionRangeForContext(context, text, offset, range);
+  // Boolean values already replace the whole literal with an unquoted token;
+  // every other in-string item is finalized as a closed JSON string literal.
+  const finish = (items: languages.CompletionItem[], isBoolean = false) =>
+    isBoolean ? items : finalizeCompletionItems(items, context, text, offset, effectiveRange);
 
   switch (mode.type) {
     case 'context': {
-      if (context.kind !== 'key') return [];
-      const topLevel = contextModeAttributes(schemaModel, mode);
-      const attributes =
-        context.path.length === 0 ? topLevel : findNestedAttributes(topLevel, context.path);
-      return attributes ? attributeKeys(attributes, context, range, kinds) : [];
+      const resolution = resolveJsonModeValueContext({ mode, context, schemaModel, text });
+      if (context.kind === 'value') {
+        return finish(
+          schemaJsonValueItems(resolution, context, schemaModel, text, effectiveRange, kinds) ?? [],
+        );
+      }
+      if (context.kind === 'key') {
+        return finish(resolutionKeyItems(resolution, context, effectiveRange, kinds) ?? []);
+      }
+      return [];
     }
     case 'entities':
-      return entityModeItems(context, schemaModel, text, range, kinds);
+      return finish(entityModeItems(context, schemaModel, text, effectiveRange, kinds));
     case 'schema':
-      return schemaModeItems(context, schemaModel, text, range, kinds);
+      return finish(
+        schemaModeItems(context, schemaModel, text, offset, effectiveRange, kinds),
+        context.kind === 'value' && isBooleanSchemaValueContext(context),
+      );
   }
 }
 

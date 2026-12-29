@@ -1,8 +1,10 @@
+import { DESCRIBE_NO_RESULT_ERROR, describeFailureMessage } from '../core/describe-errors.js';
 import { schemaInputKey } from '../languages/schema-model.js';
 import type {
   CedarEditorDiagnostic,
   CedarJsonEditorMode,
   CedarSchemaCompletenessResult,
+  CedarSchemaLinkIssue,
   CedarSchemaLinkResult,
   SchemaInput,
 } from '../types.js';
@@ -23,14 +25,29 @@ import type {
 } from './cedar.protocol.js';
 import { type PendingWorkerRequest, sendWorkerRequest } from './worker-request.js';
 
+export { DESCRIBE_NO_RESULT_ERROR, GENERIC_DESCRIBE_FAILURE } from '../core/describe-errors.js';
 export type { CedarServiceSnapshot, CedarWorkerServiceOptions } from './cedar.protocol.js';
 
 type InitState = 'idle' | 'initializing' | 'ready' | 'failed';
 type ReadyWaiter = (ready: boolean) => void;
 
 const DEFAULT_INIT_TIMEOUT_MS = 10_000;
+/** Default per-request timeout applied when the caller omits `requestTimeoutMs`. */
 const DEFAULT_REQUEST_TIMEOUT_MS = 10_000;
 const REQUEST_TIMEOUT_RESET_THRESHOLD = 2;
+
+/**
+ * Fail-open link/completeness result for a response that reported an error.
+ * Typed as the minimal failure shape both `CedarSchemaLinkResult` and
+ * `CedarSchemaCompletenessResult` accept, so each call site is checked against
+ * its own result type instead of a structurally assignable subset.
+ */
+function responseFailure(
+  error: string,
+  issues?: CedarSchemaLinkIssue[],
+): { success: false; errors: string[]; issues?: CedarSchemaLinkIssue[] } {
+  return { success: false, errors: [error], ...(issues ? { issues } : {}) };
+}
 
 /**
  * Owns the single shared Cedar worker/WASM instance used by a provider.
@@ -46,7 +63,8 @@ const REQUEST_TIMEOUT_RESET_THRESHOLD = 2;
 export class CedarWorkerService {
   private readonly workerFactory: () => Worker;
   private readonly initTimeoutMs: number;
-  private readonly requestTimeoutMs: number;
+  /** Per-request timeout in milliseconds (0 disables the request timeout). */
+  readonly requestTimeoutMs: number;
   private readonly onWorkerRestart?: () => void;
 
   private worker: Worker | null = null;
@@ -54,10 +72,12 @@ export class CedarWorkerService {
   private initTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly readyWaiters = new Set<ReadyWaiter>();
   private readonly pending = new Map<number, PendingWorkerRequest>();
-  private readonly schemaCache = new Map<string, Promise<Record<string, unknown> | null>>();
+  private readonly schemaCache = new Map<string, Promise<Record<string, unknown>>>();
   private readonly listeners = new Set<(snapshot: CedarServiceSnapshot) => void>();
   private nextId = 0;
   private consecutiveRequestTimeouts = 0;
+  private requestTransportFailures = 0;
+  private requestTimeoutFailures = 0;
   private disposed = false;
 
   private isReady = false;
@@ -70,6 +90,31 @@ export class CedarWorkerService {
     this.initTimeoutMs = options.initTimeoutMs ?? DEFAULT_INIT_TIMEOUT_MS;
     this.requestTimeoutMs = Math.max(0, options.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS);
     this.onWorkerRestart = options.onWorkerRestart;
+  }
+
+  /**
+   * Count of post-init request transport failures (a `postMessage` throw or an
+   * unreadable response) since the current worker became ready. Fail-closed
+   * callers compare this around a request so a fail-open fallback from a
+   * request that never ran is not mistaken for a clean empty result. The worker
+   * stays ready so a later request can recover; `retry()` restarts it, and the
+   * replacement's init handshake resets the count so later retries on that
+   * healthy worker are no-ops again.
+   */
+  get requestTransportFailureCount(): number {
+    return this.requestTransportFailures;
+  }
+
+  /**
+   * Monotonic count of post-init request timeouts since the service was
+   * created. Unlike the transport counter it is never reset by a worker
+   * restart: a timed-out request can itself trigger the restart, and
+   * fail-closed callers compare this count around a request so the timeout is
+   * still detected if the replacement worker becomes ready before the caller
+   * observes the result.
+   */
+  get requestTimeoutFailureCount(): number {
+    return this.requestTimeoutFailures;
   }
 
   /** Stable snapshot for React's useSyncExternalStore. */
@@ -144,13 +189,7 @@ export class CedarWorkerService {
     if (!response) {
       return { success: false, errors: ['Cedar worker did not return a link result'] };
     }
-    if (response.error) {
-      return {
-        success: false,
-        errors: [response.error],
-        ...(response.issues ? { issues: response.issues } : {}),
-      };
-    }
+    if (response.error) return responseFailure(response.error, response.issues);
     return {
       success: true,
       schema: response.schema,
@@ -174,13 +213,7 @@ export class CedarWorkerService {
     if (!response) {
       return { success: false, errors: ['Cedar worker did not return a completeness result'] };
     }
-    if (response.error) {
-      return {
-        success: false,
-        errors: [response.error],
-        ...(response.issues ? { issues: response.issues } : {}),
-      };
-    }
+    if (response.error) return responseFailure(response.error, response.issues);
     return {
       success: true,
       complete: response.complete,
@@ -221,7 +254,22 @@ export class CedarWorkerService {
     schema: SchemaInput,
     linkedSchemas?: SchemaInput[],
   ): Promise<Record<string, unknown> | null> {
-    if (this.disposed) return null;
+    return this.describeSchemaStrict(schema, linkedSchemas).catch(() => null);
+  }
+
+  /**
+   * Variant of `describeSchema` that throws instead of returning null, so
+   * callers (the schema registry) can classify failures without a caller-side
+   * clock: a missing response (timeout or unavailable worker) throws
+   * `DESCRIBE_NO_RESULT_ERROR`, while a responded failure throws the worker's
+   * error. Pending requests and successes are shared/cached by schema content;
+   * failures are not cached, so the next call retries the worker.
+   */
+  async describeSchemaStrict(
+    schema: SchemaInput,
+    linkedSchemas?: SchemaInput[],
+  ): Promise<Record<string, unknown>> {
+    if (this.disposed) throw new Error(DESCRIBE_NO_RESULT_ERROR);
     const key =
       linkedSchemas && linkedSchemas.length > 0
         ? JSON.stringify([schema, ...linkedSchemas])
@@ -233,7 +281,7 @@ export class CedarWorkerService {
       return cached;
     }
 
-    const promise = this.request<DescribeSchemaResponse, Record<string, unknown> | null>(
+    const promise = this.request<DescribeSchemaResponse, DescribeSchemaResponse | null>(
       (id) => ({
         type: 'describe-schema',
         id,
@@ -241,11 +289,15 @@ export class CedarWorkerService {
         ...(linkedSchemas && linkedSchemas.length > 0 ? { linkedSchemas } : {}),
       }),
       'describe-schema-response',
-      (response) => response.schema ?? null,
+      (response) => response,
       null,
-    ).then((json) => {
-      if (!json) this.schemaCache.delete(key);
-      return json;
+    ).then((response) => {
+      if (response?.schema) return response.schema;
+      // Only evict this failed attempt. The entry may already have been evicted
+      // by the 8-entry LRU and replaced by a newer in-flight promise for the
+      // same key; deleting it here would drop that newer promise from the cache.
+      if (this.schemaCache.get(key) === promise) this.schemaCache.delete(key);
+      throw new Error(describeFailureMessage(response, this.getSnapshot().isReady));
     });
     this.schemaCache.set(key, promise);
     while (this.schemaCache.size > 8) {
@@ -260,33 +312,31 @@ export class CedarWorkerService {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
-    this.consecutiveRequestTimeouts = 0;
-    this.clearInitTimer();
-    this.failOpen();
-    const worker = this.worker;
-    this.worker = null;
-    this.initState = 'failed';
-    this.isReady = false;
-    this.error = null;
-    this.cedarVersion = '';
-    this.notify();
-    if (worker) {
-      this.detachHandlers(worker);
-      worker.terminate();
-    }
+    this.teardown('failed');
     this.listeners.clear();
     this.schemaCache.clear();
   }
 
   /**
    * Retries a failed/new worker without remounting the provider. If the worker
-   * is already ready this is a no-op; otherwise the previous worker (if any) is
-   * terminated, failed requests fail open, and a fresh worker is initialized.
+   * is already ready and has had no request transport failure since it became
+   * ready this is a no-op; otherwise the previous worker (if any) is terminated,
+   * failed requests fail open, `onWorkerRestart` is notified when a worker was
+   * actually replaced, and a fresh worker is initialized.
    */
   async retry(): Promise<boolean> {
     if (this.disposed) return false;
-    if (this.initState === 'ready' && this.worker) return true;
-    this.reset();
+    if (this.initState === 'ready' && this.worker && !this.requestTransportFailures) return true;
+    return this.restartWorker();
+  }
+
+  /**
+   * Terminates the current worker (if any), starts a fresh one, and notifies
+   * `onWorkerRestart` only when an existing worker was actually replaced.
+   */
+  private restartWorker(replaced = this.worker !== null): Promise<boolean> {
+    this.teardown('idle');
+    if (replaced) this.onWorkerRestart?.();
     return this.connect();
   }
 
@@ -310,6 +360,7 @@ export class CedarWorkerService {
         select,
         fallback,
         onTimeout: () => this.handleRequestTimeout(),
+        onTransportFailure: () => void (this.requestTransportFailures += 1),
       });
     });
   }
@@ -320,14 +371,13 @@ export class CedarWorkerService {
    * worker instead of making every caller wait through its own timeout.
    */
   private handleRequestTimeout(): void {
+    this.requestTimeoutFailures += 1;
     this.consecutiveRequestTimeouts += 1;
     if (this.consecutiveRequestTimeouts < REQUEST_TIMEOUT_RESET_THRESHOLD) return;
     this.consecutiveRequestTimeouts = 0;
     if (this.disposed || !this.worker) return;
     console.warn('[cedar-monaco-editor] Repeated worker request timeouts; restarting the worker.');
-    this.reset();
-    void this.connect();
-    this.onWorkerRestart?.();
+    void this.restartWorker();
   }
 
   private startWorker(): void {
@@ -372,12 +422,14 @@ export class CedarWorkerService {
     }
   }
 
-  private reset(): void {
+  /** Resets worker/readiness state for `dispose` (`failed`) and `reset` (`idle`). */
+  private teardown(initState: InitState): void {
     this.clearInitTimer();
-    this.failOpen();
+    this.flushReadyWaiters(false);
+    this.flushPendingFailOpen();
     const worker = this.worker;
     this.worker = null;
-    this.initState = 'idle';
+    this.initState = initState;
     this.consecutiveRequestTimeouts = 0;
     this.isReady = false;
     this.error = null;
@@ -398,6 +450,7 @@ export class CedarWorkerService {
         this.isReady = true;
         this.error = null;
         this.cedarVersion = response.version ?? '';
+        this.requestTransportFailures = 0;
         this.flushReadyWaiters(true);
         this.notify();
         return;
@@ -433,11 +486,6 @@ export class CedarWorkerService {
     const waiters = Array.from(this.readyWaiters);
     this.readyWaiters.clear();
     for (const resolve of waiters) resolve(ready);
-  }
-
-  private failOpen(): void {
-    this.flushReadyWaiters(false);
-    this.flushPendingFailOpen();
   }
 
   private flushPendingFailOpen(): void {

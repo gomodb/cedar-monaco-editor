@@ -17,6 +17,8 @@ import {
   tokenAtOffset,
   walkNodes,
 } from '../core/cedar/index.js';
+import { decodeCedarStringContent, quoteCedarString } from '../core/cedar/strings.js';
+import { unescapeCedarString } from '../core/schema-diagnostics.js';
 
 function nodesOf(doc: CedarDocument, kind: string): CedarNode[] {
   return findAllNodes(doc.root, kind);
@@ -109,6 +111,111 @@ describe('Cedar CST lexer', () => {
     const number = tokens.find((token) => token.kind === 'number');
     expect(number).toMatchObject({ text: '1.5e2', value: '1.5e2' });
     expect(tokens.find((token) => token.text === '$')).toBeUndefined();
+  });
+
+  it('shares one Cedar string decoder between the lexer and unescapeCedarString', () => {
+    const cases: Array<[literal: string, expected: string]> = [
+      [String.raw`"a\nb\tc\rd\be\ff\0g"`, 'a\nb\tc\rd\be\ff\0g'],
+      [String.raw`"\\\"\'\/"`, '\\"\'/'],
+      [String.raw`"a\x62c"`, 'abc'],
+      [String.raw`"a\x41b"`, 'aAb'],
+      [String.raw`"a\u{62}c"`, 'abc'],
+      [String.raw`"a\u{000041}b"`, 'aAb'],
+      [String.raw`"a\u0041b"`, 'aAb'],
+      [String.raw`"a\u{1F600}b"`, 'a😀b'],
+      [String.raw`"don\'t"`, "don't"],
+      [String.raw`"a\0b"`, 'a\0b'],
+      // Malformed escapes keep the escape letter and the remaining characters
+      // literal; trailing/truncated forms follow the same best-effort rule.
+      [String.raw`"a\xZZc"`, 'axZZc'],
+      [String.raw`"a\x4"`, 'ax4'],
+      [String.raw`"a\u{}c"`, 'au{}c'],
+      [String.raw`"a\u{ZZ}c"`, 'au{ZZ}c'],
+      // Braced form allows 1–6 hex digits; 7+ digits are malformed and keep
+      // the best-effort `u{...}` fallback instead of decoding a prefix.
+      [String.raw`"a\u{0000041}b"`, 'au{0000041}b'],
+      [String.raw`"a\u{00000041}b"`, 'au{00000041}b'],
+      [String.raw`"a\u{110000}c"`, 'au{110000}c'],
+      [String.raw`"a\uZZZZc"`, 'auZZZZc'],
+      [String.raw`"a\u12c"`, 'au12c'],
+      [String.raw`"a\qb"`, 'aqb'],
+      // Escaped quotes and escaped newlines stay inside the literal.
+      [String.raw`"a\"b"`, 'a"b'],
+      ['"a\\\nb"', 'a\nb'],
+    ];
+    for (const [literal, expected] of cases) {
+      const raw = literal.slice(1, -1);
+      expect(decodeCedarStringContent(raw)).toBe(expected);
+      expect(unescapeCedarString(raw)).toBe(expected);
+      expect(lexCedar(literal)[0]).toMatchObject({
+        kind: 'string',
+        text: literal,
+        value: expected,
+      });
+    }
+
+    // A trailing backslash at EOF is literal content and keeps the literal
+    // unterminated, for both the lexer and the shared decoder.
+    expect(decodeCedarStringContent('abc\\')).toBe('abc\\');
+    expect(unescapeCedarString('abc\\')).toBe('abc\\');
+    expect(lexCedar('"abc\\')[0]).toMatchObject({
+      kind: 'string',
+      text: '"abc\\',
+      value: 'abc\\',
+      unterminated: true,
+    });
+  });
+
+  it('quotes Cedar string literals canonically from the core strings module', () => {
+    expect(quoteCedarString('read')).toBe('"read"');
+    expect(quoteCedarString('a"b')).toBe(String.raw`"a\"b"`);
+    expect(quoteCedarString('line\nbreak')).toBe(String.raw`"line\nbreak"`);
+    expect(quoteCedarString('tab\there')).toBe(String.raw`"tab\there"`);
+    expect(quoteCedarString('back\\slash')).toBe(String.raw`"back\\slash"`);
+    expect(quoteCedarString("don't")).toBe('"don\'t"');
+    expect(quoteCedarString('')).toBe('""');
+
+    // Quoting and the shared decoder round-trip; the literal lexes to the same
+    // value the encoder was given.
+    for (const value of ['read', 'g g', 'a"b', 'line\nbreak', 'back\\slash', '😀', "don't"]) {
+      const literal = quoteCedarString(value);
+      expect(literal.startsWith('"') && literal.endsWith('"')).toBe(true);
+      expect(decodeCedarStringContent(literal.slice(1, -1))).toBe(value);
+      expect(lexCedar(literal)[0]).toMatchObject({ kind: 'string', text: literal, value });
+    }
+  });
+
+  it('uses Cedar braced escapes for control characters instead of JSON \\uXXXX', () => {
+    expect(quoteCedarString('a\u0000b')).toBe(String.raw`"a\u{0}b"`);
+    expect(quoteCedarString('a\u0001b')).toBe(String.raw`"a\u{1}b"`);
+    expect(quoteCedarString('a\u000bb')).toBe(String.raw`"a\u{b}b"`);
+    expect(quoteCedarString('a\u001fb')).toBe(String.raw`"a\u{1f}b"`);
+
+    // JSON's short escapes stay as-is rather than becoming braced escapes.
+    expect(quoteCedarString('\b\f\n\r\t')).toBe(String.raw`"\b\f\n\r\t"`);
+    // A literal backslash + `u...` is not a Unicode escape and stays escaped.
+    expect(quoteCedarString('\\u0001')).toBe(String.raw`"\\u0001"`);
+    // Valid astral characters stay verbatim. Cedar strings are UTF-8, so
+    // unpaired surrogates (which have no UTF-8 form and are rejected by
+    // cedar-wasm) use a deterministic braced escape rather than JSON's
+    // non-braced `\uXXXX`.
+    expect(quoteCedarString('😀')).toBe('"😀"');
+    expect(quoteCedarString('a\ud800b')).toBe(String.raw`"a\u{d800}b"`);
+    expect(quoteCedarString('\udfff')).toBe(String.raw`"\u{dfff}"`);
+
+    for (const value of [
+      'a\u0000b',
+      'a\u0001b',
+      'a\u000bb',
+      'a\u001fb',
+      '\b\f\n\r\t',
+      '\\u0001',
+      'a\ud800b',
+    ]) {
+      const literal = quoteCedarString(value);
+      expect(decodeCedarStringContent(literal.slice(1, -1))).toBe(value);
+      expect(lexCedar(literal)[0]).toMatchObject({ kind: 'string', text: literal, value });
+    }
   });
 
   it('marks unknown characters and unterminated literals without throwing', () => {
@@ -1440,6 +1547,62 @@ namespace Other::Nested {
     ]);
     expect(nodesOf(bareIds, 'appliesTo')).toEqual([]);
     expectWellFormed(bareIds);
+  });
+
+  it('parses bare action references (identifiers and quoted names) without false errors', () => {
+    const text =
+      'namespace App { action "g", "g g"; action "r" in [g, "g g", App::Action::"g", B::Action::"w"]; }';
+    const doc = parseSchema(text);
+    expect(doc.errors).toEqual([]);
+    expectWellFormed(doc);
+
+    const memberOf = nodesOf(doc, 'memberOf')[0]!;
+    expect(memberOf.attrs).toEqual({ target: 'action' });
+    expect(memberOf.children.map((child) => child.kind)).toEqual([
+      'actionRef',
+      'actionRef',
+      'actionRef',
+      'actionRef',
+    ]);
+    // Bare refs record the resolved-current-namespace guess plus the written
+    // `name`; typed refs keep their previous `actionType`/`writtenType`/`id`.
+    expect(memberOf.children.map((child) => child.attrs)).toEqual([
+      { actionType: 'App::Action', writtenType: 'Action', id: 'g', name: 'g' },
+      { actionType: 'App::Action', writtenType: 'Action', id: 'g g', name: 'g g' },
+      { actionType: 'App::Action', writtenType: 'App::Action', id: 'g' },
+      { actionType: 'B::Action', writtenType: 'B::Action', id: 'w' },
+    ]);
+    expect(memberOf.children[0]!.children).toEqual([]);
+    expect(memberOf.children[1]!.children.map((child) => child.kind)).toEqual(['string']);
+    expect(memberOf.children[1]!.children[0]!.attrs?.value).toBe('g g');
+    const quotedRefStart = text.indexOf('"g g"', text.indexOf('"g g"') + 1);
+    expect(memberOf.children[1]!.span).toEqual({
+      start: quotedRefStart,
+      end: quotedRefStart + '"g g"'.length,
+    });
+    expect(memberOf.children[2]!.span).toEqual(spanOf(text, 'App::Action::"g"'));
+    expect(memberOf.children[3]!.span).toEqual(spanOf(text, 'B::Action::"w"'));
+
+    // Bare refs in the root namespace resolve to root `Action`.
+    const root = parseSchema('action "read"; action "r" in [read, "read"]; action "s" in read;');
+    expect(root.errors).toEqual([]);
+    expectWellFormed(root);
+    expect(nodesOf(root, 'actionRef').map((node) => node.attrs)).toEqual([
+      { actionType: 'Action', writtenType: 'Action', id: 'read', name: 'read' },
+      { actionType: 'Action', writtenType: 'Action', id: 'read', name: 'read' },
+      { actionType: 'Action', writtenType: 'Action', id: 'read', name: 'read' },
+    ]);
+
+    // The quoted form is a complete `Name` reference, not a missing type prefix.
+    const quotedOnly = parseSchema('namespace App { action "read"; action "w" in ["read"]; }');
+    expect(quotedOnly.errors).toEqual([]);
+    expect(nodesOf(quotedOnly, 'actionRef')[0]!.attrs).toEqual({
+      actionType: 'App::Action',
+      writtenType: 'Action',
+      id: 'read',
+      name: 'read',
+    });
+    expectWellFormed(quotedOnly);
   });
 
   it('supports Cedar keyword names for entities, attributes, and type references', () => {

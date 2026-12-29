@@ -1,3 +1,4 @@
+import { decodeCedarStringContent } from './strings.js';
 import type { CedarParseIssue, CedarToken, CedarTokenKind } from './types.js';
 
 const TWO_CHAR_PUNCT = new Set(['::', '==', '!=', '<=', '>=', '&&', '||']);
@@ -22,21 +23,6 @@ const ONE_CHAR_PUNCT = new Set([
   '!',
   '?',
 ]);
-
-const ESCAPES: Record<string, string> = {
-  n: '\n',
-  r: '\r',
-  t: '\t',
-  b: '\b',
-  f: '\f',
-  '0': '\0',
-  '\\': '\\',
-  '"': '"',
-  "'": "'",
-  '/': '/',
-};
-
-const HEX_DIGITS = /^[0-9a-fA-F]+$/;
 
 export interface CedarLexResult {
   tokens: CedarToken[];
@@ -65,10 +51,14 @@ interface ScannedString {
   unterminated: boolean;
 }
 
-/** Scans a double-quoted string starting at `start`, tolerating EOF/newlines. */
+/**
+ * Scans a double-quoted string starting at `start`, tolerating EOF/newlines.
+ * Only the literal boundaries are found here; escape values are decoded by the
+ * shared `decodeCedarStringContent` so lexer token values and schema target
+ * matching agree on action ids (`\xHH`, `\u{...}`, `\uXXXX`, `\'`, `\0`, ...).
+ */
 function scanString(text: string, start: number): ScannedString {
   let index = start + 1;
-  let value = '';
   let terminated = false;
   while (index < text.length) {
     const char = text[index];
@@ -79,46 +69,20 @@ function scanString(text: string, start: number): ScannedString {
       break;
     }
     if (char === '\n' || char === '\r') break;
-    if (char !== '\\') {
-      value += char;
-      index += 1;
-      continue;
-    }
-    const escape = text[index + 1];
-    if (escape === undefined) {
-      // A trailing backslash at EOF: keep it and stop as unterminated.
-      value += '\\';
-      index += 1;
-      break;
-    }
-    if (escape === 'u') {
-      if (text[index + 2] === '{') {
-        const close = text.indexOf('}', index + 3);
-        const hex = close === -1 ? '' : text.slice(index + 3, close);
-        const codePoint = HEX_DIGITS.test(hex) ? Number.parseInt(hex, 16) : Number.NaN;
-        if (close !== -1 && Number.isFinite(codePoint) && codePoint <= 0x10ffff) {
-          value += String.fromCodePoint(codePoint);
-          index = close + 1;
-          continue;
-        }
-      } else {
-        const hex = text.slice(index + 2, index + 6);
-        if (hex.length === 4 && HEX_DIGITS.test(hex)) {
-          value += String.fromCharCode(Number.parseInt(hex, 16));
-          index += 6;
-          continue;
-        }
+    if (char === '\\') {
+      // A trailing backslash at EOF is kept as literal content; anything else
+      // (including an escaped quote or newline) belongs to the string body.
+      if (text[index + 1] === undefined) {
+        index += 1;
+        break;
       }
-      // Malformed unicode escape: keep the `u` and continue with the rest.
-      value += 'u';
       index += 2;
       continue;
     }
-    const decoded = ESCAPES[escape];
-    // Unknown escapes are kept without the backslash so decoded values stay usable.
-    value += decoded ?? escape;
-    index += 2;
+    index += 1;
   }
+  const contentEnd = terminated ? index - 1 : index;
+  const value = decodeCedarStringContent(text.slice(start + 1, contentEnd));
   const unterminated = !terminated;
   const token: CedarToken = {
     kind: 'string',

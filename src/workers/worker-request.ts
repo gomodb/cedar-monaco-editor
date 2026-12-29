@@ -17,6 +17,13 @@ export interface SendWorkerRequestOptions<Response extends CedarWorkerResponse, 
   fallback: Result;
   /** Called when the timeout fires, before the request settles with its fallback. */
   onTimeout?: () => void;
+  /**
+   * Called before settling with the fallback when the request could not be
+   * delivered (`postMessage` threw) or its response could not be read (`select`
+   * threw). Normal fail-open settlement still happens; the service uses this to
+   * surface transport failures to fail-closed callers.
+   */
+  onTransportFailure?: (error: unknown) => void;
 }
 
 /**
@@ -30,6 +37,16 @@ export function sendWorkerRequest<Response extends CedarWorkerResponse, Result>(
   const { pending, worker, id, responseType, timeoutMs, createMessage, select, fallback } = options;
   return new Promise<Result>((resolve) => {
     let timer: ReturnType<typeof setTimeout> | undefined;
+    const notifyTransportFailure = (error: unknown) => {
+      try {
+        options.onTransportFailure?.(error);
+      } catch (callbackError) {
+        console.error(
+          '[cedar-monaco-editor] Failed to handle worker transport failure:',
+          callbackError,
+        );
+      }
+    };
     const settle = (value: Result) => {
       if (timer !== undefined) {
         clearTimeout(timer);
@@ -44,6 +61,7 @@ export function sendWorkerRequest<Response extends CedarWorkerResponse, Result>(
           settle(select(message as Response));
         } catch (error) {
           console.error('[cedar-monaco-editor] Failed to read worker response:', error);
+          notifyTransportFailure(error);
           settle(fallback);
         }
       },
@@ -72,6 +90,7 @@ export function sendWorkerRequest<Response extends CedarWorkerResponse, Result>(
     } catch (error) {
       pending.delete(id);
       console.error('[cedar-monaco-editor] Failed to post worker request:', error);
+      notifyTransportFailure(error);
       settle(fallback);
     }
   });

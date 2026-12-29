@@ -22,6 +22,13 @@ const POLICY_KEYWORDS: Array<{ label: string; detail: string }> = [
   { label: 'false', detail: 'boolean literal' },
 ];
 
+/**
+ * Keyword operators that replace a partial operator fragment (`=`, `!=`, ...)
+ * when accepted. Imported by completion providers instead of re-declaring the
+ * subset; every member is also present in `POLICY_KEYWORDS`.
+ */
+export const POLICY_OPERATOR_KEYWORDS: ReadonlySet<string> = new Set(['is', 'in', 'has', 'like']);
+
 export function keywordItems(
   range: languages.CompletionItem['range'],
   kinds: typeof languages.CompletionItemKind,
@@ -34,6 +41,24 @@ export function keywordItems(
     range,
     sortText: `0_${index.toString().padStart(2, '0')}`,
   }));
+}
+
+/** Completion item for the single template slot allowed in a scope clause. */
+export function templateSlotItems(
+  slot: 'principal' | 'resource',
+  range: languages.CompletionItem['range'],
+  kinds: typeof languages.CompletionItemKind,
+): languages.CompletionItem[] {
+  return [
+    {
+      label: slot,
+      kind: kinds.Keyword,
+      insertText: slot,
+      detail: 'template slot',
+      range,
+      sortText: '0_00',
+    },
+  ];
 }
 
 export function extensionMethodItems(

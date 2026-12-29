@@ -1,5 +1,11 @@
+import { type CedarToken, isInsideStringOrComment, lexCedar } from '../core/cedar/index.js';
 import type { CedarEditorDiagnostic, MonacoApi } from '../types.js';
-import { type CedarQuickFix, registerVerifiedQuickFixProvider } from './quick-fix-shared.js';
+import {
+  buildAttributePathFixes,
+  buildOccurrenceFixes,
+  type CedarQuickFix,
+  registerVerifiedQuickFixProvider,
+} from './quick-fix-shared.js';
 
 export type { QuickFixTextEdit } from './quick-fix-shared.js';
 export { applyQuickFixEdits } from './quick-fix-shared.js';
@@ -34,6 +40,8 @@ const ORIGINAL_PATTERNS = [
   /unrecognized action `([^`]+)`/,
   /attribute `([^`]+)`/,
 ];
+const FUNCTION_PATTERN = /`([^`]+)` is not a valid function/;
+const METHOD_PATTERN = /`([^`]+)` is not a valid method/;
 
 function originalSymbol(message: string): string | undefined {
   for (const pattern of ORIGINAL_PATTERNS) {
@@ -43,37 +51,92 @@ function originalSymbol(message: string): string | undefined {
   return undefined;
 }
 
-function typoFix(text: string, diagnostic: CedarEditorDiagnostic): CedarQuickFix | null {
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function typoFixes(
+  text: string,
+  diagnostic: CedarEditorDiagnostic,
+  documentTokens: () => CedarToken[],
+): CedarQuickFix[] {
   const help = HELP_PATTERN.exec(diagnostic.message);
-  if (!help) return null;
+  if (!help) return [];
   const suggestion = help[1];
   const { start, end } = diagnosticRange(text, diagnostic);
-  if (start >= end || end > text.length) return null;
+  if (start >= end || end > text.length) return [];
   const rangeText = text.slice(start, end);
   const original = originalSymbol(diagnostic.message);
 
   if (/attribute `/.test(diagnostic.message)) {
     const oldAttribute = original ?? rangeText;
-    const suffix = `.${oldAttribute}`;
-    const suffixIndex = rangeText.lastIndexOf(suffix);
-    const attributeStart =
-      suffixIndex >= 0 ? start + suffixIndex + 1 : rangeText === oldAttribute ? start : -1;
-    if (attributeStart === -1) return null;
-    const attributeEnd = attributeStart + oldAttribute.length;
-    if (text.slice(attributeStart, attributeEnd) !== oldAttribute) return null;
-    if (oldAttribute === suggestion) return null;
-    return {
-      title: `Replace \`${oldAttribute}\` with \`${suggestion}\``,
-      edits: [{ start: attributeStart, end: attributeEnd, text: suggestion }],
-    };
+    return buildAttributePathFixes(text, start, end, oldAttribute, suggestion);
   }
 
-  if (original && rangeText !== original) return null;
-  if (rangeText === suggestion) return null;
-  return {
-    title: `Replace \`${rangeText}\` with \`${suggestion}\``,
-    edits: [{ start, end, text: suggestion }],
-  };
+  // `ipp("1.2.3.4").isIpv4()` reports the whole call as the diagnostic range
+  // but only the function name is wrong. Replace just that leading token.
+  const functionName = FUNCTION_PATTERN.exec(diagnostic.message)?.[1];
+  if (functionName) {
+    const token = /^[A-Za-z_]\w*/.exec(rangeText)?.[0];
+    if (token !== functionName || functionName === suggestion) return [];
+    return [
+      {
+        title: `Replace \`${functionName}\` with \`${suggestion}\``,
+        edits: [{ start, end: start + functionName.length, text: suggestion }],
+      },
+    ];
+  }
+
+  // Method typos cover the receiver chain; replace only the method name tokens
+  // (relative to the diagnostic range start) that follow a dot (possibly
+  // surrounded by whitespace) and precede call parentheses. Matches inside
+  // string literals or comments are not method tokens and are skipped. Some
+  // diagnostics report only the leaf call (`isIpv4e()`), so when no dotted
+  // occurrence is found, replace just the leading method token if the range
+  // opens with that call. Repeated real occurrences get per-occurrence and
+  // multi-edit candidates so a replaced-everywhere chain can validate.
+  const methodName = METHOD_PATTERN.exec(diagnostic.message)?.[1];
+  if (methodName) {
+    if (methodName === suggestion) return [];
+    const tokens = documentTokens();
+    const pattern = new RegExp(`\\.\\s*${escapeRegExp(methodName)}(?=\\s*\\()`, 'g');
+    const offsets: number[] = [];
+    for (let match = pattern.exec(rangeText); match; match = pattern.exec(rangeText)) {
+      const offset = match.index + match[0].length - methodName.length;
+      if (isInsideStringOrComment(tokens, start + offset)) continue;
+      offsets.push(offset);
+    }
+    if (offsets.length === 0) {
+      // Leaf-only ranges start at the method name, so there is no leading dot
+      // inside the range to match. Only treat it as a method token when the
+      // range really opens with that call, and skip matches in strings/comments.
+      const leadingCall = new RegExp(`^${escapeRegExp(methodName)}\\s*\\(`);
+      if (!leadingCall.test(rangeText) || isInsideStringOrComment(tokens, start)) {
+        return [];
+      }
+      offsets.push(0);
+    }
+    // Offsets are relative to the start of the (clamped) diagnostic range, so
+    // `start + offset` is the absolute document position of the method token.
+    return buildOccurrenceFixes(
+      methodName,
+      suggestion,
+      offsets.map((offset) => ({
+        start: start + offset,
+        end: start + offset + methodName.length,
+        text: suggestion,
+      })),
+    );
+  }
+
+  if (original && rangeText !== original) return [];
+  if (rangeText === suggestion) return [];
+  return [
+    {
+      title: `Replace \`${rangeText}\` with \`${suggestion}\``,
+      edits: [{ start, end, text: suggestion }],
+    },
+  ];
 }
 
 interface BalanceInfo {
@@ -218,14 +281,18 @@ export function buildCedarQuickFixes(
 ): CedarQuickFix[] {
   const fixes: CedarQuickFix[] = [];
   const seen = new Set<string>();
+  // All method-typo diagnostics need the same document tokens; lex lazily so
+  // non-method diagnostics never pay for it and multiple method typos share it.
+  let documentTokens: CedarToken[] | undefined;
+  const tokens = () => (documentTokens ??= lexCedar(text));
 
   for (const diagnostic of diagnostics) {
-    const fix = typoFix(text, diagnostic);
-    if (!fix) continue;
-    const key = fix.edits.map((edit) => `${edit.start}:${edit.end}:${edit.text}`).join('|');
-    if (seen.has(key)) continue;
-    seen.add(key);
-    fixes.push(fix);
+    for (const fix of typoFixes(text, diagnostic, tokens)) {
+      const key = fix.edits.map((edit) => `${edit.start}:${edit.end}:${edit.text}`).join('|');
+      if (seen.has(key)) continue;
+      seen.add(key);
+      fixes.push(fix);
+    }
   }
 
   const inner = innerSemicolonFix(text, diagnostics);

@@ -11,6 +11,13 @@ import {
   parseJsonDocument,
   pathAtOffset,
 } from '../core/json/index.js';
+import {
+  isJsonCommentOffset,
+  scanJsonComment,
+  scanJsonString,
+  skipJsonTrivia,
+} from '../core/json/trivia.js';
+import { findJsonSemanticReferenceSpan, findJsonStringSpan } from '../core/schema-diagnostics.js';
 
 const MARKER = '‸';
 
@@ -261,6 +268,16 @@ describe('parseJsonDocument: tolerant recovery', () => {
       { message: 'Unescaped control character in string', span: { start: 8, end: 9 } },
     ]);
     expect(stringNode(propertyOf(objectNode(rawControl.root), 'a').value).value).toBe('x\ny');
+
+    // Trailing container closers are part of an unterminated string's content,
+    // so its span still reaches end of input rather than stopping at a brace.
+    const withClosersText = '{"a": "par}}}';
+    const withClosers = parseJsonDocument(withClosersText);
+    expect(stringNode(propertyOf(objectNode(withClosers.root), 'a').value)).toMatchObject({
+      span: { start: withClosersText.indexOf('"par'), end: withClosersText.length },
+      raw: '"par}}}',
+      terminated: false,
+    });
   });
 
   it('reports unclosed keys and keeps partial key context usable', () => {
@@ -1540,5 +1557,256 @@ describe('contextAtOffset: key and value positions', () => {
       stringValue: 'ok',
       path: [],
     });
+  });
+});
+
+describe('JSONC trivia scanning', () => {
+  it('reports string literal boundaries for escapes and unterminated input', () => {
+    const quoted = '{"a": "quote \\" // still string", "b": 1}';
+    const stringStart = quoted.indexOf('"quote');
+    expect(scanJsonString(quoted, stringStart)).toEqual({
+      start: stringStart,
+      end: quoted.indexOf('", "b"') + 1,
+      terminated: true,
+    });
+    expect(scanJsonComment(quoted, stringStart)).toBeNull();
+
+    const open = '{"a": "unterminated \\"';
+    const openStart = open.indexOf('"unterminated');
+    expect(scanJsonString(open, openStart)).toEqual({
+      start: openStart,
+      end: open.length,
+      terminated: false,
+    });
+
+    // A dangling backslash at end of input is still an unterminated string.
+    const dangling = '{"a": "tail\\';
+    const danglingStart = dangling.indexOf('"tail');
+    expect(scanJsonString(dangling, danglingStart)).toEqual({
+      start: danglingStart,
+      end: dangling.length,
+      terminated: false,
+    });
+  });
+
+  it('scans line and block comment bounds across line endings and EOF', () => {
+    const crlf = '// one\r\n{"a":1}';
+    expect(scanJsonComment(crlf, 0)).toEqual({
+      kind: 'line',
+      start: 0,
+      end: crlf.indexOf('\r'),
+      closed: true,
+      terminatorIncluded: false,
+    });
+    const loneCr = '// one\r{"a":1}';
+    expect(scanJsonComment(loneCr, 0)).toEqual({
+      kind: 'line',
+      start: 0,
+      end: loneCr.indexOf('\r'),
+      closed: true,
+      terminatorIncluded: false,
+    });
+    const tail = '// tail';
+    expect(scanJsonComment(tail, 0)).toEqual({
+      kind: 'line',
+      start: 0,
+      end: tail.length,
+      closed: true,
+      terminatorIncluded: false,
+    });
+    for (const separator of ['\u2028', '\u2029']) {
+      const unicodeLine = `// one${separator}{"a":1}`;
+      // U+2028/U+2029 terminate the line comment like JS/TS. They are included
+      // in the span because strict JSON whitespace does not cover them.
+      expect(scanJsonComment(unicodeLine, 0), JSON.stringify(separator)).toEqual({
+        kind: 'line',
+        start: 0,
+        end: unicodeLine.indexOf(separator) + 1,
+        closed: true,
+        terminatorIncluded: true,
+      });
+      const unicodeTail = `// tail${separator}`;
+      expect(scanJsonComment(unicodeTail, 0), JSON.stringify(separator)).toEqual({
+        kind: 'line',
+        start: 0,
+        end: unicodeTail.length,
+        closed: true,
+        terminatorIncluded: true,
+      });
+    }
+    const block = '/* two */ "c"';
+    expect(scanJsonComment(block, 0)).toEqual({
+      kind: 'block',
+      start: 0,
+      end: block.indexOf('*/') + 2,
+      closed: true,
+      terminatorIncluded: false,
+    });
+    const unclosed = '{"a": 1} /* tail';
+    const unclosedStart = unclosed.indexOf('/*');
+    expect(scanJsonComment(unclosed, unclosedStart)).toEqual({
+      kind: 'block',
+      start: unclosedStart,
+      end: unclosed.length,
+      closed: false,
+      terminatorIncluded: false,
+    });
+    expect(scanJsonComment('{"a": 1}', 0)).toBeNull();
+    expect(scanJsonComment('/', 0)).toBeNull();
+  });
+
+  it('reports whether a line comment absorbed its U+2028/U+2029 terminator', () => {
+    // CR/LF, EOF, and block comments never include their terminator.
+    expect(scanJsonComment('// one\r\n', 0)?.terminatorIncluded).toBe(false);
+    expect(scanJsonComment('// one\n', 0)?.terminatorIncluded).toBe(false);
+    expect(scanJsonComment('// one\r', 0)?.terminatorIncluded).toBe(false);
+    expect(scanJsonComment('// one', 0)?.terminatorIncluded).toBe(false);
+    expect(scanJsonComment('/* one */', 0)?.terminatorIncluded).toBe(false);
+    expect(scanJsonComment('/* one', 0)?.terminatorIncluded).toBe(false);
+    for (const separator of ['\u2028', '\u2029']) {
+      const label = JSON.stringify(separator);
+      // A separator terminates the comment even when it is the only content.
+      expect(scanJsonComment(`//${separator}`, 0)?.terminatorIncluded, label).toBe(true);
+      expect(scanJsonComment(`// one${separator}`, 0)?.terminatorIncluded, label).toBe(true);
+      // The flag agrees with the scanner's own span: the terminator is the last
+      // code unit, and only offset checks that use the flag need no rescanning.
+      const trailing = `// one${separator}`;
+      const scan = scanJsonComment(trailing, 0);
+      expect(scan?.end, label).toBe(trailing.length);
+      expect(isJsonCommentOffset(trailing, trailing.length - 1), label).toBe(true);
+      expect(isJsonCommentOffset(trailing, trailing.length), label).toBe(false);
+    }
+  });
+
+  it('matches comment offsets to the shared scanner bounds', () => {
+    const crlf = '// one\r\n{"a":1}';
+    expect(isJsonCommentOffset(crlf, crlf.indexOf('one'))).toBe(true);
+    expect(isJsonCommentOffset(crlf, crlf.indexOf('\r'))).toBe(true);
+    expect(isJsonCommentOffset(crlf, crlf.indexOf('\n'))).toBe(false);
+    expect(isJsonCommentOffset(crlf, crlf.indexOf('{'))).toBe(false);
+
+    const unclosed = '{"a": 1} /* tail';
+    expect(isJsonCommentOffset(unclosed, unclosed.indexOf('/*'))).toBe(false);
+    expect(isJsonCommentOffset(unclosed, unclosed.length)).toBe(true);
+
+    const escaped = '{"a": "quote \\" // still string", "b": 1}';
+    expect(isJsonCommentOffset(escaped, escaped.indexOf('still'))).toBe(false);
+    expect(isJsonCommentOffset(escaped, escaped.indexOf('"b"') + 1)).toBe(false);
+    expect(isJsonCommentOffset('// tail', 2)).toBe(true);
+    expect(isJsonCommentOffset('// tail', 7)).toBe(true);
+
+    for (const separator of ['\u2028', '\u2029']) {
+      const unicode = `// one${separator}{"a":1}`;
+      expect(isJsonCommentOffset(unicode, unicode.indexOf('one') + 1)).toBe(true);
+      // The separator belongs to the comment; the following character does not.
+      expect(
+        isJsonCommentOffset(unicode, unicode.indexOf(separator)),
+        JSON.stringify(separator),
+      ).toBe(true);
+      expect(
+        isJsonCommentOffset(unicode, unicode.indexOf(separator) + 1),
+        JSON.stringify(separator),
+      ).toBe(false);
+      expect(isJsonCommentOffset(unicode, unicode.indexOf('{'))).toBe(false);
+    }
+    // Line comments separated by Unicode line separators are scanned in turn.
+    const repeatedUnicode = '// a\u2028// b\u2029{"c":1}';
+    expect(isJsonCommentOffset(repeatedUnicode, repeatedUnicode.indexOf(' a') + 1)).toBe(true);
+    expect(isJsonCommentOffset(repeatedUnicode, repeatedUnicode.indexOf(' b') + 1)).toBe(true);
+    expect(isJsonCommentOffset(repeatedUnicode, repeatedUnicode.indexOf('{'))).toBe(false);
+    // A comment ending at EOF with U+2028/U+2029 includes only the separator.
+    const unicodeTail = '// tail\u2028';
+    expect(isJsonCommentOffset(unicodeTail, unicodeTail.length - 1)).toBe(true);
+    expect(isJsonCommentOffset(unicodeTail, unicodeTail.length)).toBe(false);
+    // Even an empty line comment absorbs its Unicode line separator.
+    const emptyUnicode = '//\u2028{"a":1}';
+    expect(isJsonCommentOffset(emptyUnicode, 2)).toBe(true);
+    expect(isJsonCommentOffset(emptyUnicode, 3)).toBe(false);
+  });
+
+  it('treats CR/LF and Unicode line-separator line comments as trivia before the cursor', () => {
+    for (const eol of ['\r\n', '\r', '\u2028', '\u2029']) {
+      const row = contextAt(`{"a": 1, // note${eol} ‸}`);
+      expect(row.context.keyPosition, JSON.stringify(eol)).toBe(true);
+      expect(row.context.existingKeys, JSON.stringify(eol)).toEqual(['a']);
+    }
+  });
+
+  it('tokenizes and parses JSON after line comments ending at Unicode separators', () => {
+    for (const separator of ['\u2028', '\u2029']) {
+      const label = JSON.stringify(separator);
+      const between = `{"a": 1 // note${separator}, "b": 2}`;
+      const betweenDoc = parseJsonDocument(between);
+      expect(betweenDoc.errors, label).toEqual([]);
+      expect(
+        objectNode(betweenDoc.root).properties.map((property) => property.key.value),
+        label,
+      ).toEqual(['a', 'b']);
+      const leading = `// note${separator}{"a": 1}`;
+      const leadingDoc = parseJsonDocument(leading);
+      expect(leadingDoc.errors, label).toEqual([]);
+      expect(
+        objectNode(leadingDoc.root).properties.map((property) => property.key.value),
+        label,
+      ).toEqual(['a']);
+    }
+  });
+
+  it('skips broad ECMAScript whitespace and interleaved comments', () => {
+    const whitespace = ' \t\n\v\f\r\u00a0\u1680\u2000\u2028\u2029\u202f\u205f\u3000\ufeff';
+    const spaced = `${whitespace}{"a":1}`;
+    expect(skipJsonTrivia(spaced, 0)).toBe(whitespace.length);
+
+    const crlf = ' // one\r\n/* two */ {';
+    expect(skipJsonTrivia(crlf, 0)).toBe(crlf.indexOf('{'));
+    const loneCr = ' // one\r/* two */ {';
+    expect(skipJsonTrivia(loneCr, 0)).toBe(loneCr.indexOf('{'));
+    for (const separator of ['\u2028', '\u2029']) {
+      const unicode = ` // one${separator}/* two */ {`;
+      expect(skipJsonTrivia(unicode, 0), JSON.stringify(separator)).toBe(unicode.indexOf('{'));
+      const keyText = `// note${separator}"key": 1`;
+      expect(skipJsonTrivia(keyText, 0), JSON.stringify(separator)).toBe(keyText.indexOf('"key"'));
+    }
+
+    const unclosed = '{\n/* unclosed';
+    expect(skipJsonTrivia(unclosed, 1)).toBe(unclosed.length);
+    expect(skipJsonTrivia('{"a":1}', 0)).toBe(0);
+    expect(skipJsonTrivia('   /**/X', 0)).toBe(7);
+    expect(skipJsonTrivia('// tail', 0)).toBe(7);
+  });
+
+  it('recognizes a key after a Unicode line-separator line comment', () => {
+    for (const separator of ['\u2028', '\u2029']) {
+      const label = JSON.stringify(separator);
+      const text = `// note${separator}"key": 1`;
+      expect(skipJsonTrivia(text, 0), label).toBe(text.indexOf('"key"'));
+      expect(findJsonStringSpan(text, 'key'), label).toEqual({
+        offset: text.indexOf('"key"'),
+        length: '"key"'.length,
+      });
+      // A declaration key is not a semantic reference value.
+      expect(findJsonSemanticReferenceSpan(text, 'key'), label).toBeNull();
+    }
+  });
+
+  it('agrees with the ECMAScript \\s set for every code unit', () => {
+    const mismatches: string[] = [];
+    for (let code = 0; code <= 0xffff; code += 1) {
+      const char = String.fromCharCode(code);
+      const expected = /\s/.test(char) ? 1 : 0;
+      if (skipJsonTrivia(`${char}x`, 0) !== expected) mismatches.push(code.toString(16));
+    }
+    expect(mismatches).toEqual([]);
+  });
+
+  it('scans large trivia runs in one linear pass', () => {
+    const run = ' \t// note\r\n/* block */';
+    const trivia = run.repeat(20_000);
+    const text = `${trivia}{`;
+    const started = performance.now();
+    expect(skipJsonTrivia(text, 0)).toBe(trivia.length);
+    // Generous budget: catches super-linear or allocation-heavy regressions
+    // without depending on machine speed.
+    expect(performance.now() - started).toBeLessThan(1_000);
   });
 });

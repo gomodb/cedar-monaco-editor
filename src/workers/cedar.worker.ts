@@ -1,4 +1,12 @@
-import { mapLinkDiagnostics } from '../core/link-issues.js';
+import {
+  convertErrors,
+  errorMessage,
+  firstLineDiagnostics,
+  notInitializedDiagnostics,
+  prefixSchemaMessage,
+  schemaErrorsToDiagnostics,
+  schemaThrowDiagnostics,
+} from '../core/schema-diagnostics.js';
 import type { CedarEditorDiagnostic, SchemaInput } from '../types.js';
 import type {
   CedarWorkerRequest,
@@ -19,87 +27,59 @@ import type {
 import {
   handleLinkSchemas,
   handleSchemaCompleteness,
-  resolveJsonSchemas,
+  hasSingleCedarInput,
+  resolveAndCheckSchemas,
   resolvePolicySchemas,
   setSchemaLinkingWasm,
+  validateJsonContent,
+  validateJsonEntitiesContent,
+  validateJsonSchemaContent,
 } from './schema-linking.js';
 
 type CedarWasm = typeof import('@cedar-policy/cedar-wasm/web');
+type Context = import('@cedar-policy/cedar-wasm/web').Context;
 
-// Worker global scope — postMessage and onmessage are available globally.
-const ctx = self as unknown as {
+export interface WorkerContext {
   onmessage: ((event: MessageEvent<CedarWorkerRequest>) => void) | null;
   postMessage(message: unknown): void;
-};
+}
+
+/**
+ * Resolves the worker global scope only when the module really runs inside a
+ * worker. `typeof self` is also defined on windows and in jsdom, where
+ * installing `self.onmessage` would clobber page-level listeners; a real worker
+ * scope is an instance of `WorkerGlobalScope`. Importing this module outside a
+ * worker (for example from unit tests) therefore leaves existing `self`
+ * handlers untouched; `bindWorkerMessageHandler` remains available for explicit
+ * binding.
+ */
+function resolveWorkerContext(): WorkerContext | undefined {
+  const { WorkerGlobalScope: WorkerScope, self: candidate } = globalThis as unknown as {
+    WorkerGlobalScope?: unknown;
+    self?: unknown;
+  };
+  if (typeof WorkerScope !== 'function' || candidate === undefined || candidate === null) {
+    return undefined;
+  }
+  return candidate instanceof WorkerScope ? (candidate as WorkerContext) : undefined;
+}
+
+const workerContext = resolveWorkerContext();
 
 let cedarWasm: CedarWasm | null = null;
 
-function offsetToPosition(text: string, offset: number): { lineNumber: number; column: number } {
-  let line = 1;
-  let col = 1;
-  for (let i = 0; i < offset && i < text.length; i++) {
-    if (text[i] === '\n') {
-      line++;
-      col = 1;
-    } else {
-      col++;
-    }
-  }
-  return { lineNumber: line, column: col };
-}
-
-function convertErrors(
-  errors: Array<{ message: string; sourceLocations?: Array<{ start: number; end: number }> }>,
-  content: string,
-): CedarEditorDiagnostic[] {
-  return errors.map((err) => {
-    const loc = err.sourceLocations?.[0];
-    if (loc) {
-      const start = offsetToPosition(content, loc.start);
-      const end = offsetToPosition(content, loc.end);
-      return {
-        message: err.message,
-        severity: 'error',
-        startLineNumber: start.lineNumber,
-        startColumn: start.column,
-        endLineNumber: end.lineNumber,
-        endColumn: end.column,
-      };
-    }
-    return {
-      message: err.message,
-      severity: 'error',
-      startLineNumber: 1,
-      startColumn: 1,
-      endLineNumber: 1,
-      endColumn: 1,
-    };
-  });
-}
-
-function firstLineError(message: string): CedarEditorDiagnostic[] {
-  return [
-    {
-      message,
-      severity: 'error',
-      startLineNumber: 1,
-      startColumn: 1,
-      endLineNumber: 1,
-      endColumn: 1,
-    },
-  ];
-}
-
-function parseJsonDiagnostic(error: unknown): CedarEditorDiagnostic[] {
-  return firstLineError(error instanceof Error ? error.message : String(error));
-}
-
-function notInitializedDiagnostics(): CedarEditorDiagnostic[] {
-  return firstLineError('Cedar wasm not initialized');
-}
-
-function handlePolicyValidate(msg: ValidatePolicyRequest): ValidatePolicyResponse {
-  if (!cedarWasm) {
+/**
+ * Validates a policy. When a schema is supplied (including a single schema),
+ * schema resolution and parsing run first: schema errors are reported at 1:1
+ * with a `Schema:` prefix instead of being mapped onto policy coordinates, and
+ * content parsing/validation is skipped. Linked-schema link failures still map
+ * onto matching policy references through `mapLinkDiagnostics`.
+ */
+export function handlePolicyValidate(
+  msg: ValidatePolicyRequest,
+  wasm: CedarWasm | null = cedarWasm,
+): ValidatePolicyResponse {
+  if (!wasm) {
     return {
       type: 'validate-policy-response',
       id: msg.id,
@@ -107,7 +87,21 @@ function handlePolicyValidate(msg: ValidatePolicyRequest): ValidatePolicyRespons
     };
   }
   try {
-    const parseResult = cedarWasm.checkParsePolicySet({ staticPolicies: msg.content });
+    const hasSchema = msg.schema !== undefined || (msg.linkedSchemas?.length ?? 0) > 0;
+    let schema: import('@cedar-policy/cedar-wasm').Schema | undefined;
+    if (hasSchema) {
+      const checked = resolveAndCheckSchemas(msg.schema, msg.linkedSchemas, msg.content, wasm);
+      if (checked.diagnostics) {
+        return {
+          type: 'validate-policy-response',
+          id: msg.id,
+          diagnostics: checked.diagnostics,
+        };
+      }
+      schema = checked.schema;
+    }
+
+    const parseResult = wasm.checkParsePolicySet({ staticPolicies: msg.content });
     if (parseResult.type === 'failure') {
       return {
         type: 'validate-policy-response',
@@ -116,56 +110,38 @@ function handlePolicyValidate(msg: ValidatePolicyRequest): ValidatePolicyRespons
       };
     }
 
-    if (msg.schema || (msg.linkedSchemas && msg.linkedSchemas.length > 0)) {
-      const resolved = resolvePolicySchemas(msg.schema, msg.linkedSchemas);
-      if (resolved.diagnostics) {
+    if (schema !== undefined) {
+      let valResult: ReturnType<CedarWasm['validate']>;
+      try {
+        valResult = wasm.validate({
+          schema,
+          policies: { staticPolicies: msg.content },
+        });
+      } catch (error) {
         return {
           type: 'validate-policy-response',
           id: msg.id,
-          diagnostics: mapLinkDiagnostics(resolved.diagnostics, resolved.issues, msg.content),
+          diagnostics: schemaThrowDiagnostics(error),
         };
       }
-      if (!resolved.schema) {
-        return { type: 'validate-policy-response', id: msg.id, diagnostics: [] };
-      }
-      const valResult = cedarWasm.validate({
-        schema: resolved.schema,
-        policies: { staticPolicies: msg.content },
-      });
       if (valResult.type === 'failure') {
+        // Schema was parse-checked first, so a validate failure is schema-side
+        // rather than policy content; never map it onto policy coordinates.
         return {
           type: 'validate-policy-response',
           id: msg.id,
-          diagnostics: convertErrors(valResult.errors, msg.content),
+          diagnostics: schemaErrorsToDiagnostics(valResult.errors),
         };
       }
       if (valResult.validationErrors.length > 0) {
-        const diagnostics = valResult.validationErrors.map((ve) => {
-          const loc = ve.error.sourceLocations?.[0];
-          const help = ve.error.help ? `, ${ve.error.help}` : '';
-          const message = ve.error.message + help;
-          if (loc) {
-            const start = offsetToPosition(msg.content, loc.start);
-            const end = offsetToPosition(msg.content, loc.end);
-            return {
-              message,
-              severity: 'error' as const,
-              startLineNumber: start.lineNumber,
-              startColumn: start.column,
-              endLineNumber: end.lineNumber,
-              endColumn: end.column,
-            };
-          }
-          return {
-            message,
-            severity: 'error' as const,
-            startLineNumber: 1,
-            startColumn: 1,
-            endLineNumber: 1,
-            endColumn: 1,
-          };
-        });
-        return { type: 'validate-policy-response', id: msg.id, diagnostics };
+        return {
+          type: 'validate-policy-response',
+          id: msg.id,
+          diagnostics: convertErrors(
+            valResult.validationErrors.map((validationError) => validationError.error),
+            msg.content,
+          ),
+        };
       }
     }
 
@@ -174,17 +150,20 @@ function handlePolicyValidate(msg: ValidatePolicyRequest): ValidatePolicyRespons
     return {
       type: 'validate-policy-response',
       id: msg.id,
-      diagnostics: firstLineError(String(error)),
+      diagnostics: firstLineDiagnostics(errorMessage(error)),
     };
   }
 }
 
-function handlePolicyFormat(msg: FormatPolicyRequest): FormatPolicyResponse {
-  if (!cedarWasm) {
+export function handlePolicyFormat(
+  msg: FormatPolicyRequest,
+  wasm: CedarWasm | null = cedarWasm,
+): FormatPolicyResponse {
+  if (!wasm) {
     return { type: 'format-policy-response', id: msg.id, formatted: null };
   }
   try {
-    const result = cedarWasm.formatPolicies({
+    const result = wasm.formatPolicies({
       policyText: msg.content,
       lineWidth: 80,
       indentWidth: 2,
@@ -199,8 +178,11 @@ function handlePolicyFormat(msg: FormatPolicyRequest): FormatPolicyResponse {
   }
 }
 
-function handleSchemaValidate(msg: ValidateSchemaRequest): ValidateSchemaResponse {
-  if (!cedarWasm) {
+export function handleSchemaValidate(
+  msg: ValidateSchemaRequest,
+  wasm: CedarWasm | null = cedarWasm,
+): ValidateSchemaResponse {
+  if (!wasm) {
     return {
       type: 'validate-schema-response',
       id: msg.id,
@@ -208,7 +190,7 @@ function handleSchemaValidate(msg: ValidateSchemaRequest): ValidateSchemaRespons
     };
   }
   try {
-    const result = cedarWasm.checkParseSchema(msg.content);
+    const result = wasm.checkParseSchema(msg.content);
     return {
       type: 'validate-schema-response',
       id: msg.id,
@@ -218,61 +200,43 @@ function handleSchemaValidate(msg: ValidateSchemaRequest): ValidateSchemaRespons
     return {
       type: 'validate-schema-response',
       id: msg.id,
-      diagnostics: firstLineError(String(error)),
+      diagnostics: firstLineDiagnostics(errorMessage(error)),
     };
   }
 }
 
-function validateJsonSchema(content: string): CedarEditorDiagnostic[] {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(content);
-  } catch (error) {
-    return parseJsonDiagnostic(error);
-  }
-  const result = cedarWasm!.checkParseSchema(
-    parsed as import('@cedar-policy/cedar-wasm').SchemaJson<string>,
-  );
-  return result.type === 'success' ? [] : convertErrors(result.errors, content);
-}
-
-function validateJsonEntities(
-  content: string,
-  schema?: SchemaInput,
-  linkedSchemas?: SchemaInput[],
-): CedarEditorDiagnostic[] {
-  const entities = JSON.parse(content);
-  const resolved = resolveJsonSchemas(schema, linkedSchemas);
-  if (resolved.diagnostics) {
-    return mapLinkDiagnostics(resolved.diagnostics, resolved.issues, content);
-  }
-  const result = cedarWasm!.checkParseEntities({ entities, schema: resolved.schema });
-  return result.type === 'success' ? [] : convertErrors(result.errors, content);
-}
-
+/**
+ * JSON context validation. Shares the schema/parse/check/convert scaffold with
+ * JSON entities validation; schema errors gate content validation and never
+ * land on context coordinates.
+ */
 function validateJsonContext(
   content: string,
-  schema?: SchemaInput,
-  action?: { type: string; id: string },
-  linkedSchemas?: SchemaInput[],
+  schemaInput: SchemaInput | undefined,
+  action: { type: string; id: string } | undefined,
+  linkedSchemas: SchemaInput[] | undefined,
+  wasm: CedarWasm,
 ): CedarEditorDiagnostic[] {
-  const context = JSON.parse(content);
   const actionUid = action ? { __entity: action } : undefined;
-  const resolved = resolveJsonSchemas(schema, linkedSchemas);
-  if (resolved.diagnostics) {
-    return mapLinkDiagnostics(resolved.diagnostics, resolved.issues, content);
-  }
-  const result = cedarWasm!.checkParseContext({
-    context,
-    schema: resolved.schema,
-    action: actionUid,
-  });
-  return result.type === 'success' ? [] : convertErrors(result.errors, content);
+  return validateJsonContent(content, schemaInput, linkedSchemas, wasm, (context, schema) =>
+    wasm.checkParseContext({
+      context: context as Context,
+      schema,
+      action: actionUid,
+    }),
+  );
 }
 
-function handleJsonValidate(msg: ValidateJsonRequest): ValidateJsonResponse {
-  if (!cedarWasm) {
-    return { type: 'validate-json-response', id: msg.id, diagnostics: notInitializedDiagnostics() };
+export function handleJsonValidate(
+  msg: ValidateJsonRequest,
+  wasm: CedarWasm | null = cedarWasm,
+): ValidateJsonResponse {
+  if (!wasm) {
+    return {
+      type: 'validate-json-response',
+      id: msg.id,
+      diagnostics: notInitializedDiagnostics(),
+    };
   }
   try {
     let diagnostics: CedarEditorDiagnostic[] = [];
@@ -281,29 +245,40 @@ function handleJsonValidate(msg: ValidateJsonRequest): ValidateJsonResponse {
         diagnostics = [];
         break;
       case 'schema':
-        diagnostics = validateJsonSchema(msg.content);
+        diagnostics = validateJsonSchemaContent(msg.content, wasm);
         break;
       case 'entities':
-        diagnostics = validateJsonEntities(msg.content, msg.schema, msg.linkedSchemas);
+        diagnostics = validateJsonEntitiesContent(msg.content, msg.schema, msg.linkedSchemas, wasm);
         break;
-      case 'context':
-        {
-          const action =
-            'actionType' in msg.mode.action
-              ? { type: msg.mode.action.actionType, id: msg.mode.action.id }
-              : msg.mode.action;
-          diagnostics = validateJsonContext(msg.content, msg.schema, action, msg.linkedSchemas);
-        }
+      case 'context': {
+        const action =
+          'actionType' in msg.mode.action
+            ? { type: msg.mode.action.actionType, id: msg.mode.action.id }
+            : msg.mode.action;
+        diagnostics = validateJsonContext(msg.content, msg.schema, action, msg.linkedSchemas, wasm);
         break;
+      }
     }
     return { type: 'validate-json-response', id: msg.id, diagnostics };
   } catch (error) {
-    return { type: 'validate-json-response', id: msg.id, diagnostics: parseJsonDiagnostic(error) };
+    return {
+      type: 'validate-json-response',
+      id: msg.id,
+      diagnostics: firstLineDiagnostics(errorMessage(error)),
+    };
   }
 }
 
-function handleDescribeSchema(msg: DescribeSchemaRequest): DescribeSchemaResponse {
-  if (!cedarWasm) {
+/**
+ * Describes a schema for the editor model. Cedar-format text is converted with
+ * `schemaToJsonWithResolvedTypes` so primitive/extension/`memberOf` references
+ * keep their resolved types; JSON schema objects keep `schemaToJson`.
+ */
+export function handleDescribeSchema(
+  msg: DescribeSchemaRequest,
+  wasm: CedarWasm | null = cedarWasm,
+): DescribeSchemaResponse {
+  if (!wasm) {
     return {
       type: 'describe-schema-response',
       id: msg.id,
@@ -311,7 +286,9 @@ function handleDescribeSchema(msg: DescribeSchemaRequest): DescribeSchemaRespons
     };
   }
   try {
-    const resolved = resolvePolicySchemas(msg.schema, msg.linkedSchemas);
+    // A resolution throw is handled by the outer catch with the same prefixed
+    // error shape as every other describe failure.
+    const resolved = resolvePolicySchemas(msg.schema, msg.linkedSchemas, wasm);
     if (resolved.diagnostics) {
       return {
         type: 'describe-schema-response',
@@ -319,14 +296,17 @@ function handleDescribeSchema(msg: DescribeSchemaRequest): DescribeSchemaRespons
         error: resolved.diagnostics.map((diagnostic) => diagnostic.message).join('; '),
       };
     }
-    if (!resolved.schema) {
+    if (resolved.schema === undefined) {
       return {
         type: 'describe-schema-response',
         id: msg.id,
         error: 'No schema provided',
       };
     }
-    const result = cedarWasm.schemaToJson(resolved.schema);
+    const result =
+      hasSingleCedarInput(msg.schema, msg.linkedSchemas) && typeof resolved.schema === 'string'
+        ? wasm.schemaToJsonWithResolvedTypes(resolved.schema)
+        : wasm.schemaToJson(resolved.schema);
     if (result.type === 'success') {
       return {
         type: 'describe-schema-response',
@@ -343,13 +323,17 @@ function handleDescribeSchema(msg: DescribeSchemaRequest): DescribeSchemaRespons
     return {
       type: 'describe-schema-response',
       id: msg.id,
-      error: error instanceof Error ? error.message : String(error),
+      error: prefixSchemaMessage(errorMessage(error)),
     };
   }
 }
 
-ctx.onmessage = async (event: MessageEvent<CedarWorkerRequest>) => {
+export async function handleWorkerMessage(
+  event: MessageEvent<CedarWorkerRequest>,
+  context: WorkerContext | undefined = workerContext,
+): Promise<void> {
   const msg = event.data;
+  const post = (response: unknown) => context?.postMessage(response);
 
   if (msg.type === 'init') {
     try {
@@ -362,7 +346,7 @@ ctx.onmessage = async (event: MessageEvent<CedarWorkerRequest>) => {
         ready: true,
         version: cedar.getCedarVersion(),
       };
-      ctx.postMessage(response);
+      post(response);
     } catch (error) {
       const response: InitResponse = {
         type: 'init-response',
@@ -370,24 +354,41 @@ ctx.onmessage = async (event: MessageEvent<CedarWorkerRequest>) => {
         version: '',
         error: error instanceof Error ? error.message : String(error),
       };
-      ctx.postMessage(response);
+      post(response);
     }
     return;
   }
 
   if (msg.type === 'validate-policy') {
-    ctx.postMessage(handlePolicyValidate(msg));
+    post(handlePolicyValidate(msg, cedarWasm));
   } else if (msg.type === 'format-policy') {
-    ctx.postMessage(handlePolicyFormat(msg));
+    post(handlePolicyFormat(msg, cedarWasm));
   } else if (msg.type === 'validate-schema') {
-    ctx.postMessage(handleSchemaValidate(msg));
+    post(handleSchemaValidate(msg, cedarWasm));
   } else if (msg.type === 'validate-json') {
-    ctx.postMessage(handleJsonValidate(msg));
+    post(handleJsonValidate(msg, cedarWasm));
   } else if (msg.type === 'describe-schema') {
-    ctx.postMessage(handleDescribeSchema(msg));
+    post(handleDescribeSchema(msg, cedarWasm));
   } else if (msg.type === 'link-schemas') {
-    ctx.postMessage(handleLinkSchemas(cedarWasm, msg as LinkSchemasRequest));
+    post(handleLinkSchemas(cedarWasm, msg as LinkSchemasRequest));
   } else if (msg.type === 'schema-completeness') {
-    ctx.postMessage(handleSchemaCompleteness(cedarWasm, msg as SchemaCompletenessRequest));
+    post(handleSchemaCompleteness(cedarWasm, msg as SchemaCompletenessRequest));
   }
-};
+}
+
+/**
+ * Installs the worker message listener. The handler is async and may reject
+ * outside its per-type branches (malformed message data, a `postMessage`
+ * DataCloneError); logging with `errorMessage` keeps those failures observable
+ * instead of surfacing as unhandled rejections while clients wait for timeout.
+ */
+export function bindWorkerMessageHandler(context: WorkerContext | undefined = workerContext): void {
+  if (!context) return;
+  context.onmessage = (event: MessageEvent<CedarWorkerRequest>) => {
+    void handleWorkerMessage(event, context).catch((error) => {
+      console.error('Cedar worker message handling failed:', errorMessage(error));
+    });
+  };
+}
+
+bindWorkerMessageHandler();

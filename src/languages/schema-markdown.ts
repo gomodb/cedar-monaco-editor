@@ -9,8 +9,26 @@ export function escapeMarkdownText(value: string): string {
   return value.replace(/[\\`*_{}[\]()#+\-.!|<>]/g, '\\$&');
 }
 
-function inlineCode(value: string): string {
-  return `\`${value.replace(/`/g, '\\`')}\``;
+/**
+ * Wraps `value` in a CommonMark inline-code span. Backslashes do not escape
+ * backticks inside code spans, so the fence is one backtick longer than the
+ * longest backtick run in the value. Values that begin or end with a backtick
+ * or space are padded: CommonMark strips one leading/trailing space from
+ * padded spans that are not all spaces, preserving the user's content.
+ */
+export function inlineCode(value: string): string {
+  let maxRun = 0;
+  for (let index = 0; index < value.length; index += 1) {
+    if (value[index] !== '`') continue;
+    let run = 1;
+    while (value[index + run] === '`') run += 1;
+    if (run > maxRun) maxRun = run;
+    index += run - 1;
+  }
+  const fence = '`'.repeat(maxRun + 1);
+  const needsPadding =
+    value.length > 0 && !/^ *$/.test(value) && (/^[` ]/.test(value) || /[` ]$/.test(value));
+  return needsPadding ? `${fence} ${value} ${fence}` : `${fence}${value}${fence}`;
 }
 
 function attributeLines(attributes: SchemaAttributeInfo[]): string[] {
@@ -18,6 +36,18 @@ function attributeLines(attributes: SchemaAttributeInfo[]): string[] {
     const optional = attribute.required ? '' : ' (optional)';
     return `- ${inlineCode(attribute.name)}: ${inlineCode(attribute.type)}${optional}`;
   });
+}
+
+/** Blank-line-separated `Annotations` block, or no lines when absent. */
+function annotationLines(annotations: Record<string, string> | undefined): string[] {
+  if (!annotations) return [];
+  return [
+    '',
+    'Annotations:',
+    ...Object.entries(annotations).map(
+      ([key, value]) => `- ${inlineCode(key)}: ${escapeMarkdownText(value)}`,
+    ),
+  ];
 }
 
 export function entityMarkdown(entity: CedarEntityInfo): string {
@@ -34,12 +64,7 @@ export function entityMarkdown(entity: CedarEntityInfo): string {
     lines.push('', `Member of: ${entity.memberOfTypes.map(inlineCode).join(', ')}`);
   }
   if (entity.tags) lines.push('', `Tags: ${inlineCode(entity.tags)}`);
-  if (entity.annotations) {
-    lines.push('', 'Annotations:');
-    for (const [key, value] of Object.entries(entity.annotations)) {
-      lines.push(`- ${inlineCode(key)}: ${escapeMarkdownText(value)}`);
-    }
-  }
+  lines.push(...annotationLines(entity.annotations));
   return lines.join('\n');
 }
 
@@ -60,12 +85,7 @@ export function actionMarkdown(action: CedarActionInfo): string {
   if (action.memberOf.length > 0) {
     lines.push('', `Member of: ${action.memberOf.map(inlineCode).join(', ')}`);
   }
-  if (action.annotations) {
-    lines.push('', 'Annotations:');
-    for (const [key, value] of Object.entries(action.annotations)) {
-      lines.push(`- ${inlineCode(key)}: ${escapeMarkdownText(value)}`);
-    }
-  }
+  lines.push(...annotationLines(action.annotations));
   return lines.join('\n');
 }
 
@@ -86,16 +106,17 @@ export function commonTypeMarkdown(commonType: CedarCommonTypeInfo): string {
     '',
     `Type: ${inlineCode(commonType.type)}`,
   ];
-  if (commonType.annotations) {
-    lines.push('', 'Annotations:');
-    for (const [key, value] of Object.entries(commonType.annotations)) {
-      lines.push(`- ${inlineCode(key)}: ${escapeMarkdownText(value)}`);
-    }
-  }
+  lines.push(...annotationLines(commonType.annotations));
   return lines.join('\n');
 }
 
 export function attributeMarkdown(attribute: SchemaAttributeInfo): string {
-  const optional = attribute.required ? '' : '\n\nOptional attribute.';
-  return `**Attribute** ${inlineCode(attribute.name)}\n\nType: ${inlineCode(attribute.type)}${optional}`;
+  const lines = [
+    `**Attribute** ${inlineCode(attribute.name)}`,
+    '',
+    `Type: ${inlineCode(attribute.type)}`,
+  ];
+  if (!attribute.required) lines.push('', 'Optional attribute.');
+  lines.push(...annotationLines(attribute.annotations));
+  return lines.join('\n');
 }

@@ -23,7 +23,7 @@ import {
   type CedarSchemaModel,
   findAction,
   findAttributeAtPath,
-  findEntityType,
+  findEntityTypeExact,
 } from './schema-model.js';
 
 function resolveHoverAttribute(
@@ -76,10 +76,13 @@ export function buildPolicyHover(
   if (target.kind === 'entity-eid') {
     // Policy UID types are absolute/root; do not fall back to a short name for
     // an entity that only exists in another namespace.
-    const entity = schemaModel.entityTypes.find(
-      (candidate) => candidate.name === target.entityType,
-    );
+    const entity = findEntityTypeExact(schemaModel, target.entityType);
     if (!entity) return null;
+    if (entity.enumValues && !entity.enumValues.includes(target.id)) {
+      // An EID outside the declared enum can never match; show no docs rather
+      // than claiming it is a valid enum value.
+      return null;
+    }
     return {
       contents: [
         {
@@ -130,6 +133,14 @@ export function buildPolicyHover(
         range,
       );
       if (tagHover) return tagHover;
+      // Direct `hasTag`/`getTag` hovers are decided by the guard-aware tag
+      // handler; do not fall back to generic method inference for them.
+      if (
+        target.path.length === 1 &&
+        (target.path[0] === 'hasTag' || target.path[0] === 'getTag')
+      ) {
+        return null;
+      }
     }
     return inferredHover();
   }
@@ -141,10 +152,13 @@ export function buildPolicyHover(
     return { contents: [{ value: policyFunctionMarkdown(extensionFunction) }], range };
   }
 
-  const entity = findEntityType(schemaModel, target.name);
+  // Policy entity type references are absolute; an unqualified short name does
+  // not resolve to an entity type declared in another namespace.
+  const entity = findEntityTypeExact(schemaModel, target.name);
   if (entity) {
     return { contents: [{ value: entityMarkdown(entity) }], range };
   }
-  const action = findAction(schemaModel, 'Action', target.name);
-  return action ? { contents: [{ value: actionMarkdown(action) }], range } : null;
+  // Bare identifiers never name action UIDs; action references are always
+  // `Action::"id"` and resolve through the `action` hover target.
+  return null;
 }

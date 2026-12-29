@@ -31,9 +31,26 @@ const insideStringOrComment = isInsideStringOrComment(doc.tokens, cursorOffset);
   Punct includes `( ) [ ] { } , . : ; @ = < > + - * ! ?` and `:: == != <= >= && ||`.
   Qualified names are tokenized as `word` + `::` + `word`; the parser assembles
   qualified names/UDIDs. Action/entity UID types are followed by `::` + `string`.
-- `string` tokens carry `value` (decoded; `\n \r \t \b \f \0 \\ \" \' \/ \uXXXX \u{...}`
+- `string` tokens carry `value` (decoded; `\n \r \t \b \f \0 \\ \" \' \/ \xHH \uXXXX \u{...}`
   supported; unknown escapes drop the backslash). `number` tokens carry the raw
   text in `value`; `unterminated: true` marks unterminated strings/comments.
+  `\xHH` is Cedar's two-digit ASCII hex escape (`0x00`–`0x7F`), not a UTF-8
+  byte sequence: cedar-wasm rejects `\x80`–`\xFF`, while tolerant decoding
+  keeps its best-effort per-code-unit behavior. Braced `\u{...}` accepts
+  1–6 hex digits (Cedar's grammar); longer braced forms are malformed and
+  tolerant decoding falls back to best-effort `u{...}`.
+  Decoding is shared with schema diagnostics/target matching through
+  `strings.ts` (`decodeCedarStringContent`), so the lexer and
+  `unescapeCedarString` cannot drift. `strings.ts` also hosts the canonical
+  `quoteCedarString` encoder (re-exported from schema-types/actions). It preserves
+  JSON's short escapes (`\"`, `\\`, `\b`, `\f`, `\n`, `\r`, `\t`) and astral text,
+  re-emits JSON's non-braced `\uXXXX` control escapes as Cedar braced `\u{...}`
+  (`U+0000` → `\u{0}`, `U+0001` → `\u{1}`, `U+001F` → `\u{1f}`), and emits
+  unpaired surrogates as braced `\u{d800}`–`\u{dfff}` for reversibility (Cedar's
+  UTF-8 strings have no such code points, so cedar-wasm rejects them).
+- `referenceTokens(text)` in `token-cache.ts` returns non-comment lexer tokens
+  through a shared bounded 8-entry text-keyed LRU, so target matching and link
+  diagnostics reuse one lex per document.
 - `tokenAtOffset(tokens, offset)` returns the token under the cursor. For
   unterminated strings/block comments and line comments, a cursor at the token
   end (EOL/EOF) still counts as inside. `isInsideStringOrComment` wraps this.
@@ -156,7 +173,7 @@ namespaces, though invalid in Cedar, are combined as `A::B`). Declarations carry
 | `appliesTo` | — | `principalTypes`?, `resourceTypes`?, `contextType`?, `error`* |
 | `principalTypes` / `resourceTypes` | — | `entityRef`* |
 | `contextType` | — | `[type]` |
-| `actionRef` | `actionType` (resolved), `writtenType`, `id?`, `incomplete?` | `[string]` (id literal / zero-width synthetic) |
+| `actionRef` | `actionType` (resolved/current-namespace guess), `writtenType`, `id?`, `name?`, `incomplete?` | `[string]` (typed/bare-string id literal or zero-width synthetic); none for a bare identifier |
 | `entityRef` | `name`, `entityType` (both as written; aliases) | — |
 | `identifier` | `name`, `qualifiedName` (common type name) | — |
 | `string` | `value`, `unterminated?` | — |
@@ -176,10 +193,15 @@ Schema notes:
   declaration from a type reference. Only `in` is excluded as a name.
 - `entity enum` must not combine with `in`, a shape, or `tags`; such input is
   still parsed but reports an `unexpected-token` issue.
-- `actionRef.actionType` resolution matches Cedar schema resolution: an
-  unqualified `Action` maps to the enclosing namespace's action type
-  (`App::Action`); qualified refs like `Other::Action` are absolute. `writtenType`
-  preserves the source spelling.
+- `actionRef` supports all legal `Ref` forms: qualified `Action::"id"` /
+  `NS::Action::"id"` and bare `Name` references (`in [ReadActions]`,
+  `in ["read"]`). Bare refs carry `writtenType: 'Action'` plus both `id` and
+  `name`; `actionType` is the enclosing namespace's action type
+  (`App::Action`), but, matching Cedar, an unqualified `Action` reference (or a
+  bare name) resolves current-namespace-first with root `Action` fallback.
+  Qualified refs like `Other::Action` are absolute; `writtenType` preserves the
+  source spelling. Hover/completion consumers implement the current→root
+  fallback from `writtenType`/`name`.
 - `actionId` nodes are only declared action ids. Action reference/UID id literals
   are child `string` nodes, so `findAllNodes(schema, 'actionId')` gives
   declarations only.
@@ -216,10 +238,9 @@ machine-readable hint; common codes include `unterminated-string`,
 `unterminated-comment`, `unexpected-token`, `expected-token`,
 `unclosed-delimiter`, `missing-semicolon`, `expected-expression`,
 `expected-type`, `expected-attribute-name`, `expected-entity-name`,
-`expected-action-id`, `expected-action-ref`, `expected-action-type`,
-`expected-entity-ref`, `expected-uid-string`, `expected-declaration`,
-`expected-then`, `expected-else`, `incomplete-scope`, `unexpected-external`,
-and `unexpected-field`.
+`expected-action-id`, `expected-action-ref`, `expected-entity-ref`,
+`expected-uid-string`, `expected-declaration`, `expected-then`, `expected-else`,
+`incomplete-scope`, `unexpected-external`, and `unexpected-field`.
 `internal-error` only appears if an unexpected exception is caught (the parsers
 are designed not to throw).
 

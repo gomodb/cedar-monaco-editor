@@ -1,7 +1,18 @@
-import type { CedarNode } from '../core/cedar/index.js';
-import { nodePathAtOffset, parsePolicySet } from '../core/cedar/index.js';
+import {
+  type CedarDocument,
+  type CedarNode,
+  nodePathAtOffset,
+  parsePolicySet,
+} from '../core/cedar/index.js';
 import { chainFromExpression } from './cedar-attribute-types.js';
-import { getCedarActionScope } from './cedar-context.js';
+import {
+  contextAttributesForScope,
+  entityAttributesForScope,
+  policyScopeForActions,
+  type PolicyScopeResolution,
+  resolvePolicyScope,
+  tagScopeInfo,
+} from './policy-attribute-intelligence.js';
 import {
   extensionMethodReturnType,
   extensionMethodsForType,
@@ -11,11 +22,18 @@ import {
   policyMethodMarkdown,
   policySetMethodMarkdown,
 } from './policy-language-data.js';
-import { POLICY_TAG_METHODS, tagMethodMarkdown } from './policy-tag-intelligence.js';
+import {
+  getCedarTagGuards,
+  getTagCallKeyFromNode,
+  receiverSignature,
+  tagGuardAllows,
+} from './policy-scope-context.js';
+import { availableTagMethods, tagMethodMarkdown } from './policy-tag-intelligence.js';
 import {
   BOOLEAN_POLICY_TYPE,
   extensionPolicyType,
   findAttributeOnType,
+  hasTagReceiver,
   type InferredPolicyType,
   isUnknownPolicyType,
   joinPolicyTypes,
@@ -32,10 +50,6 @@ import {
   type CedarActionInfo,
   type CedarSchemaModel,
   extensionTypeName,
-  getContextAttributes,
-  getEntityAttributes,
-  getEntityTagTypes,
-  resolveActionScope,
   type SchemaAttributeInfo,
 } from './schema-model.js';
 import { displayType } from './schema-types.js';
@@ -43,12 +57,31 @@ import { displayType } from './schema-types.js';
 export interface PolicyTypeContext {
   model: CedarSchemaModel;
   actions: CedarActionInfo[];
+  /**
+   * Full scope resolution (action constraints, `is` narrowing). Callers that
+   * only pass `actions` get legacy behavior: an empty list means
+   * unconstrained, a non-empty list means exactly those actions.
+   */
+  scope?: PolicyScopeResolution;
 }
 
 export interface PolicyReceiverContext {
   type: InferredPolicyType;
   /** False at `has` attribute-name positions, where methods are invalid. */
   allowMethods: boolean;
+  /** Receiver chain (`principal`, `principal.manager`, ...) for tag guards. */
+  tagReceiverSignature?: string;
+  /**
+   * Parsed policy document and cursor CST path used to infer the receiver.
+   * Callers that also need guard extraction can pass these to
+   * `getCedarTagGuards` instead of parsing and walking the tree again.
+   */
+  cst: { document: CedarDocument; path: CedarNode[] };
+}
+
+export interface PolicyReceiverMethodOptions {
+  /** True when a matching `hasTag` guard is proven at the cursor. */
+  tagGuarded?: boolean;
 }
 
 export type PolicyHoverInference =
@@ -76,16 +109,14 @@ function methodResultType(
   if (info.kind === 'set') {
     return findPolicySetMethod(methodName) ? BOOLEAN_POLICY_TYPE : UNKNOWN_POLICY_TYPE;
   }
+  if (methodName === 'hasTag' && hasTagReceiver(receiver)) return BOOLEAN_POLICY_TYPE;
   const tags = tagTypesForType(receiver, model);
-  if (tags.length > 0) {
-    if (methodName === 'hasTag') return BOOLEAN_POLICY_TYPE;
-    if (methodName === 'getTag') {
-      return tags
-        .slice(1)
-        .reduce((result, tag) => joinPolicyTypes(result, { typeInfo: tag }, model), {
-          typeInfo: tags[0],
-        });
-    }
+  if (methodName === 'getTag' && tags.length > 0) {
+    return tags
+      .slice(1)
+      .reduce((result, tag) => joinPolicyTypes(result, { typeInfo: tag }, model), {
+        typeInfo: tags[0],
+      });
   }
   return UNKNOWN_POLICY_TYPE;
 }
@@ -94,19 +125,22 @@ function variableType(
   context: PolicyTypeContext,
   name: 'principal' | 'resource' | 'context',
 ): InferredPolicyType {
+  const scope = context.scope ?? policyScopeForActions(context.model, context.actions);
   if (name === 'context') {
     return {
       typeInfo: {
         kind: 'record',
-        attributes: getContextAttributes(context.model, context.actions),
+        attributes: contextAttributesForScope(scope),
       },
     };
   }
-  const attributes = getEntityAttributes(context.model, context.actions, name);
-  const tagTypes = getEntityTagTypes(context.model, context.actions, name);
+  const attributes = entityAttributesForScope(context.model, scope, name);
+  const tagInfo = tagScopeInfo(context.model, scope, name);
   return {
     typeInfo: { kind: 'record', attributes },
-    ...(tagTypes.length > 0 ? { tagTypes } : {}),
+    ...(tagInfo.hasReceiver ? { canReceiveTags: true } : {}),
+    ...(tagInfo.tagTypes.length > 0 ? { tagTypes: tagInfo.tagTypes } : {}),
+    ...(tagInfo.knownTagTypes.length > 0 ? { knownTagTypes: tagInfo.knownTagTypes } : {}),
   };
 }
 
@@ -249,10 +283,13 @@ function contextForOffset(
   model: CedarSchemaModel,
   text: string,
   offset: number,
+  document?: CedarDocument,
 ): PolicyTypeContext {
+  const scope = resolvePolicyScope(model, text, offset, document);
   return {
     model,
-    actions: resolveActionScope(model, getCedarActionScope(text, offset)),
+    actions: scope.actions,
+    scope,
   };
 }
 
@@ -260,6 +297,7 @@ function contextForOffset(
 export function policyReceiverMethods(
   type: InferredPolicyType,
   model: CedarSchemaModel,
+  options: PolicyReceiverMethodOptions = {},
 ): PolicyMethodCompletion[] {
   const extensionType = extensionTypeName(type.typeInfo);
   if (extensionType) {
@@ -281,26 +319,32 @@ export function policyReceiverMethods(
       sortText: `3_6_${index.toString().padStart(3, '0')}`,
     }));
   }
+  // `hasTag` is valid on any entity type. `getTag` needs a matching guard and
+  // a single common tag type across every possible entity type.
+  const methods = availableTagMethods(
+    hasTagReceiver(type),
+    tagTypesForType(type, model),
+    options.tagGuarded === true,
+  );
+  if (methods.length === 0) return [];
   const tags = tagTypeNames(type, model);
-  if (tags.length > 0) {
-    return POLICY_TAG_METHODS.map((method, index) => ({
-      name: method.name,
-      insertText: `${method.name}("")`,
-      detail: method.detail,
-      documentation: tagMethodMarkdown(method, tags),
-      sortText: `4_${index.toString().padStart(2, '0')}`,
-    }));
-  }
-  return [];
+  return methods.map((method, index) => ({
+    name: method.name,
+    insertText: `${method.name}("")`,
+    detail: method.detail,
+    documentation: tagMethodMarkdown(method, tags),
+    sortText: `4_${index.toString().padStart(2, '0')}`,
+  }));
 }
 
 function methodDocumentation(
   type: InferredPolicyType,
   methodName: string,
   model: CedarSchemaModel,
+  options: PolicyReceiverMethodOptions = {},
 ): string | null {
   return (
-    policyReceiverMethods(type, model).find((method) => method.name === methodName)
+    policyReceiverMethods(type, model, options).find((method) => method.name === methodName)
       ?.documentation ?? null
   );
 }
@@ -321,18 +365,24 @@ export function inferPolicyReceiverAtOffset(
   if (attributeNode) {
     const receiver = attributeNode.children[0];
     if (!receiver) return null;
+    const tagReceiverSignature = receiverSignature(receiver);
     return {
-      type: inferPolicyExpressionType(receiver, contextForOffset(model, text, offset)),
+      type: inferPolicyExpressionType(receiver, contextForOffset(model, text, offset, document)),
       allowMethods: true,
+      ...(tagReceiverSignature !== undefined ? { tagReceiverSignature } : {}),
+      cst: { document, path },
     };
   }
   const hasNode = deepestNode(path, ['binary']);
   if (hasNode?.attrs?.operator === 'has') {
     const receiver = hasNode.children[0];
     if (!receiver) return null;
+    const tagReceiverSignature = receiverSignature(receiver);
     return {
-      type: inferPolicyExpressionType(receiver, contextForOffset(model, text, offset)),
+      type: inferPolicyExpressionType(receiver, contextForOffset(model, text, offset, document)),
       allowMethods: false,
+      ...(tagReceiverSignature !== undefined ? { tagReceiverSignature } : {}),
+      cst: { document, path },
     };
   }
   return null;
@@ -368,14 +418,32 @@ export function inferPolicyHoverAtOffset(
   }
   const receiver = current?.children[0];
   if (!receiver) return null;
-  const receiverType = inferPolicyExpressionType(receiver, contextForOffset(model, text, offset));
+  const receiverType = inferPolicyExpressionType(
+    receiver,
+    contextForOffset(model, text, offset, document),
+  );
   const segment = chain.segments[segmentIndex];
+  const tagReceiverSignature = receiverSignature(receiver);
+  // Only `getTag` documentation depends on a proven `hasTag` guard (`hasTag`
+  // is never gated), so ordinary attribute hovers skip guard extraction.
+  let tagGuarded = false;
+  if (segment.name === 'getTag' && tagReceiverSignature !== undefined) {
+    // `current` is the node for the hovered segment, so a `getTag` call that is
+    // not the last chain segment still contributes its key to the guard check.
+    const tagKey = getTagCallKeyFromNode(current);
+    tagGuarded = tagGuardAllows(
+      getCedarTagGuards(text, offset, document, path),
+      tagReceiverSignature,
+      tagKey,
+    );
+  }
+  const methodOptions: PolicyReceiverMethodOptions = { tagGuarded };
   if (segment.kind === 'method') {
-    const documentation = methodDocumentation(receiverType, segment.name, model);
+    const documentation = methodDocumentation(receiverType, segment.name, model, methodOptions);
     return documentation ? { kind: 'method', documentation } : null;
   }
   const attribute = findAttributeOnType(receiverType, segment.name, model);
   if (attribute) return { kind: 'attribute', attribute };
-  const documentation = methodDocumentation(receiverType, segment.name, model);
+  const documentation = methodDocumentation(receiverType, segment.name, model, methodOptions);
   return documentation ? { kind: 'method', documentation } : null;
 }

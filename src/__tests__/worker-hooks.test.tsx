@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { linkSchemas, schemaCompleteness } from '../api';
@@ -289,6 +290,73 @@ describe('CedarWorkerService', () => {
       await expect(Promise.all(pending)).resolves.toEqual(
         modes.map((_, index) => [diag(`mode-${index}`)]),
       );
+    });
+
+    it('forwards empty-string schemas and raw Cedar schema strings unchanged', async () => {
+      const { workers, factory } = createWorkerFactory();
+      const service = createService({ workerFactory: factory });
+      const ready = service.connect();
+      const worker = workers[0];
+      worker.completeInit(CEDAR_VERSION);
+      await expect(ready).resolves.toBe(true);
+
+      const rawCedar = 'entity User { name: String };';
+      const policyPending = service.validatePolicy('permit(principal, action, resource);', '', [
+        '',
+      ]);
+      const entitiesPending = service.validateJson({ type: 'entities' }, '[]', rawCedar);
+      const linkPending = service.linkSchemas(['']);
+      const completenessPending = service.schemaCompleteness('');
+      await flushMicrotasks();
+
+      const policyRequest = worker.messagesOfType<{ id: number }>('validate-policy')[0];
+      const entitiesRequest = worker.messagesOfType<{ id: number }>('validate-json')[0];
+      const linkRequest = worker.messagesOfType<{ id: number }>('link-schemas')[0];
+      const completenessRequest = worker.messagesOfType<{ id: number }>('schema-completeness')[0];
+      expect(policyRequest).toMatchObject({ schema: '', linkedSchemas: [''] });
+      expect(entitiesRequest).toMatchObject({ schema: rawCedar });
+      expect(linkRequest).toMatchObject({ schemas: [''] });
+      expect(completenessRequest).toMatchObject({ schema: '' });
+
+      worker.emit({
+        type: 'validate-policy-response',
+        id: policyRequest.id,
+        diagnostics: [],
+      });
+      worker.emit({
+        type: 'validate-json-response',
+        id: entitiesRequest.id,
+        diagnostics: [],
+      });
+      worker.emit({
+        type: 'link-schemas-response',
+        id: linkRequest.id,
+        schema: {},
+        complete: true,
+        externalEntityTypes: [],
+        externalActions: [],
+      });
+      worker.emit({
+        type: 'schema-completeness-response',
+        id: completenessRequest.id,
+        complete: true,
+        externalEntityTypes: [],
+        externalActions: [],
+      });
+
+      await expect(policyPending).resolves.toEqual([]);
+      await expect(entitiesPending).resolves.toEqual([]);
+      await expect(linkPending).resolves.toMatchObject({
+        success: true,
+        schema: {},
+        complete: true,
+        errors: [],
+      });
+      await expect(completenessPending).resolves.toMatchObject({
+        success: true,
+        complete: true,
+        errors: [],
+      });
     });
 
     it('ignores unknown response ids and responses whose type does not match the request', async () => {
@@ -963,5 +1031,21 @@ describe('CedarWorkerService', () => {
       expect(snapshots).toHaveLength(2);
       unsubscribe();
     });
+  });
+});
+
+describe('worker module side effects', () => {
+  it('does not clobber an existing window self.onmessage when imported in jsdom', async () => {
+    const existing = vi.fn();
+    const previous = window.onmessage;
+    window.onmessage = existing as unknown as typeof window.onmessage;
+    vi.resetModules();
+    try {
+      await import('../workers/cedar.worker');
+      expect(window.onmessage).toBe(existing);
+    } finally {
+      window.onmessage = previous;
+      vi.resetModules();
+    }
   });
 });

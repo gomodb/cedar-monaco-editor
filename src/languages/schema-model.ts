@@ -13,7 +13,7 @@ import {
   displayType,
   isRecord,
   qualifyName,
-  resolveActionTypeName,
+  quoteCedarString,
   resolveEntityTypeName,
   resolveType,
   type SchemaAttributeInfo,
@@ -66,9 +66,10 @@ export function parseJsonSchemaInput(schema: SchemaInput): CedarSchemaModel | nu
 
 function collectNamespaces(raw: unknown): NamespaceEntry[] {
   if (!isRecord(raw)) return [];
-  if (isRecord(raw.entityTypes) || isRecord(raw.actions) || isRecord(raw.commonTypes)) {
-    return [{ namespace: '', raw }];
-  }
+  // Per the Cedar JSON schema format, the top level is always a map from
+  // namespace name to namespace definition. The empty namespace is the key
+  // `""`, never an unwrapped namespace definition. Namespaces named
+  // `actions` / `entityTypes` / `commonTypes` are therefore ordinary keys.
   return Object.entries(raw)
     .filter((entry): entry is [string, UnknownRecord] => isRecord(entry[1]))
     .map(([namespace, definition]) => ({ namespace, raw: definition }));
@@ -84,14 +85,17 @@ function collectEntityNames(namespaces: NamespaceEntry[]): Set<string> {
   return names;
 }
 
-function collectActionTypes(namespaces: NamespaceEntry[]): Set<string> {
-  const actionTypes = new Set<string>();
+function collectActionIds(namespaces: NamespaceEntry[]): Map<string, Set<string>> {
+  const actionIdsByType = new Map<string, Set<string>>();
   for (const { namespace, raw } of namespaces) {
-    if (Object.keys(asRecord(raw.actions)).length > 0) {
-      actionTypes.add(qualifyName(namespace, 'Action'));
-    }
+    const actionIds = Object.keys(asRecord(raw.actions));
+    if (actionIds.length === 0) continue;
+    const actionType = qualifyName(namespace, 'Action');
+    const ids = actionIdsByType.get(actionType) ?? new Set<string>();
+    for (const id of actionIds) ids.add(id);
+    actionIdsByType.set(actionType, ids);
   }
-  return actionTypes;
+  return actionIdsByType;
 }
 
 function collectCommonTypes(namespaces: NamespaceEntry[]): Map<string, CommonTypeDefinition> {
@@ -141,25 +145,38 @@ function normalizeAction(
   const action = asRecord(rawAction);
   const appliesTo = asRecord(action.appliesTo);
   const actionType = qualifyName(namespace, 'Action');
+  const currentActionIds = context.actionIdsByType.get(actionType);
+  const rootActionIds = context.actionIdsByType.get('Action');
   const memberOf = (Array.isArray(action.memberOf) ? action.memberOf : [])
     .map((entry) => {
       const reference = asRecord(entry);
       if (typeof reference.id !== 'string') return null;
-      // An explicit unqualified `type` names the root `Action` entity type;
-      // omitting it means the current namespace's action type (JSON schema
-      // docs: omit `type` for same-namespace groups).
-      const type =
-        typeof reference.type === 'string'
+      const writtenType =
+        typeof reference.type === 'string' && reference.type.length > 0
           ? reference.type
-          : resolveActionTypeName('Action', context);
-      return `${type}::"${reference.id}"`;
+          : undefined;
+      let type: string;
+      if (writtenType !== undefined && writtenType.includes('::')) {
+        // Qualified action types (e.g. `Other::Action`) are used as written.
+        type = writtenType;
+      } else if (currentActionIds?.has(reference.id)) {
+        // Cedar resolves an omitted or unqualified `type` by looking for the
+        // target action id in the current namespace first.
+        type = actionType;
+      } else if (rootActionIds?.has(reference.id)) {
+        type = 'Action';
+      } else {
+        // Unresolved target: fall back to the current namespace's action type.
+        type = actionType;
+      }
+      return `${type}::${quoteCedarString(reference.id)}`;
     })
     .filter((value): value is string => value !== null);
 
   return {
     id,
     actionType,
-    fullName: `${actionType}::"${id}"`,
+    fullName: `${actionType}::${quoteCedarString(id)}`,
     principalTypes: asStringArray(appliesTo.principalTypes).map((type) =>
       resolveEntityTypeName(type, context),
     ),
@@ -181,7 +198,7 @@ export function normalizeCedarSchema(raw: unknown): CedarSchemaModel {
   const namespaces = collectNamespaces(raw);
   const entityNames = collectEntityNames(namespaces);
   const commonTypes = collectCommonTypes(namespaces);
-  const actionTypes = collectActionTypes(namespaces);
+  const actionIdsByType = collectActionIds(namespaces);
   const entityTypes: CedarEntityInfo[] = [];
   const actions: CedarActionInfo[] = [];
   const commonTypeInfos: CedarCommonTypeInfo[] = [];
@@ -191,7 +208,7 @@ export function normalizeCedarSchema(raw: unknown): CedarSchemaModel {
       namespace,
       commonTypes,
       entityNames,
-      actionTypes,
+      actionIdsByType,
     };
     for (const [name, entity] of Object.entries(asRecord(definition.entityTypes))) {
       entityTypes.push(normalizeEntity(namespace, name, entity, context));
@@ -248,7 +265,21 @@ export function findEntityType(model: CedarSchemaModel, name: string): CedarEnti
 }
 
 /**
- * Finds an action by full UID, or by action type + id / unambiguous id.
+ * Finds an entity type by exact qualified name only. Policy/JSON consumers that
+ * must match Cedar's name-resolution rules should use this instead of the
+ * short-name fallback in `findEntityType`.
+ */
+export function findEntityTypeExact(
+  model: CedarSchemaModel,
+  name: string,
+): CedarEntityInfo | undefined {
+  return model.entityTypes.find((entity) => entity.name === name);
+}
+
+/**
+ * Finds an action by exact action type + id. An empty `actionType` defaults to
+ * the root `Action` type; no short-name, suffix or unique-id fallback is
+ * applied, matching Cedar's strict action UID resolution.
  */
 export function findAction(
   model: CedarSchemaModel,
@@ -256,42 +287,54 @@ export function findAction(
   id: string,
 ): CedarActionInfo | undefined {
   const normalizedType = actionType || 'Action';
-  const exact = model.actions.find(
-    (action) =>
-      action.id === id &&
-      (action.actionType === normalizedType || action.actionType.endsWith(`::${normalizedType}`)),
-  );
-  if (exact) return exact;
-  const idMatches = model.actions.filter((action) => action.id === id);
-  return idMatches.length === 1 ? idMatches[0] : undefined;
+  return model.actions.find((action) => action.id === id && action.actionType === normalizedType);
+}
+
+export interface CedarActionScopeReference {
+  actionType: string;
+  id: string;
+  /**
+   * `eq` matches only the referenced action; `in` (or omitted, for legacy
+   * callers) also includes transitive descendant actions via `memberOf`.
+   */
+  operator?: 'eq' | 'in';
 }
 
 /**
- * Resolves action UIDs referenced by a policy's `action` constraint, including
- * descendant actions of an action group. Empty input returns no actions.
+ * Resolves action UIDs referenced by a policy's `action` constraint. `eq`
+ * references match only the referenced action; `in` (and references without an
+ * operator, for legacy callers) include transitive descendants of action
+ * groups. The union across references is returned in model order; empty input
+ * or only-unresolvable references return no actions.
  */
 export function resolveActionScope(
   model: CedarSchemaModel,
-  references: Array<{ actionType: string; id: string }>,
+  references: ReadonlyArray<CedarActionScopeReference>,
 ): CedarActionInfo[] {
-  const matched = references
-    .map((reference) => findAction(model, reference.actionType, reference.id))
-    .filter((action): action is CedarActionInfo => action !== undefined);
-  if (matched.length === 0) return [];
-
-  const fullNames = new Set(matched.map((action) => action.fullName));
+  const included = new Set<string>();
+  const expanded = new Set<string>();
+  for (const reference of references) {
+    const action = findAction(model, reference.actionType, reference.id);
+    if (!action) continue;
+    included.add(action.fullName);
+    if (reference.operator !== 'eq') expanded.add(action.fullName);
+  }
+  if (expanded.size === 0) {
+    return model.actions.filter((action) => included.has(action.fullName));
+  }
   let changed = true;
   while (changed) {
     changed = false;
     for (const action of model.actions) {
-      if (fullNames.has(action.fullName)) continue;
-      if (action.memberOf.some((parent) => fullNames.has(parent))) {
-        fullNames.add(action.fullName);
+      if (expanded.has(action.fullName)) continue;
+      if (action.memberOf.some((parent) => expanded.has(parent))) {
+        expanded.add(action.fullName);
+        included.add(action.fullName);
         changed = true;
       }
     }
   }
-  return model.actions.filter((action) => fullNames.has(action.fullName));
+  return model.actions.filter((action) => included.has(action.fullName));
 }
 
 /** Merges attribute declarations from multiple possible record shapes. */

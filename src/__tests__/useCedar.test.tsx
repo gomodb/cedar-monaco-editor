@@ -352,6 +352,33 @@ describe('useCedar (worker-backed, provider-scoped)', () => {
     expect(worker.messagesOfType('link-schemas')).toHaveLength(2);
   });
 
+  it('forwards empty-string and raw Cedar schema inputs instead of dropping them', async () => {
+    const { result } = renderUseCedar({});
+    await waitFor(() => expect(result.current.isReady).toBe(true), { timeout: 2000 });
+    const worker = FakeWorker.instances[0];
+
+    await expect(
+      result.current.validate('permit(principal, action, resource);', ''),
+    ).resolves.toEqual({ success: true, errors: [] });
+    const emptySchemaRequest = worker.messagesOfType('validate-policy')[0];
+    expect(emptySchemaRequest).toMatchObject({
+      type: 'validate-policy',
+      schema: '',
+    });
+
+    await expect(
+      result.current.validate(
+        'permit(principal, action, resource);',
+        'entity User { name: String };',
+      ),
+    ).resolves.toEqual({ success: true, errors: [] });
+    const cedarSchemaRequest = worker.messagesOfType('validate-policy')[1];
+    expect(cedarSchemaRequest).toMatchObject({
+      type: 'validate-policy',
+      schema: 'entity User { name: String };',
+    });
+  });
+
   it('surfaces worker init failure and fails open with the error message', async () => {
     const config: FakeWorkerConfig = { init: 'not-ready', initError: 'wasm init failed' };
     const { result } = renderUseCedar(config);

@@ -1,4 +1,5 @@
 import { JSON_ISSUE_MESSAGES as M } from './messages.js';
+import { scanJsonComment } from './trivia.js';
 import type { JsonParseIssue, JsonTrailingComment, TextSpan } from './types.js';
 
 /**
@@ -200,23 +201,18 @@ export function tokenizeJson(text: string): JsonLexResult {
       index += 1;
       continue;
     }
-    if (char === '/' && text[index + 1] === '/') {
-      const start = index;
-      index += 2;
-      while (index < length && text[index] !== '\n' && text[index] !== '\r') index += 1;
-      if (index >= length) trailingComment = { kind: 'line', start };
-      continue;
-    }
-    if (char === '/' && text[index + 1] === '*') {
-      const start = index;
-      const close = text.indexOf('*/', index + 2);
-      if (close === -1) {
-        issues.push({ message: M.unclosedComment, span: { start: index, end: length } });
-        trailingComment = { kind: 'block', start };
-        index = length;
-        continue;
+    const comment = scanJsonComment(text, index);
+    if (comment) {
+      if (comment.kind === 'line') {
+        if (comment.end >= length) trailingComment = { kind: 'line', start: comment.start };
+      } else if (!comment.closed) {
+        issues.push({
+          message: M.unclosedComment,
+          span: { start: comment.start, end: length },
+        });
+        trailingComment = { kind: 'block', start: comment.start };
       }
-      index = close + 2;
+      index = comment.end;
       continue;
     }
     if (char === '{') {

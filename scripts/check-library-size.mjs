@@ -10,10 +10,28 @@ const DIST = 'dist';
  * by unit tests, while this script protects the published package graphs.
  */
 const BUDGETS = {
-  root: { raw: 220_000, gzip: 52_000 },
-  core: { raw: 42_000, gzip: 11_000 },
-  react: { raw: 220_000, gzip: 52_000 },
-  worker: { raw: 13_000, gzip: 4_500 },
+  // Re-baselined after the schema-intelligence follow-up and review rounds,
+  // then re-measured after the Cedar lexer leaf-import cleanup. Measured:
+  // root 289.86 kB / 70.20 kB gzip, react 289.55 kB / 70.01 kB gzip, core
+  // 51.29 kB / 13.61 kB gzip, worker 37.56 kB / 11.63 kB gzip. The budgets
+  // keep a small margin (~3-4 % raw, ~2.5-3.5 % gzip) so the guard catches
+  // meaningful regressions rather than a few bytes of churn. Root/react share
+  // the editor chunks; the core graph stays lean (imports the Cedar lexer leaf
+  // directly and pulls no parser) but includes verified validation/transport
+  // handling in CedarClient/SchemaRegistry.
+  root: { raw: 300_000, gzip: 72_000 },
+  core: { raw: 53_000, gzip: 14_000 },
+  react: { raw: 300_000, gzip: 72_000 },
+  // The worker includes the tolerant JSON AST for precise JSON content
+  // positions, duplicate-key locating, and JSON schema semantic diagnostics,
+  // plus the review-round scanners (UTF-8 JSON columns, specific-error
+  // selection, escape-aware name/semantic locating, target matching). The
+  // Cedar parser is not in the emitted worker/core graphs: link target matching
+  // and external-declaration indexing import the tolerant Cedar lexer leaf
+  // directly, so the worker build transforms 20 modules instead of 32.
+  // Measured 37.56 kB / 11.63 kB gzip at re-baseline (39/12 kB budgets carry
+  // ~3.8 % raw and ~3.2 % gzip headroom).
+  worker: { raw: 39_000, gzip: 12_000 },
 };
 
 if (!existsSync(DIST)) {

@@ -41,11 +41,19 @@ test.describe('schema-aware policy editing', () => {
     ).toBeVisible();
 
     await page.keyboard.press('Escape');
-    await pasteEditorContent(page, wrapper, 'permit(principal is App::Color::"');
+    await pasteEditorContent(page, wrapper, 'permit(principal == App::Color::"');
     await page.keyboard.press('Control+Space');
     await expect(
       suggest.locator('.monaco-list-row').filter({ hasText: 'red' }).first(),
     ).toBeVisible();
+
+    await page.keyboard.press('Escape');
+    await pasteEditorContent(page, wrapper, 'permit(principal is App::Color::"');
+    await page.keyboard.press('Control+Space');
+    await expect(
+      suggest.locator('.monaco-list-row').filter({ hasText: 'red' }),
+      '`is` takes an entity type; enum EID completion is only valid for entity UIDs (`==`/`in`).',
+    ).toHaveCount(0);
   });
 
   test('converts Cedar-format schemas in the worker for completions', async ({ page }) => {

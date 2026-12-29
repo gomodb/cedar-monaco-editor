@@ -16,21 +16,40 @@ import type { CedarAttributeBase } from './cedar-attribute-types.js';
 import { type AttributeChain, chainFromExpression } from './cedar-attribute-types.js';
 import type { CedarHoverTarget } from './cedar-hover-types.js';
 import { extensionMethodReturnType } from './policy-language-data.js';
+import {
+  type CedarScopeVariable,
+  expressionCompletionContext,
+  scopeClauseAt,
+  scopeNodeFor,
+} from './policy-scope-context.js';
 
 export type { CedarAttributeBase } from './cedar-attribute-types.js';
 export type { CedarHoverTarget } from './cedar-hover-types.js';
+export type {
+  CedarActionClause,
+  CedarActionReference,
+  CedarActionScopeDetails,
+  CedarEntityTypeNarrowing,
+  CedarScopeVariable,
+  CedarTagGuard,
+} from './policy-scope-context.js';
+export {
+  getCedarActionScope,
+  getCedarActionScopeDetails,
+  getCedarEntityTypeNarrowing,
+  getCedarTagGuards,
+  tagGuardAllows,
+} from './policy-scope-context.js';
 
-export type CedarScopeVariable = 'principal' | 'resource' | 'action';
-
-export interface CedarActionReference {
-  actionType: string;
-  id: string;
-}
+export type CedarScopeOperator = 'is' | 'in' | '==' | ',';
 
 export type CedarCompletionContext =
   | { kind: 'none' }
   | { kind: 'scope-variable' }
+  | { kind: 'template-slot'; variable: CedarScopeVariable }
+  | { kind: 'scope-operator'; variable: CedarScopeVariable; operators: CedarScopeOperator[] }
   | { kind: 'entity-type' }
+  | { kind: 'entity-uid' }
   | { kind: 'entity-eid'; entityType: string }
   | { kind: 'action'; inString: boolean; actionType?: string }
   | {
@@ -61,58 +80,139 @@ function tokenKindAt(document: CedarDocument, offset: number): CedarToken | unde
   return tokenAtOffset(document.tokens, offset);
 }
 
-function scopeNodeFor(path: CedarNode[], offset: number): CedarNode | undefined {
-  for (let index = path.length - 1; index >= 0; index -= 1) {
-    const node = path[index];
-    if (node.kind === 'scope' && offset >= node.span.start && offset <= node.span.end) {
-      return node;
-    }
-  }
-  return undefined;
-}
-
-function scopeClauseTokens(
-  document: CedarDocument,
-  scope: CedarNode,
-  offset: number,
-): CedarToken[] {
-  const tokens = document.tokens.filter(
-    (token) =>
-      token.kind !== 'comment' && token.span.start >= scope.span.start && token.span.start < offset,
-  );
-  let depth = 0;
-  let startIndex = 0;
-  for (let index = 0; index < tokens.length; index += 1) {
-    const token = tokens[index];
-    if (token.kind !== 'punct') continue;
-    if (token.text === '[' || token.text === '{') depth += 1;
-    else if (token.text === ']' || token.text === '}') depth -= 1;
-    else if (token.text === '(') {
-      if (index === 0) startIndex = 1;
-      else depth += 1;
-    } else if (token.text === ')' && depth > 0) depth -= 1;
-    else if (token.text === ',' && depth === 0) startIndex = index + 1;
-  }
-  return tokens.slice(startIndex);
-}
-
 function scopeCompletionContext(
   document: CedarDocument,
   scope: CedarNode,
   offset: number,
-): CedarCompletionContext {
-  const current = scopeClauseTokens(document, scope, offset);
+): CedarCompletionContext | null {
+  // `scopeNodeFor` treats the closing `)` as part of the scope; a cursor at or
+  // after it is outside the scope and must not be offered scope operators.
+  if (document.text[scope.span.end - 1] === ')' && offset >= scope.span.end) return null;
+
+  const clauseCount =
+    typeof scope.attrs?.clauseCount === 'number' ? scope.attrs.clauseCount : scope.children.length;
+  const { clauseIndex, clauseTokens: current } = scopeClauseAt(document, scope, offset);
+  // Cedar scopes have exactly three clauses; nothing can follow the third.
+  if (clauseCount >= 3 && clauseIndex >= 3) return { kind: 'none' };
+  // `resource` is always the third (last) clause; a comma after it would add an
+  // invalid fourth clause.
+  const isLastClause = clauseIndex >= 2;
+
   const words = current.filter((token) => token.kind === 'word');
   const variableToken = words.find((token) => SCOPE_VARIABLES.has(token.text));
   if (!variableToken) return { kind: 'scope-variable' };
   const variable = variableToken.text as CedarScopeVariable;
   const last = current[current.length - 1];
   const typingVariable =
-    words.length === 1 && last !== undefined && last.kind === 'word' && last.span.end === offset;
+    words.length === 1 && last !== undefined && last.kind === 'word' && last.span.end >= offset;
   if (typingVariable) return { kind: 'scope-variable' };
-  if (last?.kind === 'word' && last.text === 'is') return { kind: 'entity-type' };
-  if (variable === 'action') return { kind: 'action', inString: false };
-  return { kind: 'entity-type' };
+
+  const variableIndex = current.indexOf(variableToken);
+  const rest = current.slice(variableIndex + 1);
+  let hasIs = false;
+  let hasIn = false;
+  let hasEq = false;
+  let listDepth = 0;
+  for (const token of rest) {
+    // A token the cursor is still inside is not a completed keyword or
+    // delimiter yet (`i|s`, `A|pp::`).
+    const complete = token.span.end <= offset;
+    if (token.kind === 'punct') {
+      if (complete && token.text === '[') listDepth += 1;
+      else if (complete && token.text === ']') listDepth = Math.max(0, listDepth - 1);
+      else if (complete && token.text === '==') hasEq = true;
+      continue;
+    }
+    if (token.kind !== 'word') continue;
+    if (complete && token.text === 'is') hasIs = true;
+    else if (complete && token.text === 'in') hasIn = true;
+  }
+
+  const targetContext = (): CedarCompletionContext =>
+    variable === 'action' ? { kind: 'action', inString: false } : { kind: 'entity-uid' };
+
+  // `is` is not a valid action-clause operator; Cedar rejects `action is ...`.
+  // Do not treat the operand as an entity type (or template slot) there.
+  if (variable === 'action' && hasIs) return { kind: 'none' };
+
+  // Cedar only allows scope lists for `action in [ ... ]`; a principal or
+  // resource list is a parse error, so do not offer UID list items there. This
+  // must run before template-slot handling so a `?` inside such a list is not
+  // treated as a slot position.
+  const insideList = listDepth > 0 && hasIn;
+  if (insideList && variable !== 'action') return { kind: 'none' };
+
+  // A template slot (`?principal` / `?resource`) is a scope target, never an
+  // entity UID position: complete the slot name for the current clause instead
+  // of inserting a UID. A slot is only legal after `==` or `in`, and a slot is
+  // never a list element: a `?` inside an action list (which accepts UIDs but
+  // never slots) is not a slot position either. After `is` the operand is an
+  // entity type, and a lone `?` without an operator is not a slot position.
+  const slotIndex = rest.findIndex((token) => token.kind === 'punct' && token.text === '?');
+  if (insideList && slotIndex >= 0) return { kind: 'none' };
+  const typingTemplateSlot =
+    slotIndex >= 0 &&
+    (rest[slotIndex] === last ||
+      (rest[slotIndex + 1] === last &&
+        last.kind === 'word' &&
+        last.span.end >= offset &&
+        last.span.start >= rest[slotIndex].span.end));
+  if (typingTemplateSlot) {
+    if (hasEq || hasIn) return { kind: 'template-slot', variable };
+    if (hasIs) return { kind: 'entity-type' };
+    return { kind: 'none' };
+  }
+
+  if (insideList) return targetContext();
+
+  // Right after `is`: only entity types are valid.
+  if (last?.kind === 'word' && last.text === 'is' && last.span.end <= offset) {
+    return { kind: 'entity-type' };
+  }
+
+  // Right after `in` / `==`: entity UIDs for principal/resource, action UIDs
+  // for action. Bare entity type names are a parse error in these positions.
+  if (
+    last !== undefined &&
+    last.span.end <= offset &&
+    ((last.kind === 'punct' && last.text === '==') || (last.kind === 'word' && last.text === 'in'))
+  ) {
+    return targetContext();
+  }
+
+  // After `::` (or a single `:` while a namespace is being typed) the name is
+  // still missing, even when the cursor sits after the separator (`App:: |`,
+  // `App: |`).
+  if (last?.kind === 'punct' && (last.text === '::' || last.text === ':')) {
+    if (hasIs && !hasIn && !hasEq) return { kind: 'entity-type' };
+    return targetContext();
+  }
+
+  // Cursor inside/at the end of the last word: still typing the entity type or
+  // the UID/action name (`App::Us|er`, `App::User|`).
+  if (last !== undefined && last.kind === 'word' && last.span.end >= offset) {
+    if (hasIs && !hasIn && !hasEq) return { kind: 'entity-type' };
+    if (hasIn || hasEq) return targetContext();
+  }
+
+  // The target is complete; only scope operators that can legally follow are
+  // offered (e.g. `principal is User |` -> `in` or `,`). The last (`resource`)
+  // clause never gets `,`.
+  const comma: CedarScopeOperator[] = isLastClause ? [] : [','];
+  if (variable === 'action') {
+    return {
+      kind: 'scope-operator',
+      variable,
+      operators: hasIn || hasEq ? comma : ['in', '==', ...comma],
+    };
+  }
+  if (hasIn || hasEq) {
+    return { kind: 'scope-operator', variable, operators: comma };
+  }
+  if (hasIs) {
+    return { kind: 'scope-operator', variable, operators: ['in', ...comma] };
+  }
+  return { kind: 'scope-operator', variable, operators: ['is', 'in', '==', ...comma] };
 }
 
 function attributeCompletionContext(
@@ -199,8 +299,17 @@ function uidCompletionContext(
   path: CedarNode[],
   offset: number,
 ): CedarCompletionContext | null {
+  // Only complete UIDs when the CST actually parsed a UID here. In particular
+  // `principal is App::Group::"` is invalid syntax (the right-hand side of `is`
+  // is an entity type, not an entity UID) and its string must not trigger enum
+  // EID completion or hover.
+  const uidNode = uidHoverNode(path);
+  if (!uidNode) return null;
   const token = tokenKindAt(document, offset);
-  if (!token || token.kind !== 'string') return null;
+  // Without a string token at the cursor we are still typing the type prefix
+  // (`App::` / `App::Action::`); the surrounding scope/expression context
+  // classifies that position (entity UID vs action UID).
+  if (token?.kind !== 'string') return null;
   const tokenTarget = stringUidTarget(document, token, offset);
   if (tokenTarget?.kind === 'action') {
     return { kind: 'action', inString: true, actionType: tokenTarget.actionType };
@@ -208,8 +317,6 @@ function uidCompletionContext(
   if (tokenTarget?.kind === 'entity-eid') {
     return { kind: 'entity-eid', entityType: tokenTarget.entityType };
   }
-  const uidNode = uidHoverNode(path);
-  if (!uidNode) return null;
   const attrs = uidNode.attrs ?? {};
   if (uidNode.kind === 'actionUid') {
     const actionType = typeof attrs.actionType === 'string' ? attrs.actionType : undefined;
@@ -228,6 +335,12 @@ export function getCedarCompletionContext(text: string, offset: number): CedarCo
   if (token?.kind === 'comment') return { kind: 'none' };
 
   const path = nodePathAtOffset(document.root, offset);
+  // Invalid scope lists for principal/resource must suppress UID/EID
+  // completion (including in-string enum values) before UID context runs.
+  const scope = scopeNodeFor(path, offset);
+  const scopeContext = scope ? scopeCompletionContext(document, scope, offset) : null;
+  if (scopeContext?.kind === 'none') return { kind: 'none' };
+
   const uidContext = uidCompletionContext(document, path, offset);
   if (uidContext) return uidContext;
   if (token?.kind === 'string') return { kind: 'none' };
@@ -235,50 +348,12 @@ export function getCedarCompletionContext(text: string, offset: number): CedarCo
   const attributeContext = attributeCompletionContext(path, offset);
   if (attributeContext) return attributeContext;
 
-  const scope = scopeNodeFor(path, offset);
-  if (scope) return scopeCompletionContext(document, scope, offset);
+  if (scopeContext) return scopeContext;
+
+  const expressionContext = expressionCompletionContext(document, path, offset);
+  if (expressionContext) return expressionContext;
 
   return { kind: 'expression' };
-}
-
-function collectActionUids(node: CedarNode, references: CedarActionReference[]): void {
-  if (node.kind === 'actionUid') {
-    const actionType = node.attrs?.actionType;
-    const id = node.attrs?.id;
-    if (typeof actionType === 'string' && typeof id === 'string') {
-      references.push({ actionType, id });
-    }
-    return;
-  }
-  for (const child of node.children) collectActionUids(child, references);
-}
-
-function policyForOffset(document: CedarDocument, offset: number): CedarNode | undefined {
-  let policy: CedarNode | undefined;
-  for (const child of document.root.children) {
-    if (child.kind !== 'policy') continue;
-    if (child.span.start > offset) break;
-    policy = child;
-  }
-  return policy;
-}
-
-/**
- * Extracts action UIDs referenced by `action == ...` or `action in ...` clauses
- * in the policy containing the cursor. Used to scope attribute/context completions.
- */
-export function getCedarActionScope(text: string, offset: number): CedarActionReference[] {
-  const document = parsePolicySet(text);
-  const policy = policyForOffset(document, offset);
-  if (!policy) return [];
-  const scope = policy.children.find((child) => child.kind === 'scope');
-  if (!scope) return [];
-  const references: CedarActionReference[] = [];
-  for (const clause of scope.children) {
-    if (clause.kind !== 'scopeClause' || clause.attrs?.variable !== 'action') continue;
-    collectActionUids(clause, references);
-  }
-  return references;
 }
 
 function baseIdentifierTarget(chain: AttributeChain): CedarHoverTarget | null {
@@ -341,12 +416,14 @@ function identifierTargetFor(node: CedarNode | undefined): CedarHoverTarget | nu
 function hoverTargetInDocument(document: CedarDocument, offset: number): CedarHoverTarget | null {
   const token = tokenKindAt(document, offset);
   if (token?.kind === 'comment') return null;
-  const tokenUid = stringUidTarget(document, token, offset);
-  if (tokenUid) return tokenUid;
   const path = nodePathAtOffset(document.root, offset);
 
   const uidNode = uidHoverNode(path);
   if (uidNode) {
+    // Only interpret the string as a UID when the CST parsed a UID node here;
+    // `principal is App::Group::"G1"` is not a UID position.
+    const tokenUid = stringUidTarget(document, token, offset);
+    if (tokenUid) return tokenUid;
     const attrs = uidNode.attrs ?? {};
     if (uidNode.kind === 'actionUid') {
       const actionType = attrs.actionType;

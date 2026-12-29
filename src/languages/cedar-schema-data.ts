@@ -1,7 +1,15 @@
+/** Namespace that holds Cedar's built-in primitive and extension types. */
+export const BUILTIN_NAMESPACE = '__cedar';
+
 export interface SchemaKeywordInfo {
   label: string;
   detail: string;
   documentation: string;
+}
+
+export interface SchemaTypeKeywordInfo extends SchemaKeywordInfo {
+  /** Detail used for the unqualified suffix after `__cedar::`. */
+  detailUnqualified?: string;
 }
 
 export const SCHEMA_KEYWORDS: SchemaKeywordInfo[] = [
@@ -68,14 +76,15 @@ export const SCHEMA_KEYWORDS: SchemaKeywordInfo[] = [
   },
 ];
 
-export const SCHEMA_TYPE_KEYWORDS: SchemaKeywordInfo[] = [
+export const SCHEMA_TYPE_KEYWORDS: SchemaTypeKeywordInfo[] = [
   { label: 'String', detail: 'Cedar type', documentation: 'Cedar string type.' },
   { label: 'Long', detail: 'Cedar type', documentation: 'Cedar 64-bit integer type.' },
   { label: 'Bool', detail: 'Cedar type', documentation: 'Cedar boolean type.' },
-  { label: 'Set', detail: 'Cedar type', documentation: 'Cedar set type, e.g. `Set<String>`.' },
-  { label: 'Record', detail: 'Cedar type', documentation: 'Cedar record type.' },
-  { label: 'Entity', detail: 'Cedar type', documentation: 'Cedar entity reference type.' },
-  { label: 'Extension', detail: 'Cedar type', documentation: 'Cedar extension type.' },
+  {
+    label: 'Set',
+    detail: 'Cedar type',
+    documentation: 'Cedar set type, e.g. `Set<String>` (inserts `Set<>` with the cursor inside).',
+  },
   {
     label: 'ipaddr',
     detail: 'Cedar extension type',
@@ -95,6 +104,55 @@ export const SCHEMA_TYPE_KEYWORDS: SchemaKeywordInfo[] = [
     label: 'duration',
     detail: 'Cedar extension type',
     documentation: 'Cedar duration extension type.',
+  },
+  {
+    label: `${BUILTIN_NAMESPACE}::String`,
+    detail: 'qualified Cedar type',
+    detailUnqualified: 'Cedar type',
+    documentation:
+      'Fully-qualified Cedar string type; use it to refer to the primitive even when an entity or common type named `String` is declared.',
+  },
+  {
+    label: `${BUILTIN_NAMESPACE}::Long`,
+    detail: 'qualified Cedar type',
+    detailUnqualified: 'Cedar type',
+    documentation:
+      'Fully-qualified Cedar 64-bit integer type; use it to disambiguate from a declared type named `Long`.',
+  },
+  {
+    label: `${BUILTIN_NAMESPACE}::Bool`,
+    detail: 'qualified Cedar type',
+    detailUnqualified: 'Cedar type',
+    documentation:
+      'Fully-qualified Cedar boolean type; use it to disambiguate from a declared type named `Bool`.',
+  },
+  {
+    label: `${BUILTIN_NAMESPACE}::ipaddr`,
+    detail: 'qualified Cedar extension type',
+    detailUnqualified: 'Cedar extension type',
+    documentation:
+      'Fully-qualified Cedar IP address extension type; use it to disambiguate from a common type named `ipaddr`.',
+  },
+  {
+    label: `${BUILTIN_NAMESPACE}::decimal`,
+    detail: 'qualified Cedar extension type',
+    detailUnqualified: 'Cedar extension type',
+    documentation:
+      'Fully-qualified Cedar decimal extension type; use it to disambiguate from a common type named `decimal`.',
+  },
+  {
+    label: `${BUILTIN_NAMESPACE}::datetime`,
+    detail: 'qualified Cedar extension type',
+    detailUnqualified: 'Cedar extension type',
+    documentation:
+      'Fully-qualified Cedar datetime extension type; use it to disambiguate from a common type named `datetime`.',
+  },
+  {
+    label: `${BUILTIN_NAMESPACE}::duration`,
+    detail: 'qualified Cedar extension type',
+    detailUnqualified: 'Cedar extension type',
+    documentation:
+      'Fully-qualified Cedar duration extension type; use it to disambiguate from a common type named `duration`.',
   },
 ];
 

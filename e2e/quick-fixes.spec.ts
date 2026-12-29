@@ -94,6 +94,31 @@ test.describe('Cedar policy quick fixes', () => {
     await expect(page.locator('.diagnostics')).toContainText('No issues found.');
   });
 
+  test('replaces only the failing leaf of a nested attribute typo', async ({ page }) => {
+    await page.goto('/');
+    const wrapper = await expectMonacoReady(page);
+    await expect(page.locator('.diagnostics')).toContainText('No issues found.');
+
+    await pasteEditorContent(
+      page,
+      wrapper,
+      'permit(principal, action == App::Action::"read", resource) when { context.meta.photo.file_sze == 1 };',
+    );
+    await expect(page.locator('.diagnostics')).toContainText('did you mean `file_size`');
+
+    await page.keyboard.press('Control+.');
+    const widget = page.locator('.action-widget').filter({ hasText: 'Quick Fix' });
+    const action = widget
+      .locator('.monaco-list-row')
+      .filter({ hasText: 'Replace `file_sze` with `file_size`' })
+      .first();
+    await expect(widget).toBeVisible();
+    await expect(action).toBeVisible();
+    await action.click();
+
+    await expect(page.locator('.diagnostics')).toContainText('No issues found.');
+  });
+
   test('closes an unterminated string and adds missing policy terminators', async ({ page }) => {
     await page.goto('/');
     const wrapper = await expectMonacoReady(page);
@@ -222,7 +247,7 @@ test.describe('Cedar JSON quick fixes', () => {
       wrapper,
       '{"App":{"entityTypes":{"User":{"shape":{"type":"Record","attributes":{}}}} "actions":{}}}',
     );
-    await expect(page.locator('.diagnostics')).toContainText(/Expected/);
+    await expect(page.locator('.diagnostics')).toContainText(/Schema: expected/);
 
     await page.keyboard.press('Control+.');
     const widget = page.locator('.action-widget').filter({ hasText: 'Quick Fix' });
@@ -248,7 +273,7 @@ test.describe('Cedar JSON quick fixes', () => {
       wrapper,
       '{"App":{"entityTypes":{"User":{"shape":{"type":"Record","attributes":{}}}},"actions":{}',
     );
-    await expect(page.locator('.diagnostics')).toContainText(/Expected|Unexpected/);
+    await expect(page.locator('.diagnostics')).toContainText(/Schema: (EOF|expected|Unexpected)/);
 
     await page.keyboard.press('Control+.');
     const widget = page.locator('.action-widget').filter({ hasText: 'Quick Fix' });

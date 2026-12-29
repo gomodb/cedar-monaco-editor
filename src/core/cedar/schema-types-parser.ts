@@ -296,9 +296,13 @@ export abstract class SchemaTypeParser extends CedarParserBase {
   }
 
   /**
-   * Action reference: `Action::"id"` or `Namespace::Action::"id"`. Unqualified
-   * `Action` resolves to the enclosing namespace's action type; qualified
-   * references are absolute (matching Cedar schema resolution).
+   * Action reference: `Action::"id"`, `Namespace::Action::"id"`, or a bare
+   * action name (`Name := IDENT | STR`, e.g. `in [ReadActions]` or
+   * `in ["read"]`). Bare names, like unqualified `Action::"id"`, resolve to
+   * the enclosing namespace's action type first and fall back to the root
+   * `Action` type; qualified references are absolute. Both bare forms carry
+   * `name` (the written action name) so consumers can distinguish them from
+   * typed references while retaining `id`/`writtenType` for UID-style lookup.
    */
   protected parseActionRef(namespace: string | undefined): CedarNode {
     const start = this.currentOffset();
@@ -306,15 +310,12 @@ export abstract class SchemaTypeParser extends CedarParserBase {
     if (first?.kind === 'string') {
       this.advance();
       const actionType = qualifyName(namespace, 'Action');
-      this.issue(
-        'Expected an action type such as Action::"id" before the action id',
-        first.span,
-        'expected-action-type',
-      );
+      const id = first.value ?? '';
       return this.node('actionRef', first.span.start, first.span.end, [this.stringNode(first)], {
         actionType,
         writtenType: 'Action',
-        id: first.value ?? '',
+        id,
+        name: id,
       });
     }
     const path = this.consumeWordPath();
@@ -326,6 +327,17 @@ export abstract class SchemaTypeParser extends CedarParserBase {
         return this.errorNode(message, first.span.start, first.span.end);
       }
       return this.errorNode(message, start, start);
+    }
+    // `Ref := Name` — a single bare identifier is a complete action reference,
+    // not an action type missing its `::"id"` suffix.
+    if (path.segments.length === 1 && !this.at('::')) {
+      const actionType = qualifyName(namespace, 'Action');
+      return this.node('actionRef', path.start, path.end, [], {
+        actionType,
+        writtenType: 'Action',
+        id: path.name,
+        name: path.name,
+      });
     }
     const writtenType = path.name;
     const actionType =

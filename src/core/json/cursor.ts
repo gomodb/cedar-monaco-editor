@@ -1,5 +1,6 @@
 import { isJsonWhitespace } from './lexer.js';
 import { openContainers } from './meta.js';
+import { scanJsonComment, scanJsonString } from './trivia.js';
 import type {
   JsonArrayNode,
   JsonCursorContext,
@@ -131,18 +132,10 @@ function nextSignificantIndex(text: string, from: number): number {
       index += 1;
       continue;
     }
-    if (char === '/' && text[index + 1] === '/') {
-      index += 2;
-      while (index < length && text[index] !== '\n' && text[index] !== '\r') index += 1;
-      continue;
-    }
-    if (char === '/' && text[index + 1] === '*') {
-      const close = text.indexOf('*/', index + 2);
-      if (close === -1) return length;
-      index = close + 2;
-      continue;
-    }
-    return index;
+    const comment = scanJsonComment(text, index);
+    if (!comment) return index;
+    if (comment.kind === 'block' && !comment.closed) return length;
+    index = comment.end;
   }
   return length;
 }
@@ -154,7 +147,6 @@ function nextSignificantIndex(text: string, from: number): number {
  * A cursor inside a comment keeps the last code character before the comment.
  */
 function lastCodeCharBefore(text: string, start: number, offset: number): string {
-  const length = text.length;
   let index = start + 1;
   let last = text[start] ?? '{';
   while (index < offset) {
@@ -163,38 +155,19 @@ function lastCodeCharBefore(text: string, start: number, offset: number): string
       index += 1;
       continue;
     }
-    if (char === '/' && text[index + 1] === '/') {
-      let cursor = index + 2;
-      while (cursor < offset && text[cursor] !== '\n' && text[cursor] !== '\r') cursor += 1;
-      index = cursor;
-      continue;
-    }
-    if (char === '/' && text[index + 1] === '*') {
-      const close = text.indexOf('*/', index + 2);
-      if (close === -1 || close + 2 > offset) {
-        index = offset;
-        continue;
+    const comment = scanJsonComment(text, index);
+    if (comment) {
+      if (comment.kind === 'block') {
+        index = !comment.closed || comment.end > offset ? offset : comment.end;
+      } else {
+        index = Math.min(comment.end, offset);
       }
-      index = close + 2;
       continue;
     }
     if (char === '"') {
-      let cursor = index + 1;
-      let terminated = false;
-      while (cursor < length) {
-        if (text[cursor] === '\\') {
-          cursor += 2;
-          continue;
-        }
-        if (text[cursor] === '"') {
-          cursor += 1;
-          terminated = true;
-          break;
-        }
-        cursor += 1;
-      }
+      const string = scanJsonString(text, index);
       last = '"';
-      index = !terminated || cursor > offset ? offset : cursor;
+      index = !string.terminated || string.end > offset ? offset : string.end;
       continue;
     }
     last = char;
