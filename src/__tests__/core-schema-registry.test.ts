@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { quoteCedarString } from '../core/cedar/strings';
 import { CedarClient, clientForService } from '../core/cedar-client';
+import { DUPLICATE_JSON_KEY_MESSAGE } from '../core/schema-json-diagnostics';
 import {
   DESCRIBE_NO_RESULT_ERROR,
   DESCRIBE_TIMEOUT_ERROR,
@@ -22,6 +23,7 @@ import {
   CedarWorkerService,
   DESCRIBE_NO_RESULT_ERROR as SERVICE_DESCRIBE_NO_RESULT_ERROR,
 } from '../workers/cedar-service';
+import { handleLinkSchemas, validateJsonSchemaContent } from '../workers/schema-linking';
 
 const linkedSchema = {
   App: {
@@ -258,6 +260,46 @@ const schemaValue = (schema: SchemaInput | undefined): string | undefined => {
   if (schema === undefined) return undefined;
   return typeof schema === 'string' ? schema : schema.value;
 };
+
+// Real cedar-wasm handlers for the fake worker rig, so JSON schema-mode tests
+// exercise Cedar's actual base validation messages and link results.
+const nodeWasm = cedarWasmNode as unknown as Parameters<typeof validateJsonSchemaContent>[1];
+
+const describeJsonSource = (message: RecordedWorkerMessage): Record<string, unknown> | null => {
+  const value = schemaValue(message.schema);
+  if (value === undefined) return null;
+  try {
+    const parsed: unknown = JSON.parse(value);
+    return typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
+  }
+};
+
+const realLinkResponse = (message: RecordedWorkerMessage) => {
+  const response = handleLinkSchemas(nodeWasm, {
+    type: 'link-schemas',
+    id: message.id ?? 0,
+    schemas: message.schemas ?? [],
+  });
+  if (response.error) {
+    return {
+      error: response.error,
+      ...(response.issues ? { issues: response.issues } : {}),
+    };
+  }
+  return {
+    schema: response.schema ?? {},
+    complete: response.complete,
+    externalEntityTypes: response.externalEntityTypes,
+    externalActions: response.externalActions,
+  };
+};
+
+const realJsonSchemaValidation = (message: RecordedWorkerMessage) =>
+  validateJsonSchemaContent(message.content ?? '', nodeWasm);
 
 interface RecordedWorkerMessage {
   type: string;
@@ -1807,6 +1849,359 @@ describe('CedarClient', () => {
     } finally {
       client.dispose();
       warnSpy.mockRestore();
+    }
+  });
+
+  it('validates JSON schema mode against current content linked with linkedSchemas', async () => {
+    const current = JSON.stringify(
+      {
+        App: {
+          entityTypes: {
+            User: { shape: { type: 'Record', attributes: {} } },
+            Folder: { external: true },
+          },
+          actions: {
+            read: {
+              appliesTo: { principalTypes: ['User'], resourceTypes: ['Folder'] },
+            },
+            publish: { external: true },
+          },
+        },
+      },
+      null,
+      2,
+    );
+    const linked = JSON.stringify(
+      {
+        App: {
+          entityTypes: {
+            User: { external: true },
+            Folder: {
+              shape: { type: 'Record', attributes: { name: { type: 'String' } } },
+            },
+          },
+          actions: {
+            publish: {
+              appliesTo: { principalTypes: ['User'], resourceTypes: ['Folder'] },
+            },
+          },
+        },
+      },
+      null,
+      2,
+    );
+    // In schema mode the `schema` prop is ignored: the edited content is the
+    // primary schema, so an unrelated/invalid prop must not affect linking.
+    const ignoredSchema = JSON.stringify({
+      Ignored: { entityTypes: { Nope: { external: true } }, actions: {} },
+    });
+    const { client, workers } = createWorkerRig({
+      describe: describeJsonSource,
+      linkSchemas: realLinkResponse,
+      validateJson: realJsonSchemaValidation,
+    });
+    try {
+      await expect(
+        client.validateJson({ type: 'schema' }, current, ignoredSchema, [linked]),
+      ).resolves.toEqual([]);
+      const linkRequest = lastRequest(workers[0]!.posted, 'link-schemas');
+      expect(linkRequest?.schemas).toEqual([{ type: 'cedarJson', value: current }, linked]);
+      const baseRequest = lastRequest(workers[0]!.posted, 'validate-json');
+      expect(baseRequest?.content).toBe(current);
+      expect(baseRequest?.mode).toEqual({ type: 'schema' });
+      expect(baseRequest?.schema).toBeUndefined();
+      expect(baseRequest?.linkedSchemas).toBeUndefined();
+
+      await expect(
+        client.validateJsonVerified({ type: 'schema' }, current, ignoredSchema, [linked]),
+      ).resolves.toEqual({ diagnostics: [], verified: true });
+      // The successful link is cached and shared by both validation calls.
+      expect(workers[0]!.posted.filter((message) => message.type === 'link-schemas')).toHaveLength(
+        1,
+      );
+    } finally {
+      client.dispose();
+    }
+  });
+
+  it('keeps duplicate-key diagnostics from base validation when linked resolution succeeds', async () => {
+    const current = [
+      '{',
+      '  "": {',
+      '    "entityTypes": {',
+      '      "User": { "shape": { "type": "Record", "attributes": {} } },',
+      '      "User": { "shape": { "type": "Record", "attributes": { "name": { "type": "String" } } } }',
+      '    },',
+      '    "actions": {}',
+      '  }',
+      '}',
+    ].join('\n');
+    const linked = JSON.stringify({ App: { entityTypes: { Folder: {} }, actions: {} } });
+    const { client } = createWorkerRig({
+      describe: describeJsonSource,
+      linkSchemas: realLinkResponse,
+      validateJson: realJsonSchemaValidation,
+    });
+    try {
+      const diagnostics = await client.validateJson({ type: 'schema' }, current, undefined, [
+        linked,
+      ]);
+      // JSON.parse in the link path keeps only the last duplicate key, so the
+      // link succeeds; base validation is the only duplicate-key source.
+      expect(diagnostics).toHaveLength(1);
+      expect(diagnostics[0]).toMatchObject({
+        message: `Schema: ${DUPLICATE_JSON_KEY_MESSAGE}`,
+        severity: 'error',
+        startLineNumber: 5,
+        startColumn: 7,
+        endLineNumber: 5,
+        endColumn: 13,
+      });
+      await expect(
+        client.validateJsonVerified({ type: 'schema' }, current, undefined, [linked]),
+      ).resolves.toEqual({ diagnostics, verified: true });
+    } finally {
+      client.dispose();
+    }
+  });
+
+  it('returns precise base JSON errors when a linked-only reference fails linking', async () => {
+    const current = [
+      '{',
+      '  "": {',
+      '    "entityTypes": {',
+      '      "User": {',
+      '        "shape": {',
+      '          "type": "Record",',
+      '          "attributes": {',
+      '            "folder": { "type": "Entity", "name": "Folder" }',
+      '          }',
+      '        }',
+      '      }',
+      '    },',
+      '    "actions": {',
+      '      "read": {',
+      '        "appliesTo": {',
+      '          "principalTypes": ["User"],',
+      '          "resourceTypes": ["Folder"]',
+      '        }',
+      '      }',
+      '    }',
+      '  }',
+      '}',
+    ].join('\n');
+    const linked = JSON.stringify({ '': { entityTypes: { Folder: {} }, actions: {} } });
+    const expected = validateJsonSchemaContent(current, nodeWasm);
+    expect(expected.length).toBeGreaterThan(0);
+    expect(expected[0]?.message).toContain('failed to resolve type');
+    const { client, workers } = createWorkerRig({
+      describe: describeJsonSource,
+      linkSchemas: realLinkResponse,
+      validateJson: realJsonSchemaValidation,
+    });
+    try {
+      const diagnostics = await client.validateJson({ type: 'schema' }, current, undefined, [
+        linked,
+      ]);
+      expect(diagnostics).toEqual(expected);
+      expect(
+        diagnostics.every((diagnostic) => !diagnostic.message.includes('Linked schema #')),
+      ).toBe(true);
+      expect(lastRequest(workers[0]!.posted, 'link-schemas')?.schemas).toEqual([
+        { type: 'cedarJson', value: current },
+        linked,
+      ]);
+      await expect(
+        client.validateJsonVerified({ type: 'schema' }, current, undefined, [linked]),
+      ).resolves.toEqual({ diagnostics: expected, verified: true });
+      expect(workers[0]!.posted.filter((message) => message.type === 'link-schemas')).toHaveLength(
+        1,
+      );
+    } finally {
+      client.dispose();
+    }
+  });
+
+  it('maps clean-base JSON schema link conflicts to linked-schema diagnostics', async () => {
+    const current = JSON.stringify({ '': { entityTypes: { User: {} }, actions: {} } });
+    const linked = JSON.stringify({
+      '': {
+        entityTypes: { User: { shape: { type: 'Record', attributes: {} } } },
+        actions: {},
+      },
+    });
+    const { client, workers } = createWorkerRig({
+      describe: describeJsonSource,
+      linkSchemas: realLinkResponse,
+      validateJson: realJsonSchemaValidation,
+    });
+    try {
+      const diagnostics = await client.validateJson({ type: 'schema' }, current, undefined, [
+        linked,
+      ]);
+      expect(diagnostics).toHaveLength(1);
+      expect(diagnostics[0]).toMatchObject({
+        message: 'Linked schema #1 (linkedSchemas[0]): entity type `User` is defined twice',
+        severity: 'error',
+        startLineNumber: 1,
+        startColumn: 1,
+        endLineNumber: 1,
+        endColumn: 1,
+      });
+      expect(workers[0]!.posted.filter((message) => message.type === 'validate-json')).toHaveLength(
+        1,
+      );
+      await expect(
+        client.validateJsonVerified({ type: 'schema' }, current, undefined, [linked]),
+      ).resolves.toEqual({ diagnostics, verified: true });
+    } finally {
+      client.dispose();
+    }
+  });
+
+  it('accepts a linked JSON schema with unresolved externals at the core validation layer', async () => {
+    const current = JSON.stringify(
+      {
+        '': {
+          entityTypes: {
+            Folder: { external: true },
+            Missing: { external: true },
+          },
+          actions: {
+            read: { external: true },
+            ghost: { external: true },
+          },
+        },
+      },
+      null,
+      2,
+    );
+    const linked = JSON.stringify(
+      {
+        '': {
+          entityTypes: {
+            Folder: { shape: { type: 'Record', attributes: {} } },
+            LinkedOnly: { external: true },
+          },
+          actions: {
+            read: {
+              appliesTo: { principalTypes: ['Folder'], resourceTypes: ['Folder'] },
+            },
+          },
+        },
+      },
+      null,
+      2,
+    );
+    const { client, workers } = createWorkerRig({
+      describe: describeJsonSource,
+      linkSchemas: realLinkResponse,
+      validateJson: realJsonSchemaValidation,
+    });
+    try {
+      const diagnostics = await client.validateJsonVerified(
+        { type: 'schema' },
+        current,
+        undefined,
+        [linked],
+      );
+      expect(diagnostics.verified).toBe(true);
+      // Incomplete-external warnings are editor diagnostics: the language
+      // layer anchors them through the tolerant JSON AST while `./core` stays
+      // free of the JSON parser. Core validation reports link/schema errors
+      // only.
+      expect(diagnostics.diagnostics).toEqual([]);
+      expect(workers[0]!.posted.filter((message) => message.type === 'link-schemas')).toHaveLength(
+        1,
+      );
+    } finally {
+      client.dispose();
+    }
+  });
+
+  it('fails open and reports unverified for JSON schema mode linked worker/link failures', async () => {
+    const current = JSON.stringify({ '': { entityTypes: { User: {} }, actions: {} } });
+    const linked = JSON.stringify({ '': { entityTypes: { Team: {} }, actions: {} } });
+
+    const failedInit = createWorkerRig({ init: 'fail' });
+    try {
+      await expect(
+        failedInit.client.validateJson({ type: 'schema' }, current, undefined, [linked]),
+      ).resolves.toEqual([]);
+      await expect(
+        failedInit.client.validateJsonVerified({ type: 'schema' }, current, undefined, [linked]),
+      ).resolves.toEqual({ diagnostics: [], verified: false });
+      expect(failedInit.client.getSnapshot().isReady).toBe(false);
+      expect(
+        failedInit.workers[0]?.posted.filter((message) => message.type === 'link-schemas'),
+      ).toHaveLength(0);
+    } finally {
+      failedInit.client.dispose();
+    }
+
+    const failedLink = createWorkerRig({
+      linkSchemas: () => ({ error: 'Cedar wasm not initialized' }),
+    });
+    try {
+      await expect(
+        failedLink.client.validateJson({ type: 'schema' }, current, undefined, [linked]),
+      ).resolves.toEqual([]);
+      await expect(
+        failedLink.client.validateJsonVerified({ type: 'schema' }, current, undefined, [linked]),
+      ).resolves.toEqual({ diagnostics: [], verified: false });
+      // A link transport failure fails open before base validation is attempted.
+      expect(
+        failedLink.workers[0]?.posted.filter((message) => message.type === 'validate-json'),
+      ).toHaveLength(0);
+    } finally {
+      failedLink.client.dispose();
+    }
+  });
+
+  it('marks JSON schema mode linked results unverified when base validation times out after a cached link', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const current = JSON.stringify({ '': { entityTypes: { User: {} }, actions: {} } });
+    const linked = JSON.stringify({ '': { entityTypes: { Team: {} }, actions: {} } });
+    const { client } = createWorkerRig({
+      requestTimeoutMs: 20,
+      describe: () => ({}),
+      linkSchemas: () => ({ schema: linkedSchema, complete: true }),
+      dropRequests: { 'validate-json': 1 },
+    });
+    try {
+      await expect(
+        client.validateJsonVerified({ type: 'schema' }, current, undefined, [linked]),
+      ).resolves.toEqual({ diagnostics: [], verified: false });
+      await expect(
+        client.validateJsonVerified({ type: 'schema' }, current, undefined, [linked]),
+      ).resolves.toEqual({ diagnostics: [], verified: true });
+    } finally {
+      client.dispose();
+      warnSpy.mockRestore();
+    }
+  });
+
+  it('keeps schema-mode validation direct when no linked schemas are supplied', async () => {
+    const current = JSON.stringify({ '': { entityTypes: { User: {} }, actions: {} } });
+    const schemaProp = 'entity Ignored;';
+    const { client, workers } = createWorkerRig({ validateJson: realJsonSchemaValidation });
+    try {
+      await expect(client.validateJson({ type: 'schema' }, current, schemaProp)).resolves.toEqual(
+        [],
+      );
+      const request = lastRequest(workers[0]!.posted, 'validate-json');
+      expect(request?.content).toBe(current);
+      expect(request?.schema).toBe(schemaProp);
+      expect(request?.linkedSchemas).toBeUndefined();
+      await expect(client.validateJsonVerified({ type: 'schema' }, current)).resolves.toEqual({
+        diagnostics: [],
+        verified: true,
+      });
+      expect(workers[0]!.posted.filter((message) => message.type === 'link-schemas')).toHaveLength(
+        0,
+      );
+    } finally {
+      client.dispose();
     }
   });
 

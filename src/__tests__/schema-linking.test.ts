@@ -27,6 +27,7 @@ import {
 } from '../core/schema-diagnostics';
 import { DUPLICATE_JSON_KEY_MESSAGE } from '../core/schema-json-diagnostics';
 import { cedarTargetMatch, issueTarget } from '../core/schema-targets';
+import { mapJsonSchemaIncompleteExternalWarnings } from '../languages/json-schema-external-warnings';
 import {
   bindWorkerMessageHandler,
   handleDescribeSchema,
@@ -1740,6 +1741,239 @@ namespace App {
         endColumn: 1,
       });
     }
+  });
+
+  it('anchors JSON schema incomplete-external warnings at declaration keys and warns for linked-only ones', () => {
+    const content = [
+      '{',
+      '  "": {',
+      '    "entityTypes": {',
+      '      "RootMissing": { "external": true },',
+      '      "Root": { "external": true }',
+      '    },',
+      '    "actions": {',
+      '      "rootAct": { "external": true }',
+      '    }',
+      '  },',
+      '  "App": {',
+      '    "entityTypes": {',
+      '      "Missing": { "external": true },',
+      '      "Folder": { "external": true }',
+      '    },',
+      '    "actions": {',
+      '      "do": { "external": true },',
+      `      "don't": { "external": true }`,
+      '    }',
+      '  }',
+      '}',
+    ].join('\n');
+    const escapedAction = String.raw`App::Action::"don\'t"`;
+    const warnings = mapJsonSchemaIncompleteExternalWarnings(
+      content,
+      ['RootMissing', 'App::Missing', 'App::Folder', 'LinkedOnly'],
+      ['Action::"rootAct"', 'App::Action::"do"', escapedAction, 'Action::"ghost"'],
+    );
+    const anchor = (needle: string) => {
+      const location = lineColumnOf(content, needle);
+      return {
+        startLineNumber: location.line,
+        startColumn: location.column,
+        endLineNumber: location.line,
+        endColumn: location.column + needle.length,
+      };
+    };
+    expect(warnings).toHaveLength(8);
+    expect(warnings[0]).toMatchObject({
+      message:
+        'Schema is incomplete: external entity type `RootMissing` is not defined by a linked schema.',
+      severity: 'warning',
+      ...anchor('"RootMissing"'),
+    });
+    expect(warnings[1]).toMatchObject({
+      message:
+        'Schema is incomplete: external entity type `App::Missing` is not defined by a linked schema.',
+      ...anchor('"Missing"'),
+    });
+    expect(warnings[2]).toMatchObject({
+      message:
+        'Schema is incomplete: external entity type `App::Folder` is not defined by a linked schema.',
+      ...anchor('"Folder"'),
+    });
+    expect(warnings[3]).toMatchObject({
+      message:
+        'Schema is incomplete: external entity type `LinkedOnly` (no matching declaration found in this schema) is not defined by a linked schema.',
+      severity: 'warning',
+      startLineNumber: 1,
+      startColumn: 1,
+      endLineNumber: 1,
+      endColumn: 1,
+    });
+    expect(warnings[4]).toMatchObject({
+      message:
+        'Schema is incomplete: external action `Action::"rootAct"` is not defined by a linked schema.',
+      ...anchor('"rootAct"'),
+    });
+    expect(warnings[5]).toMatchObject({
+      message:
+        'Schema is incomplete: external action `App::Action::"do"` is not defined by a linked schema.',
+      ...anchor('"do"'),
+    });
+    expect(warnings[6]).toMatchObject({
+      message: `Schema is incomplete: external action \`${escapedAction}\` is not defined by a linked schema.`,
+      ...anchor('"don\'t"'),
+    });
+    expect(warnings[7]).toMatchObject({
+      message:
+        'Schema is incomplete: external action `Action::"ghost"` (no matching declaration found in this schema) is not defined by a linked schema.',
+      startLineNumber: 1,
+      startColumn: 1,
+      endLineNumber: 1,
+      endColumn: 1,
+    });
+  });
+
+  it('anchors JSON schema external actions with cedar-wasm wire escaping including NUL ids', () => {
+    const content = JSON.stringify(
+      {
+        '': {
+          entityTypes: { Missing: { external: true } },
+          actions: {
+            "don't": { external: true },
+            'a\u0000b': { external: true },
+            read: { external: true },
+          },
+        },
+        App: {
+          entityTypes: { Folder: { external: true } },
+          actions: { do: { external: true } },
+        },
+      },
+      null,
+      2,
+    );
+    const linked = JSON.stringify({ Other: { entityTypes: { Thing: {} }, actions: {} } });
+    const response = handleLinkSchemas(wasm, {
+      type: 'link-schemas',
+      id: 1,
+      schemas: [content, linked],
+    });
+    expect(response.error).toBeUndefined();
+    const warnings = mapJsonSchemaIncompleteExternalWarnings(
+      content,
+      response.externalEntityTypes ?? [],
+      response.externalActions ?? [],
+    );
+    const wireNul = String.raw`Action::"a\0b"`;
+    const wireApostrophe = String.raw`Action::"don\'t"`;
+    expect(response.externalActions).toEqual([
+      wireNul,
+      wireApostrophe,
+      'Action::"read"',
+      'App::Action::"do"',
+    ]);
+    const anchor = (needle: string) => {
+      const location = lineColumnOf(content, needle);
+      return {
+        startLineNumber: location.line,
+        startColumn: location.column,
+        endLineNumber: location.line,
+        endColumn: location.column + needle.length,
+      };
+    };
+    expect(warnings).toHaveLength(6);
+    expect(warnings[0]).toMatchObject({
+      message:
+        'Schema is incomplete: external entity type `App::Folder` is not defined by a linked schema.',
+      ...anchor('"Folder"'),
+    });
+    expect(warnings[1]).toMatchObject({
+      message:
+        'Schema is incomplete: external entity type `Missing` is not defined by a linked schema.',
+      ...anchor('"Missing"'),
+    });
+    expect(warnings[2]).toMatchObject({
+      message: `Schema is incomplete: external action \`${wireNul}\` is not defined by a linked schema.`,
+      ...anchor(JSON.stringify('a\u0000b')),
+    });
+    expect(warnings[3]).toMatchObject({
+      message: `Schema is incomplete: external action \`${wireApostrophe}\` is not defined by a linked schema.`,
+      ...anchor('"don\'t"'),
+    });
+    expect(warnings[4]).toMatchObject({
+      message:
+        'Schema is incomplete: external action `Action::"read"` is not defined by a linked schema.',
+      ...anchor('"read"'),
+    });
+    expect(warnings[5]).toMatchObject({
+      message:
+        'Schema is incomplete: external action `App::Action::"do"` is not defined by a linked schema.',
+      ...anchor('"do"'),
+    });
+  });
+
+  it('matches nested namespace keys in JSON schema declarations', () => {
+    const content = JSON.stringify(
+      {
+        'App::Nested': {
+          entityTypes: { Missing: { external: true } },
+          actions: { do: { external: true } },
+        },
+      },
+      null,
+      2,
+    );
+    const warnings = mapJsonSchemaIncompleteExternalWarnings(
+      content,
+      ['App::Nested::Missing'],
+      ['App::Nested::Action::"do"'],
+    );
+    const anchor = (needle: string) => {
+      const location = lineColumnOf(content, needle);
+      return {
+        startLineNumber: location.line,
+        startColumn: location.column,
+        endLineNumber: location.line,
+        endColumn: location.column + needle.length,
+      };
+    };
+    expect(warnings).toHaveLength(2);
+    expect(warnings[0]).toMatchObject({
+      message:
+        'Schema is incomplete: external entity type `App::Nested::Missing` is not defined by a linked schema.',
+      ...anchor('"Missing"'),
+    });
+    expect(warnings[1]).toMatchObject({
+      message:
+        'Schema is incomplete: external action `App::Nested::Action::"do"` is not defined by a linked schema.',
+      ...anchor('"do"'),
+    });
+  });
+
+  it('keeps JSON schema external warnings crash-free on comments and incomplete syntax', () => {
+    const content = [
+      '// external entity Ghost { }',
+      '{"": {"entityTypes": {"Missing": {"external": true,',
+      '  "shape": {"type": "Record"',
+    ].join('\n');
+    const warnings = mapJsonSchemaIncompleteExternalWarnings(content, ['Missing', 'Ghost'], []);
+    const missing = lineColumnOf(content, '"Missing"');
+    expect(warnings).toHaveLength(2);
+    expect(warnings[0]).toMatchObject({
+      message:
+        'Schema is incomplete: external entity type `Missing` is not defined by a linked schema.',
+      startLineNumber: missing.line,
+      startColumn: missing.column,
+      endLineNumber: missing.line,
+      endColumn: missing.column + '"Missing"'.length,
+    });
+    expect(warnings[1]).toMatchObject({
+      message:
+        'Schema is incomplete: external entity type `Ghost` (no matching declaration found in this schema) is not defined by a linked schema.',
+      startLineNumber: 1,
+      startColumn: 1,
+      endLineNumber: 1,
+      endColumn: 1,
+    });
   });
 });
 

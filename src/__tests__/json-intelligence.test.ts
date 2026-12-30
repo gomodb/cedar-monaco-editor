@@ -262,6 +262,36 @@ const commonModel = normalizeCedarSchema({
   },
 });
 
+const linkedSchemaModel = normalizeCedarSchema({
+  App: {
+    entityTypes: {
+      Folder: {
+        shape: {
+          type: 'Record',
+          attributes: { name: { type: 'String' } },
+        },
+      },
+      Extra: {
+        shape: {
+          type: 'Record',
+          attributes: { extraAttr: { type: 'String' } },
+        },
+      },
+    },
+    commonTypes: {
+      FolderInfo: {
+        type: 'Record',
+        attributes: { folder: { type: 'Entity', name: 'Folder' } },
+      },
+    },
+    actions: {
+      manage: {
+        appliesTo: { principalTypes: ['Folder'], resourceTypes: ['Folder'] },
+      },
+    },
+  },
+});
+
 const valueModel = normalizeCedarSchema({
   Other: {
     entityTypes: { Admin: { shape: { type: 'Record', attributes: {} } } },
@@ -3443,6 +3473,48 @@ describe('Cedar JSON editor hover', () => {
     expect(markdown(hoverAtCursor(schemaMode, commonEntityText, commonShadowModel))).toContain(
       '**Common type** `App::X`',
     );
+  });
+
+  it('documents locally-declared externals from the linked schema model in schema hover', () => {
+    const schemaMode = { type: 'schema' as const };
+    // A primary schema references a linked definition through a local
+    // `external` entity declaration; hover resolves the linked shape.
+    const externalEntityList = hoverAtCursor(
+      schemaMode,
+      '{"App":{"entityTypes":{"Folder":{"external":true},"User":{"shape":{"type":"Record","attributes":{}}}},"actions":{"read":{"appliesTo":{"principalTypes":["User"],"resourceTypes":["‸Folder"]}}}}}',
+      linkedSchemaModel,
+    );
+    expect(markdown(externalEntityList)).toContain('**Entity type** `App::Folder`');
+    expect(markdown(externalEntityList)).toContain('Attributes:');
+    expect(markdown(externalEntityList)).toContain('name');
+
+    const externalEntityName = hoverAtCursor(
+      schemaMode,
+      '{"App":{"entityTypes":{"Folder":{"external":true},"User":{"shape":{"type":"Record","attributes":{"folder":{"type":"Entity","name":"‸Folder"}}}}}}}',
+      linkedSchemaModel,
+    );
+    expect(markdown(externalEntityName)).toContain('**Entity type** `App::Folder`');
+    expect(markdown(externalEntityName)).toContain('name');
+
+    // A current-document common type gets full type info from the resolved
+    // model (the linked definition resolves its external entity).
+    const currentCommon = hoverAtCursor(
+      schemaMode,
+      '{"App":{"commonTypes":{"FolderInfo":{"type":"Record","attributes":{"folder":{"type":"Entity","name":"Folder"}}}},"entityTypes":{"Folder":{"external":true},"User":{"shape":{"type":"Record","attributes":{"info":{"type":"‸FolderInfo"}}}}}}}',
+      linkedSchemaModel,
+    );
+    expect(markdown(currentCommon)).toContain('**Common type** `App::FolderInfo`');
+    expect(markdown(currentCommon)).toContain('folder');
+
+    // Current-document inference still resolves declarations absent from the
+    // supplied model.
+    const documentOnlyEntity = hoverAtCursor(
+      schemaMode,
+      '{"App":{"entityTypes":{"Local":{},"Holder":{"memberOfTypes":["‸Local"]}}}}',
+      linkedSchemaModel,
+    );
+    expect(markdown(documentOnlyEntity)).toContain('Cedar JSON schema entity type');
+    expect(markdown(documentOnlyEntity)).toContain('Local');
   });
 
   it('does not mislabel strings outside schema type positions as types', () => {

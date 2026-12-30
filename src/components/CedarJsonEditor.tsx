@@ -7,6 +7,7 @@ import { useStableSchema } from '../hooks/useStableSchema.js';
 import { useStableSchemas } from '../hooks/useStableSchemas.js';
 import { ensureJsonIntelligenceRegistered } from '../languages/json-intelligence.js';
 import { ensureJsonQuickFixesRegistered } from '../languages/json-quick-fixes-provider.js';
+import { mapJsonSchemaIncompleteExternalWarnings } from '../languages/json-schema-external-warnings.js';
 import { bindQuickFixes } from '../languages/quick-fix-shared.js';
 import { bindSchemaIntelligence, primeSchemaIntelligence } from '../languages/schema-binding.js';
 import { useOptionalCedarRuntime } from '../provider.js';
@@ -28,7 +29,10 @@ export interface CedarJsonEditorProps {
   onChange?: (value: string) => void;
   mode: CedarJsonEditorMode;
   schema?: SchemaInput;
-  /** Additional schemas linked with `schema` (e.g. definitions for `external` declarations). */
+  /**
+   * Additional schemas linked with `schema` (entities/context) or with the
+   * edited document (schema mode) to resolve `external` declarations.
+   */
   linkedSchemas?: SchemaInput[];
   onValidate?: (diagnostics: CedarEditorDiagnostic[]) => void;
   onError?: (error: unknown) => void;
@@ -78,15 +82,42 @@ export const CedarJsonEditor: React.FC<CedarJsonEditorProps> = ({
 }) => {
   const runtime = useOptionalCedarRuntime();
   const validateImmediate = useCallback(
-    (
+    async (
       validateMode: CedarJsonEditorMode,
       content: string,
       schema?: SchemaInput,
       linkedSchemas?: SchemaInput[],
-    ): Promise<CedarEditorDiagnostic[]> =>
-      runtime
-        ? runtime.client.validateJson(validateMode, content, schema, linkedSchemas)
-        : Promise.resolve([]),
+    ): Promise<CedarEditorDiagnostic[]> => {
+      if (!runtime) return [];
+      if (validateMode.type === 'schema' && linkedSchemas && linkedSchemas.length > 0) {
+        const result = await runtime.client.validateJsonVerified(
+          validateMode,
+          content,
+          schema,
+          linkedSchemas,
+        );
+        if (!result.verified) return result.diagnostics;
+        // Incomplete-external warnings are anchored through the tolerant JSON
+        // AST in the language layer, so `./core` stays parser-free.
+        const resolved = runtime.schemas.peek({ type: 'cedarJson', value: content }, linkedSchemas);
+        if (!resolved?.schema || resolved.complete !== false) return result.diagnostics;
+        return [
+          ...result.diagnostics,
+          ...mapJsonSchemaIncompleteExternalWarnings(
+            content,
+            resolved.externalEntityTypes,
+            resolved.externalActions,
+          ),
+        ];
+      }
+      const diagnostics = await runtime.client.validateJson(
+        validateMode,
+        content,
+        schema,
+        linkedSchemas,
+      );
+      return diagnostics;
+    },
     [runtime],
   );
   const validate = useDebouncedValidation(validateImmediate, debounceMs);

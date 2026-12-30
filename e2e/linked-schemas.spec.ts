@@ -1,5 +1,5 @@
 import { expect, test } from './fixtures';
-import { expectMonacoReady, pasteEditorContent } from './helpers';
+import { expectMonacoReady, goToPosition, pasteEditorContent } from './helpers';
 
 test.describe('linked schemas', () => {
   test('links external declarations for validation and completion', async ({ page }) => {
@@ -170,5 +170,70 @@ test.describe('linked schemas', () => {
     await action.first().click();
 
     await expect(page.locator('.diagnostics')).toContainText('No issues found.');
+  });
+
+  test('links external definitions for JSON schema validation and hover', async ({ page }) => {
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Linked Schemas', exact: true }).click();
+    await page.getByRole('button', { name: 'JSON Schema', exact: true }).click();
+    const wrapper = await expectMonacoReady(page);
+    await expect(page.locator('.diagnostics')).toContainText('No issues found.');
+
+    const schema =
+      '{"App":{"entityTypes":{"User":{"shape":{"type":"Record","attributes":{}}},"Folder":{"external":true}},"actions":{"read":{"appliesTo":{"principalTypes":["User"],"resourceTypes":["Folder"]}}}}}';
+    // First make the editor validate invalid content, so the subsequent
+    // "No issues found." proves the linked JSON schema validation finished and
+    // warmed the schema registry before the hover runs.
+    await pasteEditorContent(page, wrapper, '{"App":');
+    await expect(page.locator('.diagnostics')).toContainText(/error/i);
+    await pasteEditorContent(page, wrapper, schema);
+    await expect(page.locator('.diagnostics')).toContainText('No issues found.');
+
+    await goToPosition(page, 1, schema.lastIndexOf('Folder') + 1);
+    await page.keyboard.press('Control+K');
+    await page.keyboard.press('Control+I');
+
+    const hover = page.locator('.monaco-hover:visible');
+    await expect(hover).toHaveCount(1);
+    await expect(hover).toContainText('Entity type');
+    await expect(hover).toContainText('Folder');
+    await expect(hover).toContainText('name');
+  });
+
+  test('warns about unresolved external declarations in the JSON schema editor', async ({
+    page,
+  }) => {
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Linked Schemas', exact: true }).click();
+    await page.getByRole('button', { name: 'JSON Schema', exact: true }).click();
+    const wrapper = await expectMonacoReady(page);
+    await expect(page.locator('.diagnostics')).toContainText('No issues found.');
+
+    await pasteEditorContent(
+      page,
+      wrapper,
+      '{"App":{"entityTypes":{"User":{"shape":{"type":"Record","attributes":{}}},"Folder":{"external":true},"Missing":{"external":true}},"actions":{"read":{"appliesTo":{"principalTypes":["User"],"resourceTypes":["Folder"]}}}}}',
+    );
+
+    await expect(page.locator('.diagnostics')).toContainText('Schema is incomplete');
+    await expect(page.locator('.diagnostics')).toContainText('App::Missing');
+    await expect(page.locator('.diagnostics .warning').first()).toBeVisible();
+  });
+
+  test('reports link conflicts in the JSON schema editor', async ({ page }) => {
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Linked Schemas', exact: true }).click();
+    await page.getByRole('button', { name: 'JSON Schema', exact: true }).click();
+    const wrapper = await expectMonacoReady(page);
+    await expect(page.locator('.diagnostics')).toContainText('No issues found.');
+
+    await pasteEditorContent(
+      page,
+      wrapper,
+      '{"App":{"entityTypes":{"Folder":{"shape":{"type":"Record","attributes":{"name":{"type":"Long"}}}}},"actions":{"read":{"appliesTo":{"principalTypes":["Folder"],"resourceTypes":["Folder"]}}}}}',
+    );
+
+    await expect(page.locator('.diagnostics')).toContainText('defined twice');
+    await expect(page.locator('.diagnostics .error').first()).toBeVisible();
   });
 });

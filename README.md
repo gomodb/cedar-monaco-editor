@@ -177,8 +177,8 @@ Without `linkedSchemas`, schema-editor validation, completion, and hover operate
 | `value` | `string` | — | JSON source text (required). |
 | `onChange` | `(value: string) => void` | — | Called when the content changes. |
 | `mode` | `CedarJsonEditorMode` | — | Validation mode (required). |
-| `schema` | `SchemaInput` | — | Cedar schema used for validation and schema-aware editing. |
-| `linkedSchemas` | `SchemaInput[]` | — | Additional schemas linked with `schema` for entities/context validation, completion, hover, and quick fixes. |
+| `schema` | `SchemaInput` | — | Cedar schema used for validation and schema-aware editing in entities/context modes; ignored in schema mode. |
+| `linkedSchemas` | `SchemaInput[]` | — | Additional schemas linked with `schema` (entities/context) or the edited JSON schema (schema mode) to resolve `external` declarations for validation, hover, and quick fixes. |
 | `schemaIntelligence` | `boolean` | `true` | Enables mode-aware completion and hover. |
 | `quickFixes` | `boolean` | `true` | Enables verified structural quick fixes. |
 | `onValidate` | `(diagnostics: CedarEditorDiagnostic[]) => void` | — | Called with diagnostics after validation. |
@@ -192,7 +192,7 @@ Without `linkedSchemas`, schema-editor validation, completion, and hover operate
 | --- | --- | --- |
 | `{ type: 'entities' }` | Cedar entities JSON | Entity keys, UIDs, attributes, parents, and tags. |
 | `{ type: 'context'; action: { actionType: string; id: string } }` | Request context JSON | Context attributes for the selected action. |
-| `{ type: 'schema' }` | A Cedar JSON schema | Namespace-map format only (`{"": {...}}` for the empty namespace); ignores `linkedSchemas`. |
+| `{ type: 'schema' }` | A Cedar JSON schema | Namespace-map format only (`{"": {...}}` for the empty namespace). Links the edited schema with `linkedSchemas`, resolves linked definitions on hover, and warns about unresolved external declarations. |
 | `{ type: 'json' }` | Plain JSON | No Cedar validation or schema-aware suggestions. |
 
 ```tsx
@@ -214,7 +214,7 @@ Schema-aware features are enabled by default when a schema is supplied and can b
 - **Policy editing** completes schema-qualified entity and action UIDs, scoped attributes, operators, and methods; documents schema symbols, types, attributes, extensions, and enum values on hover; narrows types through `is` guards and relevant conditions; and offers verified typos and structural fixes.
 - **Schema editing** completes declarations, types, actions, annotation names, and `appliesTo`/`context` structures, including namespace-qualified references; documents schema symbols and built-in types; validates linked schemas and incomplete externals; and offers structural quick fixes.
 - **JSON editing** completes mode-specific keys, entity types, UIDs, enum and extension values, attributes, parents, tags, and JSON schema structure; documents matching schema and JSON values on hover; and offers verified structural fixes for truncated JSON and missing commas.
-- **Linked schemas** extend completion, hover, validation, and quick-fix verification with definitions from `linkedSchemas`.
+- **Linked schemas** extend validation and hover in JSON schema mode, and validation, completion, hover, and quick-fix verification in policy/entity modes.
 
 ### Linked schemas
 
@@ -229,9 +229,9 @@ A schema can declare `external` entity or action types whose definitions live in
 />
 ```
 
-With linked schemas, `CedarPolicyEditor` and `CedarJsonEditor` validate against the linked schema and use the linked definitions for completion, hover, and quick-fix verification. `CedarSchemaEditor` uses them for linked-name completion, symbol hover, linked validation, and incomplete-external warnings. Link errors are reported as diagnostics and, where possible, anchored to the relevant reference or declaration.
+With linked schemas, `CedarPolicyEditor` and `CedarJsonEditor` (entities/context) validate against the linked schema and use the linked definitions for completion, hover, and quick-fix verification. `CedarSchemaEditor` uses them for linked-name completion, symbol hover, linked validation, and incomplete-external warnings. Link errors are reported as diagnostics and, where possible, anchored to the relevant reference or declaration.
 
-`CedarJsonEditor`'s `schema` mode validates the JSON schema itself and ignores `linkedSchemas`.
+In `schema` mode, `CedarJsonEditor` links the edited JSON schema with `linkedSchemas`: external definitions are resolved for validation and hover, link errors are reported, and unresolved externals produce incomplete-schema warnings anchored to their declarations. Schema-mode completion remains current-document-only; a linked-only type or action must be declared `external` in the current schema before it can be referenced.
 
 ### Schema input
 
@@ -361,7 +361,7 @@ Worker initialization and individual requests are bounded by `initTimeoutMs` and
 
 ### Known limitations
 
-- **JSON editing** — completion and hover cover entity, enum, extension, tag, and JSON schema values, but not primitive scalar values; wrapper-key hover docs, extension `arg` suggestions, tags-record attribute-key hover, JSON action/`memberOf` hover, and plain JSON hover are not provided. Schema mode ignores `linkedSchemas` and does not emit external-schema warnings. Schema enum-value completion and annotation suggestions are not available. JSON and schema quick fixes are structural only.
+- **JSON editing** — completion and hover cover entity, enum, extension, tag, and JSON schema values, but not primitive scalar values; wrapper-key hover docs, extension `arg` suggestions, tags-record attribute-key hover, JSON action/`memberOf` hover, and plain JSON hover are not provided. Schema-mode completion stays current-document-only, so linked-only declarations are not suggested unless declared `external` in the current document. Schema enum-value completion and annotation suggestions are not available. JSON and schema quick fixes are structural only.
 - **Policy editing** — UID equality/membership tests do not narrow types, and action clauses are not narrowed in expressions. `getTag` completion requires a matching `hasTag` guard and a single common tag type; `hasTag` is available for any entity. Unknown actions and empty action groups produce no attribute suggestions.
 - **Schema editing** — without `linkedSchemas`, validation, completion, and hover are current-document-only. Symbol hover requires a parseable schema. External declarations with no matching definition remain incomplete-schema errors. The schema editor does not provide `namespace` name completion or annotation-value suggestions.
 - **API** — `useCedar` does not expose schema validation or `describeSchema`; use `CedarClient` for `validateSchema`. Cedar WASM warnings are not surfaced, request/action validation is unavailable in cedar-wasm 4.16, and there is no schema formatter or JSON-to-Cedar-text conversion.
@@ -373,7 +373,7 @@ Worker initialization and individual requests are bounded by `initTimeoutMs` and
 - **`additionalAttributes` is no longer offered** in completion, hover, or docs; cedar-wasm accepts only `false`.
 - **Entity ID completion and hover apply only at valid entity-UID positions** (`==`, `in`, UID lists, and expressions), not after `is`.
 - **Policy validation matches Cedar's scope semantics.** `action ==` matches exactly; `action in` and unconstrained scopes use request-applicable actions; unknown actions yield no attribute suggestions; tags follow the guard rules described above.
-- **Linked schemas use validation-safe linking.** Validation receives the linked schema; merged display common types are used only for hover and completion. JSON schema mode ignores `linkedSchemas`.
+- **Linked schemas use validation-safe linking.** Validation receives the linked schema; merged display common types are used only for hover and completion. In 0.7.0, JSON schema mode ignored `linkedSchemas`; current `main` links the edited JSON schema with `linkedSchemas` and emits incomplete-external warnings.
 
 For changes from earlier releases, see [CHANGELOG.md](./CHANGELOG.md).
 
@@ -390,7 +390,7 @@ Update imports and the worker subpath from `@cedar-policy/cedar-monaco-editor` t
 
 ## Example
 
-A complete working example is in [`examples/basic`](./examples/basic). It includes Policy, Schema, Entities, Context, and Linked Schemas tabs, a React 19 `<Activity>` demo at `/activity.html`, and the full Monaco and worker setup.
+A complete working example is in [`examples/basic`](./examples/basic). It includes the main Policy, Schema, Entities, and Context tabs, a Linked Schemas page with Policy, Entities, Schema, and JSON Schema views, a React 19 `<Activity>` demo at `/activity.html`, and the full Monaco and worker setup.
 
 ```bash
 pnpm install

@@ -389,13 +389,15 @@ export class CedarClient {
     schema?: SchemaInput | null,
     linkedSchemas?: SchemaInput[],
   ): Promise<VerifiedValidationDiagnostics> {
-    if (
-      mode.type === 'schema' ||
-      schema === null ||
-      schema === undefined ||
-      !linkedSchemas ||
-      linkedSchemas.length === 0
-    ) {
+    if (mode.type === 'schema') {
+      if (!linkedSchemas || linkedSchemas.length === 0) {
+        return this.validateVerified(() =>
+          this.service.validateJson(mode, content, schema ?? undefined, linkedSchemas),
+        );
+      }
+      return this.validateJsonSchemaLinked(content, linkedSchemas);
+    }
+    if (schema === null || schema === undefined || !linkedSchemas || linkedSchemas.length === 0) {
       return this.validateVerified(() =>
         this.service.validateJson(mode, content, schema ?? undefined, linkedSchemas),
       );
@@ -412,6 +414,41 @@ export class CedarClient {
         value: JSON.stringify(resolved.schema),
       }),
     );
+  }
+
+  /**
+   * Linked validation for JSON schema mode: the edited document is the primary
+   * schema (the `schema` prop is ignored) linked with `linkedSchemas`. On link
+   * success, base validation runs on the current content because the link path
+   * parses JSON and loses duplicate keys, so base validation is the only source
+   * for those errors. Incomplete-external warnings are emitted by the JSON
+   * schema editor (the language layer owns the tolerant JSON AST, keeping
+   * `./core` free of the JSON parser). On a real link failure, precise base
+   * JSON diagnostics are preferred and link issues are mapped only when base
+   * validation is clean. Worker/transport failures still fail open
+   * (`verified: false`) for the verified API.
+   */
+  private async validateJsonSchemaLinked(
+    content: string,
+    linkedSchemas: SchemaInput[],
+  ): Promise<VerifiedValidationDiagnostics> {
+    const current = { type: 'cedarJson' as const, value: content };
+    const resolved = await this.schemas.resolve(current, linkedSchemas);
+    const validateBase = () =>
+      this.validateVerified(() => this.service.validateJson({ type: 'schema' }, content));
+    if (!resolved.schema) {
+      if (this.linkedResolveShouldFailOpen(resolved)) {
+        return { diagnostics: [], verified: false };
+      }
+      const base = await validateBase();
+      if (base.diagnostics.length > 0) return base;
+      return {
+        diagnostics: mapSchemaLinkDiagnostics(resolved.issues, resolved.errors, content),
+        verified: true,
+      };
+    }
+    const base = await validateBase();
+    return { diagnostics: base.diagnostics, verified: base.verified };
   }
 
   /**

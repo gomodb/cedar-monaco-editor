@@ -75,13 +75,15 @@ const LINKED_ENTITIES = JSON.stringify(
 );
 
 export function LinkedSchemasPage() {
-  const [tab, setTab] = useState<'policy' | 'entities' | 'schema'>('policy');
+  const [tab, setTab] = useState<'policy' | 'entities' | 'schema' | 'json-schema'>('policy');
   const [policy, setPolicy] = useState(LINKED_POLICY);
   const [entities, setEntities] = useState(LINKED_ENTITIES);
   const [cedarSchema, setCedarSchema] = useState(LINKED_CEDAR_SCHEMA);
+  const [jsonSchema, setJsonSchema] = useState(LINKED_PRIMARY_SCHEMA);
   const [policyDiagnostics, setPolicyDiagnostics] = useState<CedarEditorDiagnostic[]>([]);
   const [entitiesDiagnostics, setEntitiesDiagnostics] = useState<CedarEditorDiagnostic[]>([]);
   const [schemaDiagnostics, setSchemaDiagnostics] = useState<CedarEditorDiagnostic[]>([]);
+  const [jsonSchemaDiagnostics, setJsonSchemaDiagnostics] = useState<CedarEditorDiagnostic[]>([]);
   const primarySchema = { type: 'cedarJson' as const, value: LINKED_PRIMARY_SCHEMA };
   const linkedSchemas = [{ type: 'cedarJson' as const, value: LINKED_SECONDARY_SCHEMA }];
 
@@ -105,6 +107,12 @@ export function LinkedSchemasPage() {
           onClick={() => setTab('schema')}
         >
           Schema
+        </button>
+        <button
+          className={tab === 'json-schema' ? 'tab active' : 'tab'}
+          onClick={() => setTab('json-schema')}
+        >
+          JSON Schema
         </button>
       </div>
       {tab === 'policy' && (
@@ -144,6 +152,19 @@ export function LinkedSchemasPage() {
             height="400px"
           />
           <DiagnosticsPanel diagnostics={schemaDiagnostics} />
+        </>
+      )}
+      {tab === 'json-schema' && (
+        <>
+          <CedarJsonEditor
+            value={jsonSchema}
+            onChange={setJsonSchema}
+            mode={{ type: 'schema' }}
+            linkedSchemas={linkedSchemas}
+            onValidate={setJsonSchemaDiagnostics}
+            height="400px"
+          />
+          <DiagnosticsPanel diagnostics={jsonSchemaDiagnostics} />
         </>
       )}
     </>

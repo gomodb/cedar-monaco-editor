@@ -22,7 +22,7 @@ interface ExternalDeclarationIndex {
  * Matching on the decoded namespace and id keeps the wire escaping out of the
  * lookup key. Unparseable inputs keep their raw text.
  */
-function canonicalActionUid(uid: string): string {
+export function canonicalActionUid(uid: string): string {
   const action = parseActionUid(uid);
   return action ? encodeActionUid(action.namespace, action.id) : uid;
 }
@@ -54,12 +54,26 @@ export function findExternalDeclarationSpans(schemaText: string): ExternalDeclar
   return { entities, actions };
 }
 
-const EMPTY_RANGE: TargetRange = {
+/** 1:1 range used when an unresolved external cannot be anchored. */
+export const EMPTY_WARNING_RANGE: TargetRange = {
   startLineNumber: 1,
   startColumn: 1,
   endLineNumber: 1,
   endColumn: 1,
 };
+
+/**
+ * Formats one incomplete-external warning. Shared by the Cedar-text and JSON
+ * schema editors so both report the same neutral wording; `noMatchingDeclaration`
+ * appends the note used when no current-schema declaration can be anchored.
+ */
+export function incompleteExternalWarningMessage(
+  noun: 'entity type' | 'action',
+  name: string,
+  noMatchingDeclaration: boolean,
+): string {
+  return `Schema is incomplete: external ${noun} \`${name}\`${noMatchingDeclaration ? ' (no matching declaration found in this schema)' : ''} is not defined by a linked schema.`;
+}
 
 /**
  * Builds schema-editor incomplete-external warnings, anchored to the matching
@@ -82,7 +96,7 @@ export function mapIncompleteExternalWarnings(
   const declarations = findExternalDeclarationSpans(schemaText);
   const warnings: CedarEditorDiagnostic[] = [];
   const push = (message: string, range: TargetRange | null) => {
-    const resolved = range ?? EMPTY_RANGE;
+    const resolved = range ?? EMPTY_WARNING_RANGE;
     warnings.push({
       message,
       severity: 'warning',
@@ -95,30 +109,23 @@ export function mapIncompleteExternalWarnings(
   // The walker can only report what it observed, not prove absence: malformed
   // text or a different walker binding can hide a declaration. Word the
   // unmatched case as an observation rather than asserting "not declared".
-  const warningMessage = (
-    noun: 'entity type' | 'action',
-    name: string,
-    noMatchingDeclaration: boolean,
-  ) =>
-    `Schema is incomplete: external ${noun} \`${name}\`${noMatchingDeclaration ? ' (no matching declaration found in this schema)' : ''} is not defined by a linked schema.`;
-
   for (const entity of externalEntityTypes) {
     const span = declarations.entities.get(entity);
     if (span) {
       push(
-        warningMessage('entity type', entity, false),
+        incompleteExternalWarningMessage('entity type', entity, false),
         rangeFromOffsets(schemaText, span.offset, span.length),
       );
-    } else push(warningMessage('entity type', entity, true), null);
+    } else push(incompleteExternalWarningMessage('entity type', entity, true), null);
   }
   for (const action of externalActions) {
     const span = declarations.actions.get(canonicalActionUid(action));
     if (span) {
       push(
-        warningMessage('action', action, false),
+        incompleteExternalWarningMessage('action', action, false),
         rangeFromOffsets(schemaText, span.offset, span.length),
       );
-    } else push(warningMessage('action', action, true), null);
+    } else push(incompleteExternalWarningMessage('action', action, true), null);
   }
   return warnings;
 }

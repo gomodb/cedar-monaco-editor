@@ -26,7 +26,8 @@ import {
   type SchemaJsonValueContext,
 } from './json-schema-data.js';
 import { buildSchemaJsonHover } from './json-schema-hover.js';
-import { getModelBinding, getSchemaModelForBinding } from './schema-binding.js';
+import { resolveJsonHoverSchemaModel } from './json-schema-linked.js';
+import { getModelBinding } from './schema-binding.js';
 import {
   attributeMarkdown,
   entityMarkdown,
@@ -268,19 +269,31 @@ export function buildJsonHover(options: JsonHoverOptions): languages.Hover | nul
 /** Registers schema-aware hover for models bound by `CedarJsonEditor`. */
 export function registerJsonHoverProvider(monaco: MonacoApi): void {
   monaco.languages.registerHoverProvider('json', {
-    provideHover(model, position) {
+    async provideHover(model, position, token) {
       const binding = getModelBinding(model);
       if (!binding || !binding.isEnabled()) return null;
       const mode = binding.getMode?.();
       if (!mode || mode.type === 'json') return null;
-      const schemaModel = getSchemaModelForBinding(binding);
-      if (!schemaModel && mode.type !== 'schema') return null;
+      const text = model.getValue();
+      const offset = model.getOffsetAt(position);
       const word = model.getWordAtPosition(position);
+      // Schema mode resolves the linked model for the current editor text;
+      // other modes keep the binding/schema-prop model exactly as before.
+      const resolved = await resolveJsonHoverSchemaModel({
+        binding,
+        mode,
+        model,
+        text,
+        token,
+      });
+      if (resolved.aborted) return null;
+      const schemaModel = resolved.model;
+      if (!schemaModel && mode.type !== 'schema') return null;
       return buildJsonHover({
         mode,
         schemaModel,
-        text: model.getValue(),
-        offset: model.getOffsetAt(position),
+        text,
+        offset,
         range: word
           ? {
               startLineNumber: position.lineNumber,
