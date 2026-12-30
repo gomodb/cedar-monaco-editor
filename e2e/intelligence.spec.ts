@@ -79,4 +79,32 @@ test.describe('schema-aware policy editing', () => {
       page.locator('.suggest-widget .monaco-list-row').filter({ hasText: 'file_size' }).first(),
     ).toBeVisible();
   });
+
+  test('offers getTag only inside a matching hasTag guard', async ({ page }) => {
+    await page.goto('/');
+    const wrapper = await expectMonacoReady(page);
+    await expect(page.locator('.diagnostics')).toContainText('No issues found.');
+
+    // User has String tags in the sample schema. `hasTag` is valid on any
+    // entity, but `getTag` is only validator-safe once the same receiver has
+    // been checked with a matching key in a positive guard.
+    const base = 'permit(principal, action == App::Action::"read", resource) when { ';
+    await pasteEditorContent(page, wrapper, `${base}principal.`);
+    await page.keyboard.press('Control+Space');
+    const rows = page.locator('.suggest-widget .monaco-list-row');
+    await expect(rows.filter({ hasText: 'hasTag' }).first()).toBeVisible();
+    await expect(
+      rows.filter({ hasText: 'getTag' }),
+      'getTag must not be offered after a bare principal.',
+    ).toHaveCount(0);
+
+    await page.keyboard.press('Escape');
+    await pasteEditorContent(page, wrapper, `${base}principal.hasTag("env") && principal.`);
+    await page.keyboard.press('Control+Space');
+    await expect(rows.filter({ hasText: 'hasTag' }).first()).toBeVisible();
+    await expect(
+      rows.filter({ hasText: 'getTag' }).first(),
+      'a matching hasTag guard should enable getTag completion.',
+    ).toBeVisible();
+  });
 });

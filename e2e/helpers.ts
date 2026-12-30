@@ -99,6 +99,26 @@ export async function pasteEditorContent(
 }
 
 /**
+ * Moves the Monaco caret to a 1-based line/column using the `Go to
+ * Line/Column` quick input (Ctrl/Cmd+G) and waits for focus to return to the
+ * editor, so the next keyboard command (completion, hover) applies at that
+ * position. The editor must already be focused (e.g. after a click or paste).
+ */
+export async function goToPosition(page: Page, line: number, column: number): Promise<void> {
+  await page.keyboard.press('ControlOrMeta+G');
+  const input = page.locator('.quick-input-widget input');
+  await expect(input, 'Go to Line/Column input should open').toBeVisible();
+  await expect(input, 'Go to Line/Column input should start with only its prefix').toHaveValue(':');
+  await page.keyboard.type(`${line}:${column}`);
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.quick-input-widget'), 'Go to Line/Column should close').toBeHidden();
+  await expect(
+    page.locator(`${EDITOR_WRAPPER} .monaco-editor :focus`),
+    'focus should return to the Monaco editor',
+  ).toHaveCount(1);
+}
+
+/**
  * Waits until a worker whose URL matches `pattern` has been started by the
  * page. `workers` is the live array from the `pageWorkers` fixture.
  */
