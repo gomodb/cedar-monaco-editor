@@ -12,7 +12,7 @@ This is a community fork of [`cedar-policy/cedar-monaco-editor`](https://github.
 
 0.7.0 is a minor release that adds schema-aware editing across the policy, schema, and JSON editors, linked external schemas, verified structural quick fixes, and the framework-neutral `CedarClient`/`SchemaRegistry` API with `./core` and `./react` entries.
 
-`main` also contains unreleased JSON schema linked-schema support (see the `Unreleased` section of [CHANGELOG.md](./CHANGELOG.md)); bump to the next minor version when cutting that release.
+`main` also contains unreleased JSON schema linked-schema support and JSON data-mode completion/hover improvements (see the `Unreleased` section of [CHANGELOG.md](./CHANGELOG.md)); bump to the next minor version when cutting that release.
 
 ## Previous release: 0.6.0
 

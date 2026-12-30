@@ -12,8 +12,10 @@ import {
   isTopLevelUidPath,
   type JsonActionSelection,
   type JsonCompletionContext,
+  resolveSchemaPathInType,
   selectedSiblingType,
   selectedSiblingValue,
+  tagValueType,
 } from './json-context.js';
 import {
   entityTypeName,
@@ -34,7 +36,11 @@ import {
   enumValueMarkdown,
   inlineCode,
 } from './schema-markdown.js';
-import { type CedarSchemaModel, type SchemaAttributeInfo } from './schema-model.js';
+import {
+  type CedarSchemaModel,
+  resolveTypeInfo,
+  type SchemaAttributeInfo,
+} from './schema-model.js';
 
 export interface JsonHoverOptions {
   mode:
@@ -219,6 +225,135 @@ function needsValueResolution(key: string): boolean {
   return key === 'type' || key === 'id' || key === 'fn' || key === 'arg';
 }
 
+/** Keys that may be structural fields of an entity/extension value object. */
+function isWrapperKeyCandidate(key: string): boolean {
+  return key === '__entity' || key === '__extn' || needsValueResolution(key);
+}
+
+/**
+ * Wrapper-key docs are only meaningful under entity attributes/tags. Top-level
+ * tag names (path length 2) are user-defined map keys, and top-level/parent
+ * entity UIDs keep their existing key-hover behavior.
+ */
+function isEntityWrapperKeyPath(path: string[]): boolean {
+  if (path[1] === 'attrs') return true;
+  // Top-level tag names are map keys, not entity/extension wrapper fields.
+  return path[1] === 'tags' && path.length >= 3;
+}
+
+function valueKeyHover(
+  key: string,
+  lines: string[],
+  range: languages.Hover['range'],
+): languages.Hover {
+  return hover([`**Cedar JSON value key** ${inlineCode(key)}`, '', ...lines].join('\n'), range);
+}
+
+/** `Declared extension type` line shared by extension `fn`/`arg` key docs. */
+function declaredExtensionLine(resolution: SchemaJsonValueContext): string | undefined {
+  const declared = extensionTypeName(resolution.typeInfo);
+  if (!declared) return undefined;
+  const fn = extensionFunctionForType(declared);
+  return fn
+    ? `Declared extension type: ${inlineCode(declared)} (function ${inlineCode(fn)}).`
+    : `Declared extension type: ${inlineCode(declared)}.`;
+}
+
+/**
+ * Documents wrapper and direct value keys (`__entity`/`__extn`, entity
+ * `type`/`id`, extension `fn`/`arg`) in entities/context modes. Only the
+ * resolution's wrapper/direct/expectsWrapper classification qualifies a key,
+ * so ordinary attributes and record-tag attributes with these names keep their
+ * attribute docs.
+ */
+function jsonValueKeyHover(
+  resolution: SchemaJsonValueContext | null,
+  key: string,
+  schemaModel: CedarSchemaModel,
+  range: languages.Hover['range'],
+): languages.Hover | null {
+  if (!resolution) return null;
+
+  if (key === '__entity' && resolution.expectsWrapper === 'entity') {
+    const target = entityTypeName(resolution.typeInfo);
+    const lines = ['Entity value wrapper: `{"__entity": {"type": ..., "id": ...}}`.'];
+    if (target) lines.push('', `Expected entity type: ${inlineCode(target)}.`);
+    return valueKeyHover(key, lines, range);
+  }
+
+  if (key === '__extn' && resolution.expectsWrapper === 'extension') {
+    const target = extensionTypeName(resolution.typeInfo);
+    const lines = ['Extension value wrapper: `{"__extn": {"fn": ..., "arg": ...}}`.'];
+    if (target) lines.push('', `Expected extension type: ${inlineCode(target)}.`);
+    return valueKeyHover(key, lines, range);
+  }
+
+  const entityValue = resolution.wrapper === 'entity' || resolution.direct === 'entity';
+  if (entityValue && key === 'type') {
+    const target = entityTypeName(resolution.typeInfo);
+    const lines = ['Entity type of the entity UID inside an entity value.'];
+    if (target) lines.push('', `Declared entity type: ${inlineCode(target)}.`);
+    return valueKeyHover(key, lines, range);
+  }
+  if (entityValue && key === 'id') {
+    const target = entityTypeName(resolution.typeInfo);
+    const entity = target ? findExactEntity(schemaModel, target) : undefined;
+    const lines = ['Entity id of the entity UID inside an entity value.'];
+    if (target) lines.push('', `Declared entity type: ${inlineCode(target)}.`);
+    if (entity?.enumValues) {
+      lines.push(
+        '',
+        `Allowed ids: ${entity.enumValues.map((value) => inlineCode(value)).join(', ')}.`,
+      );
+    }
+    return valueKeyHover(key, lines, range);
+  }
+
+  const extensionValue = resolution.wrapper === 'extension' || resolution.direct === 'extension';
+  if (extensionValue && (key === 'fn' || key === 'arg')) {
+    const lines =
+      key === 'fn'
+        ? ['Extension function of the extension value; its argument is passed in `arg`.']
+        : ['Argument string passed to the extension function in `fn`.'];
+    const declared = declaredExtensionLine(resolution);
+    if (declared) lines.push('', declared);
+    return valueKeyHover(key, lines, range);
+  }
+
+  return null;
+}
+
+/**
+ * Documents record/record-set tag attributes inside an entity's tag value.
+ * Top-level tag names and non-record tag values return null so they keep the
+ * generic entity-tags docs. Value hover only falls back here for direct
+ * primitive attribute values: entity/extension wrapper values resolve earlier
+ * and keep their own docs.
+ */
+function tagAttributeHover(
+  schemaModel: CedarSchemaModel,
+  text: string,
+  context: JsonCompletionContext,
+  key: string | null,
+  range: languages.Hover['range'],
+): languages.Hover | null {
+  if (key === null) return null;
+  if (context.path[1] !== 'tags' || context.path.length < 3) return null;
+  const tagsType = tagValueType(context, schemaModel, text);
+  if (!tagsType) return null;
+  // Resolve the parent attributes of the hovered key relative to the tag value
+  // type; `walkSchemaPath` handles record names and Set array-index segments.
+  const relativePath = [...context.path.slice(3), key];
+  const parent = resolveSchemaPathInType(tagsType, relativePath.slice(0, -1));
+  const attribute = parent?.attributes?.find((candidate) => candidate.name === key);
+  if (!attribute) return null;
+  if (context.kind === 'value') {
+    const resolved = resolveTypeInfo(attribute.typeInfo);
+    if (resolved?.kind !== 'primitive') return null;
+  }
+  return hover(attributeMarkdown(attribute), range);
+}
+
 export function buildJsonHover(options: JsonHoverOptions): languages.Hover | null {
   const { mode, schemaModel, text, offset, range } = options;
   if (mode.type === 'schema') return buildSchemaJsonHover(text, offset, range, schemaModel);
@@ -241,6 +376,21 @@ export function buildJsonHover(options: JsonHoverOptions): languages.Hover | nul
         const valueHover = jsonValueHover(resolution, context, schemaModel, text, string, range);
         if (valueHover) return valueHover;
       }
+      // Record/record-set tag attributes win over generic entity-tag docs for
+      // their keys and direct primitive values, after wrapper value docs.
+      const tagAttribute = tagAttributeHover(schemaModel, text, context, key, range);
+      if (tagAttribute) return tagAttribute;
+      // Wrapper-key docs resolve only for candidate keys at entity attribute or
+      // tag value paths, so ordinary key hovers stay lazy.
+      if (
+        context.kind === 'key' &&
+        isWrapperKeyCandidate(key) &&
+        isEntityWrapperKeyPath(context.path)
+      ) {
+        const resolution = resolveJsonModeValueContext({ mode, context, schemaModel, text });
+        const keyHover = jsonValueKeyHover(resolution, key, schemaModel, range);
+        if (keyHover) return keyHover;
+      }
       const tagHover = entityTagHover(schemaModel, text, context, range);
       if (tagHover) return tagHover;
     }
@@ -262,6 +412,17 @@ export function buildJsonHover(options: JsonHoverOptions): languages.Hover | nul
     });
     const valueHover = jsonValueHover(resolution, context, schemaModel, text, string, range);
     if (valueHover) return valueHover;
+  }
+  if (context.kind === 'key') {
+    // Attribute docs win for ordinary context attributes named like wrapper
+    // keys; only unresolved wrapper keys pay for value-context resolution.
+    const attributeHover = contextAttributeHover(attributes, context, key, range);
+    if (attributeHover) return attributeHover;
+    if (isWrapperKeyCandidate(key)) {
+      const resolution = resolveJsonModeValueContext({ mode, context, schemaModel, text });
+      return jsonValueKeyHover(resolution, key, schemaModel, range);
+    }
+    return null;
   }
   return contextAttributeHover(attributes, context, key, range);
 }

@@ -49,4 +49,27 @@ test.describe('Cedar JSON editor', () => {
     await expectWorkerLoaded(pageWorkers, /\/json\.worker/, 'Monaco JSON worker');
     await expectUnifiedCedarWorker(pageWorkers);
   });
+
+  test('Context tab completes primitive literal templates', async ({ page }) => {
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Context', exact: true }).click();
+    const wrapper = await expectMonacoReady(page);
+    await expectNoDiagnostics(page);
+
+    await pasteEditorContent(page, wrapper, '{"attrLong":');
+    await page.keyboard.press('Control+Space');
+    await expect(
+      page.locator('.suggest-widget .monaco-list-row').filter({ hasText: 'long literal' }).first(),
+    ).toBeVisible();
+
+    await page.keyboard.press('Escape');
+    await pasteEditorContent(page, wrapper, '{"attrString":');
+    await page.keyboard.press('Control+Space');
+    await expect(
+      page
+        .locator('.suggest-widget .monaco-list-row')
+        .filter({ hasText: 'string literal' })
+        .first(),
+    ).toBeVisible();
+  });
 });

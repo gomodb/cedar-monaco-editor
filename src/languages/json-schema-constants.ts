@@ -73,3 +73,47 @@ export function extensionFunctionForType(name: string | undefined): string | und
 export function extensionTypeForFunction(fn: string | undefined): string | undefined {
   return fn ? policyExtensionTypeForFunction(fn) : undefined;
 }
+
+/**
+ * Extracts the argument example from a documented extension signature such as
+ * `ip("127.0.0.1")`. Signatures carry the example as a JSON string literal.
+ */
+function argumentExampleFromSignature(signature: string): string | undefined {
+  const open = signature.indexOf('(');
+  const close = signature.lastIndexOf(')');
+  if (open === -1 || close <= open) return undefined;
+  try {
+    const parsed: unknown = JSON.parse(signature.slice(open + 1, close).trim());
+    return typeof parsed === 'string' ? parsed : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Example argument per extension function, derived from
+ * `POLICY_EXTENSION_FUNCTIONS` signatures so completion suggestions and policy
+ * docs cannot drift apart.
+ */
+const EXTENSION_ARGUMENT_EXAMPLES: ReadonlyMap<string, string> = new Map(
+  POLICY_EXTENSION_FUNCTIONS.flatMap(({ name, signature }) => {
+    const example = argumentExampleFromSignature(signature);
+    return example === undefined ? [] : [[name, example] as const];
+  }),
+);
+
+/** Example argument for an extension function, or undefined when unknown. */
+export function extensionArgumentExample(fn: string | undefined): string | undefined {
+  return fn ? EXTENSION_ARGUMENT_EXAMPLES.get(fn) : undefined;
+}
+
+/**
+ * Extension function used for an argument position: a recognized sibling `fn`
+ * wins, otherwise fall back to the declared extension type's function.
+ */
+export function extensionFunctionForArgument(
+  siblingFn: string | undefined,
+  declaredTypeName: string | undefined,
+): string | undefined {
+  return extensionFunctionForType(extensionTypeForFunction(siblingFn) ?? declaredTypeName);
+}

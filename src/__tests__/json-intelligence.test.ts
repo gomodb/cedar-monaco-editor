@@ -5,7 +5,10 @@ import { parseJsonDocument } from '../core/json/parser.js';
 import { getJsonCompletionContext } from '../languages/json-context.js';
 import { buildJsonHover } from '../languages/json-hover.js';
 import { buildJsonCompletions } from '../languages/json-intelligence.js';
-import { JSON_SCHEMA_NON_RECORD_TYPE_VALUES } from '../languages/json-schema-constants.js';
+import {
+  extensionArgumentExample,
+  JSON_SCHEMA_NON_RECORD_TYPE_VALUES,
+} from '../languages/json-schema-constants.js';
 import {
   ENTITY_OBJECT_KEYS,
   extensionFunctionForType,
@@ -3993,6 +3996,218 @@ describe('JSON data-mode value completion and hover', () => {
   const valueCompletions = (mode: typeof entityMode | typeof contextMode, textWithCursor: string) =>
     completions(mode, textWithCursor, valueModel);
 
+  const primitiveModel = normalizeCedarSchema({
+    App: {
+      commonTypes: {
+        AliasString: { type: 'String' },
+        AliasBool: { type: 'Bool' },
+        Nested: {
+          type: 'Record',
+          attributes: {
+            flag: { type: 'Boolean' },
+            note: { type: 'String' },
+          },
+        },
+      },
+      entityTypes: {
+        User: {
+          shape: {
+            type: 'Record',
+            attributes: {
+              age: { type: 'Long' },
+              department: { type: 'String' },
+              active: { type: 'Boolean' },
+              verified: { type: 'Bool' },
+              aliased: { type: 'AliasString' },
+              aliasedBool: { type: 'AliasBool' },
+              qualified: { type: '__cedar::String' },
+              names: { type: 'Set', element: { type: 'String' } },
+              counts: { type: 'Set', element: { type: 'Long' } },
+              flags: { type: 'Set', element: { type: 'Boolean' } },
+              meta: { type: 'Nested' },
+              owner: { type: 'Entity', name: 'User' },
+              ip: { type: 'ipaddr' },
+              mystery: { type: 'Bogus' },
+            },
+          },
+          tags: {
+            type: 'Record',
+            attributes: {
+              env: { type: 'String' },
+              count: { type: 'Long' },
+            },
+          },
+        },
+        PrimitiveTagged: {
+          shape: { type: 'Record', attributes: {} },
+          tags: { type: 'String' },
+        },
+      },
+      actions: {
+        read: {
+          appliesTo: {
+            principalTypes: ['User'],
+            resourceTypes: [],
+            context: {
+              type: 'Record',
+              attributes: {
+                age: { type: 'Long' },
+                department: { type: 'String' },
+                active: { type: 'Boolean' },
+                aliased: { type: 'AliasString' },
+                names: { type: 'Set', element: { type: 'String' } },
+                owner: { type: 'Entity', name: 'User' },
+                ip: { type: 'ipaddr' },
+              },
+            },
+          },
+        },
+      },
+    },
+  });
+
+  const extensionArgModel = normalizeCedarSchema({
+    App: {
+      commonTypes: {
+        IpAlias: { type: '__cedar::ipaddr' },
+        DecimalAlias: { type: 'decimal' },
+      },
+      entityTypes: {
+        Doc: {
+          shape: {
+            type: 'Record',
+            attributes: {
+              ip: { type: 'ipaddr' },
+              decimal: { type: 'decimal' },
+              date: { type: 'datetime' },
+              span: { type: 'duration' },
+              qualifiedIp: { type: '__cedar::ipaddr' },
+              aliasedIp: { type: 'IpAlias' },
+              aliasedDecimal: { type: 'DecimalAlias' },
+              mystery: { type: 'Bogus' },
+            },
+          },
+          tags: {
+            type: 'Record',
+            attributes: {
+              ip: { type: 'ipaddr' },
+              qualifiedIp: { type: '__cedar::ipaddr' },
+              mystery: { type: 'Bogus' },
+            },
+          },
+        },
+        IpTagged: {
+          shape: { type: 'Record', attributes: {} },
+          tags: { type: 'ipaddr' },
+        },
+      },
+      actions: {
+        read: {
+          appliesTo: {
+            principalTypes: ['Doc'],
+            resourceTypes: [],
+            context: {
+              type: 'Record',
+              attributes: {
+                ip: { type: 'ipaddr' },
+                decimal: { type: 'decimal' },
+                qualifiedIp: { type: '__cedar::ipaddr' },
+                mystery: { type: 'Bogus' },
+              },
+            },
+          },
+        },
+      },
+    },
+  });
+
+  const recordTagModel = normalizeCedarSchema({
+    App: {
+      commonTypes: {
+        TagRecord: {
+          type: 'Record',
+          attributes: {
+            env: { type: 'String' },
+            type: { type: 'String' },
+            nested: {
+              type: 'Record',
+              attributes: {
+                flag: { type: 'Boolean' },
+                id: { type: 'Long' },
+                note: { type: 'String' },
+              },
+            },
+            labels: {
+              type: 'Set',
+              element: {
+                type: 'Record',
+                attributes: {
+                  name: { type: 'String' },
+                  type: { type: 'String' },
+                },
+              },
+            },
+            kind: { type: 'Entity', name: 'Group' },
+          },
+        },
+        AliasTags: { type: 'TagRecord' },
+        AliasNested: {
+          type: 'Record',
+          attributes: {
+            note: { type: 'String' },
+            id: { type: 'Long' },
+          },
+        },
+      },
+      entityTypes: {
+        Group: { enum: ['g1', 'g2'] },
+        User: {
+          shape: { type: 'Record', attributes: {} },
+          tags: { type: 'TagRecord' },
+        },
+        AliasUser: {
+          shape: { type: 'Record', attributes: {} },
+          tags: { type: 'AliasTags' },
+        },
+        NestedUser: {
+          shape: { type: 'Record', attributes: {} },
+          tags: {
+            type: 'Record',
+            attributes: {
+              nested: { type: 'AliasNested' },
+            },
+          },
+        },
+        SetUser: {
+          shape: { type: 'Record', attributes: {} },
+          tags: {
+            type: 'Set',
+            element: {
+              type: 'Record',
+              attributes: {
+                label: { type: 'String' },
+                type: { type: 'String' },
+              },
+            },
+          },
+        },
+        EntityTag: {
+          shape: { type: 'Record', attributes: {} },
+          tags: { type: 'Entity', name: 'Group' },
+        },
+        PrimitiveTag: {
+          shape: { type: 'Record', attributes: {} },
+          tags: { type: 'String' },
+        },
+        ExtensionTag: {
+          shape: { type: 'Record', attributes: {} },
+          tags: { type: 'ipaddr' },
+        },
+      },
+      actions: {},
+    },
+  });
+
   it('completes entity-typed attribute values through __entity and direct UID objects', () => {
     const wrapper = valueCompletions(entityMode, `${docPrefix}"owner":‸`);
     expect(labels(wrapper)).toEqual(['__entity']);
@@ -4792,6 +5007,448 @@ describe('JSON data-mode value completion and hover', () => {
         },
       }),
     ).toBe(true);
+  });
+
+  it('suggests primitive literal templates outside JSON strings', () => {
+    const entityPrefix = '[{"uid":{"type":"App::User","id":"u"},"attrs":{';
+    const tagPrefix = '[{"uid":{"type":"App::User","id":"u"},"attrs":{},"tags":{"t":{';
+    const prim = (textWithCursor: string) =>
+      completions(entityMode, textWithCursor, primitiveModel);
+    const ctx = (textWithCursor: string) =>
+      completions(contextMode, textWithCursor, primitiveModel);
+
+    expect(labels(prim(`${entityPrefix}"department":‸`))).toEqual(['""']);
+    const stringItem = itemForLabel(prim(`${entityPrefix}"department":‸`), '""');
+    expect(stringItem.insertText).toBe('""');
+    expect(stringItem.filterText).toBe('""');
+    expect(stringItem.detail).toBe('string literal');
+
+    expect(labels(prim(`${entityPrefix}"age":‸`))).toEqual(['0']);
+    const longItem = itemForLabel(prim(`${entityPrefix}"age":‸`), '0');
+    expect(longItem.insertText).toBe('0');
+    expect(longItem.filterText).toBe('0');
+    expect(longItem.detail).toBe('long literal');
+
+    for (const attribute of ['active', 'verified', 'aliasedBool']) {
+      const items = prim(`${entityPrefix}"${attribute}":‸`);
+      expect(labels(items), attribute).toEqual(['true', 'false']);
+      expect(
+        items.every((item) => item.detail === 'boolean'),
+        attribute,
+      ).toBe(true);
+      expect(
+        items.map((item) => item.insertText),
+        attribute,
+      ).toEqual(['true', 'false']);
+    }
+    expect(labels(prim(`${entityPrefix}"aliased":‸`))).toEqual(['""']);
+    expect(labels(prim(`${entityPrefix}"qualified":‸`))).toEqual(['""']);
+
+    // Nested records, Set<primitive> elements, and tag values resolve primitives.
+    expect(labels(prim(`${entityPrefix}"meta":{"flag":‸`))).toEqual(['true', 'false']);
+    expect(labels(prim(`${entityPrefix}"meta":{"note":‸`))).toEqual(['""']);
+    expect(labels(prim(`${entityPrefix}"names":[‸`))).toEqual(['""']);
+    expect(labels(prim(`${entityPrefix}"counts":[‸`))).toEqual(['0']);
+    expect(labels(prim(`${entityPrefix}"flags":[‸`))).toEqual(['true', 'false']);
+    expect(labels(prim(`${tagPrefix}"env":‸`))).toEqual(['""']);
+    expect(labels(prim(`${tagPrefix}"count":‸`))).toEqual(['0']);
+
+    // A primitive tag type suggests its literal at the tag value slot.
+    expect(
+      labels(prim('[{"uid":{"type":"App::PrimitiveTagged","id":"t"},"attrs":{},"tags":{"t":‸')),
+    ).toEqual(['""']);
+
+    // Context attributes and Set elements use the same primitive rules.
+    expect(labels(ctx('{"department":‸'))).toEqual(['""']);
+    expect(labels(ctx('{"age":‸'))).toEqual(['0']);
+    expect(labels(ctx('{"active":‸'))).toEqual(['true', 'false']);
+    expect(labels(ctx('{"aliased":‸'))).toEqual(['""']);
+    expect(labels(ctx('{"names":[‸'))).toEqual(['""']);
+
+    // Entity/extension wrappers keep their existing behavior, and record, set,
+    // and unknown values still offer no literal template.
+    expect(labels(prim(`${entityPrefix}"owner":‸`))).toEqual(['__entity']);
+    expect(labels(prim(`${entityPrefix}"ip":‸`))).toEqual(['__extn']);
+    expect(labels(ctx('{"owner":‸'))).toEqual(['__entity']);
+    expect(labels(ctx('{"ip":‸'))).toEqual(['__extn']);
+    for (const attribute of ['meta', 'names', 'mystery']) {
+      expect(labels(prim(`${entityPrefix}"${attribute}":‸`)), attribute).toEqual([]);
+    }
+
+    // In-string primitive values offer no suggestions (extension argument
+    // examples are the only in-string value suggestions).
+    expect(labels(prim(`${entityPrefix}"department":"‸`))).toEqual([]);
+    expect(labels(prim(`${entityPrefix}"age":"‸`))).toEqual([]);
+    expect(labels(prim(`${entityPrefix}"active":"‸`))).toEqual([]);
+    expect(labels(prim(`${tagPrefix}"env":"‸`))).toEqual([]);
+    expect(labels(ctx('{"department":"‸'))).toEqual([]);
+
+    // Top-level UID type/id behavior is untouched by primitive literals.
+    const uidType = labels(prim('[{"uid":{"type":‸'));
+    expect(uidType).toEqual(expect.arrayContaining(['App::User']));
+    expect(uidType).not.toContain('""');
+    expect(labels(prim('[{"uid":{"id":‸'))).toEqual([]);
+    expect(labels(prim('[{"uid":{"type":"App::User","id":‸'))).toEqual([]);
+
+    // Inserted literals are valid Cedar entity JSON for their declared types.
+    for (const [attribute, label] of [
+      ['department', '""'],
+      ['age', '0'],
+      ['active', 'true'],
+      ['verified', 'false'],
+      ['aliased', '""'],
+    ] as const) {
+      const item = itemForLabel(prim(`${entityPrefix}"${attribute}":‸`), label);
+      const json = `[{"uid":{"type":"App::User","id":"u"},"attrs":{"${attribute}":${String(item.insertText)}},"parents":[]}]`;
+      expect(isValidEntities(JSON.parse(json)), attribute).toBe(true);
+    }
+  });
+
+  it('suggests extension argument examples from fn and declared type', () => {
+    const entityPrefix = '[{"uid":{"type":"App::Doc","id":"d"},"attrs":{';
+    const tagPrefix = '[{"uid":{"type":"App::Doc","id":"d"},"attrs":{},"tags":{"t":{';
+    const ipTagPrefix = '[{"uid":{"type":"App::IpTagged","id":"t"},"attrs":{},"tags":{"t":';
+    const ext = (textWithCursor: string) =>
+      completions(entityMode, textWithCursor, extensionArgModel);
+    const ctx = (textWithCursor: string) =>
+      completions(contextMode, textWithCursor, extensionArgModel);
+    const expectExample = (items: ReturnType<typeof completions>, example: string) => {
+      expect(labels(items)).toEqual([example]);
+      const item = itemForLabel(items, example);
+      expect(item.detail).toBe('extension argument example');
+      expect(item.insertText).toBe(JSON.stringify(example));
+      return item;
+    };
+
+    // Wrapper and direct extension objects, with sibling fn and declared fallback.
+    expectExample(ext(`${entityPrefix}"ip":{"__extn":{"fn":"ip","arg":‸`), '127.0.0.1');
+    expectExample(ext(`${entityPrefix}"ip":{"fn":"ip","arg":‸`), '127.0.0.1');
+    expectExample(ext(`${entityPrefix}"decimal":{"__extn":{"fn":"decimal","arg":‸`), '1.5');
+    expectExample(ext(`${entityPrefix}"decimal":{"fn":"decimal","arg":‸`), '1.5');
+    expectExample(ext(`${entityPrefix}"date":{"__extn":{"fn":"datetime","arg":‸`), '2024-01-01');
+    expectExample(ext(`${entityPrefix}"span":{"__extn":{"fn":"duration","arg":‸`), '1h');
+
+    // Missing or unknown sibling fn falls back to the declared extension type.
+    expectExample(ext(`${entityPrefix}"ip":{"__extn":{"arg":‸`), '127.0.0.1');
+    expectExample(ext(`${entityPrefix}"ip":{"arg":‸`), '127.0.0.1');
+    expectExample(ext(`${entityPrefix}"decimal":{"__extn":{"fn":"bogus","arg":‸`), '1.5');
+    expectExample(ext(`${entityPrefix}"date":{"fn":"bogus","arg":‸`), '2024-01-01');
+
+    // __cedar::-qualified and common-aliased extension types normalize.
+    expectExample(ext(`${entityPrefix}"qualifiedIp":{"__extn":{"arg":‸`), '127.0.0.1');
+    expectExample(ext(`${entityPrefix}"qualifiedIp":{"__extn":{"fn":"bogus","arg":‸`), '127.0.0.1');
+    expectExample(ext(`${entityPrefix}"qualifiedIp":{"fn":"ip","arg":‸`), '127.0.0.1');
+    expectExample(ext(`${entityPrefix}"aliasedIp":{"arg":‸`), '127.0.0.1');
+    expectExample(ext(`${entityPrefix}"aliasedDecimal":{"__extn":{"fn":"bogus","arg":‸`), '1.5');
+
+    // Unknown fn with an unknown declared type has no example; a recognized
+    // sibling fn still resolves when the declared type is unknown.
+    expect(labels(ext(`${entityPrefix}"mystery":{"__extn":{"fn":"bogus","arg":‸`))).toEqual([]);
+    expect(labels(ext(`${entityPrefix}"mystery":{"fn":"bogus","arg":‸`))).toEqual([]);
+    expectExample(ext(`${entityPrefix}"mystery":{"__extn":{"fn":"ip","arg":‸`), '127.0.0.1');
+
+    // Context, record-tag, and tag-type paths share the same argument rules.
+    expectExample(ctx('{"ip":{"__extn":{"fn":"ip","arg":‸'), '127.0.0.1');
+    expectExample(ctx('{"ip":{"__extn":{"arg":‸'), '127.0.0.1');
+    expectExample(ctx('{"ip":{"fn":"ip","arg":‸'), '127.0.0.1');
+    expectExample(ctx('{"decimal":{"fn":"decimal","arg":‸'), '1.5');
+    expectExample(ctx('{"qualifiedIp":{"__extn":{"fn":"bogus","arg":‸'), '127.0.0.1');
+    expect(labels(ctx('{"mystery":{"__extn":{"fn":"bogus","arg":‸'))).toEqual([]);
+    expectExample(ext(`${tagPrefix}"ip":{"__extn":{"fn":"ip","arg":‸`), '127.0.0.1');
+    expectExample(ext(`${tagPrefix}"ip":{"arg":‸`), '127.0.0.1');
+    expectExample(ext(`${tagPrefix}"qualifiedIp":{"__extn":{"fn":"bogus","arg":‸`), '127.0.0.1');
+    expect(labels(ext(`${tagPrefix}"mystery":{"__extn":{"fn":"bogus","arg":‸`))).toEqual([]);
+    expectExample(ext(`${ipTagPrefix}{"__extn":{"fn":"ip","arg":‸`), '127.0.0.1');
+    expectExample(ext(`${ipTagPrefix}{"arg":‸`), '127.0.0.1');
+
+    // Arguments are JSON string values: content-only inside a terminated
+    // string and a closed literal when the string is unterminated.
+    const terminatedSource =
+      '[{"uid":{"type":"App::Doc","id":"d"},"attrs":{"ip":{"__extn":{"fn":"ip","arg":"‸"}}}}]';
+    const terminated = ext(terminatedSource);
+    expect(labels(terminated)).toEqual(['127.0.0.1']);
+    expect(itemForLabel(terminated, '127.0.0.1').insertText).toBe('127.0.0.1');
+    expect(itemForLabel(terminated, '127.0.0.1').filterText).toBe('127.0.0.1');
+
+    const unterminatedSource =
+      '[{"uid":{"type":"App::Doc","id":"d"},"attrs":{"ip":{"__extn":{"fn":"ip","arg":"12‸';
+    const unterminated = ext(unterminatedSource);
+    expect(labels(unterminated)).toEqual(['127.0.0.1']);
+    expect(itemForLabel(unterminated, '127.0.0.1').insertText).toBe('"127.0.0.1"');
+    expect(itemForLabel(unterminated, '127.0.0.1').filterText).toBe('"127.0.0.1');
+    expect(acceptCompletion(entityMode, unterminatedSource, '127.0.0.1', extensionArgModel)).toBe(
+      '[{"uid":{"type":"App::Doc","id":"d"},"attrs":{"ip":{"__extn":{"fn":"ip","arg":"127.0.0.1"',
+    );
+
+    // Examples are derived from the shared policy extension signatures.
+    expect(POLICY_EXTENSION_FUNCTIONS.map((info) => extensionArgumentExample(info.name))).toEqual([
+      '127.0.0.1',
+      '1.5',
+      '2024-01-01',
+      '1h',
+    ]);
+    for (const info of POLICY_EXTENSION_FUNCTIONS) {
+      expect(extensionArgumentExample(info.name), info.name).toBe(
+        info.signature.slice(info.name.length + 2, -2),
+      );
+    }
+    expect(extensionArgumentExample('bogus')).toBeUndefined();
+  });
+
+  it('documents wrapper and direct value keys without overriding attributes', () => {
+    const docPrefix = '[{"uid":{"type":"App::Doc","id":"d"},"attrs":{';
+    const entityHover = (textWithCursor: string) =>
+      hoverAtCursor(entityMode, textWithCursor, valueModel);
+    const contextHover = (textWithCursor: string) =>
+      hoverAtCursor(contextMode, textWithCursor, valueModel);
+
+    const entityWrapperKey = entityHover(
+      `${docPrefix}"owner":{"‸__entity":{"type":"App::User","id":"u"`,
+    );
+    expect(markdown(entityWrapperKey)).toContain('**Cedar JSON value key** `__entity`');
+    expect(markdown(entityWrapperKey)).toContain('Entity value wrapper');
+    expect(markdown(entityWrapperKey)).toContain('App::User');
+
+    const entityTypeKey = entityHover(
+      `${docPrefix}"owner":{"__entity":{"‸type":"App::User","id":"u"`,
+    );
+    expect(markdown(entityTypeKey)).toContain('**Cedar JSON value key** `type`');
+    expect(markdown(entityTypeKey)).toContain('Declared entity type: `App::User`');
+
+    const entityIdKey = entityHover(
+      `${docPrefix}"group":{"__entity":{"type":"App::Group","‸id":"g1"`,
+    );
+    expect(markdown(entityIdKey)).toContain('**Cedar JSON value key** `id`');
+    expect(markdown(entityIdKey)).toContain('Allowed ids: `g1`, `g2`');
+
+    const directTypeKey = entityHover(`${docPrefix}"owner":{"‸type":"App::User","id":"u"`);
+    expect(markdown(directTypeKey)).toContain('**Cedar JSON value key** `type`');
+    const directIdKey = entityHover(`${docPrefix}"group":{"type":"App::Group","‸id":"g1"`);
+    expect(markdown(directIdKey)).toContain('**Cedar JSON value key** `id`');
+
+    const extensionWrapperKey = entityHover(`${docPrefix}"ip":{"‸__extn":{"fn":"ip","arg":""`);
+    expect(markdown(extensionWrapperKey)).toContain('**Cedar JSON value key** `__extn`');
+    expect(markdown(extensionWrapperKey)).toContain('Expected extension type: `ipaddr`');
+
+    const wrapperFnKey = entityHover(`${docPrefix}"ip":{"__extn":{"‸fn":"ip","arg":"1.1.1.1"`);
+    expect(markdown(wrapperFnKey)).toContain('**Cedar JSON value key** `fn`');
+    expect(markdown(wrapperFnKey)).toContain('Declared extension type: `ipaddr` (function `ip`)');
+    const wrapperArgKey = entityHover(`${docPrefix}"ip":{"__extn":{"fn":"ip","‸arg":"1.1.1.1"`);
+    expect(markdown(wrapperArgKey)).toContain('**Cedar JSON value key** `arg`');
+
+    const directFnKey = entityHover(`${docPrefix}"ip":{"‸fn":"ip","arg":"1.1.1.1"`);
+    expect(markdown(directFnKey)).toContain('**Cedar JSON value key** `fn`');
+    const directArgKey = entityHover(`${docPrefix}"ip":{"fn":"ip","‸arg":"1.1.1.1"`);
+    expect(markdown(directArgKey)).toContain('**Cedar JSON value key** `arg`');
+
+    // Context mode shares the same wrapper/direct classification.
+    expect(markdown(contextHover('{"owner":{"‸__entity":{"type":"App::User","id":"u"'))).toContain(
+      '**Cedar JSON value key** `__entity`',
+    );
+    expect(markdown(contextHover('{"owner":{"__entity":{"‸type":"App::User","id":"u"'))).toContain(
+      '**Cedar JSON value key** `type`',
+    );
+    expect(
+      markdown(contextHover('{"group":{"__entity":{"type":"App::Group","‸id":"g1"')),
+    ).toContain('Allowed ids: `g1`, `g2`');
+    expect(markdown(contextHover('{"ip":{"‸__extn":{"fn":"ip","arg":""'))).toContain(
+      '**Cedar JSON value key** `__extn`',
+    );
+    expect(markdown(contextHover('{"ip":{"__extn":{"‸fn":"ip","arg":"1.1.1.1"'))).toContain(
+      '**Cedar JSON value key** `fn`',
+    );
+    expect(markdown(contextHover('{"ip":{"‸fn":"ip","arg":"1.1.1.1"'))).toContain(
+      '**Cedar JSON value key** `fn`',
+    );
+
+    // Entity-typed tag values and wrappers use the same value-key docs.
+    const tagWrapperKey = entityHover(
+      '[{"uid":{"type":"App::Tagged","id":"t"},"attrs":{},"tags":{"t":{"‸__entity":{"type":"App::Group","id":"g1"',
+    );
+    expect(markdown(tagWrapperKey)).toContain('**Cedar JSON value key** `__entity`');
+    expect(markdown(tagWrapperKey)).toContain('App::Group');
+    const tagTypeKey = entityHover(
+      '[{"uid":{"type":"App::Tagged","id":"t"},"attrs":{},"tags":{"t":{"__entity":{"‸type":"App::Group","id":"g1"',
+    );
+    expect(markdown(tagTypeKey)).toContain('**Cedar JSON value key** `type`');
+    const tagDirectTypeKey = entityHover(
+      '[{"uid":{"type":"App::Tagged","id":"t"},"attrs":{},"tags":{"t":{"‸type":"App::Group","id":"g1"',
+    );
+    expect(markdown(tagDirectTypeKey)).toContain('**Cedar JSON value key** `type`');
+    const tagFnKey = entityHover(
+      '[{"uid":{"type":"App::Doc","id":"d"},"attrs":{},"tags":{"t":{"ip":{"__extn":{"‸fn":"ip","arg":"1.1.1.1"',
+    );
+    expect(markdown(tagFnKey)).toContain('**Cedar JSON value key** `fn`');
+
+    // Attributes named type/id still win over wrapper-key docs.
+    const namedAttributeModel = normalizeCedarSchema({
+      App: {
+        entityTypes: {
+          User: {
+            shape: {
+              type: 'Record',
+              attributes: {
+                type: { type: 'String' },
+                id: { type: 'Long' },
+              },
+            },
+          },
+        },
+        actions: {
+          read: {
+            appliesTo: {
+              principalTypes: ['User'],
+              resourceTypes: [],
+              context: {
+                type: 'Record',
+                attributes: {
+                  type: { type: 'String' },
+                  id: { type: 'Long' },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+    const resolveModeSpy = vi.mocked(resolveJsonModeValueContext);
+    resolveModeSpy.mockClear();
+    const entityTypeAttribute = hoverAtCursor(
+      entityMode,
+      '[{"uid":{"type":"App::User","id":"u"},"attrs":{"‸type":"x","id":1}}]',
+      namedAttributeModel,
+    );
+    expect(markdown(entityTypeAttribute)).toContain('**Attribute** `type`');
+    expect(markdown(entityTypeAttribute)).not.toContain('Cedar JSON value key');
+    const entityIdAttribute = hoverAtCursor(
+      entityMode,
+      '[{"uid":{"type":"App::User","id":"u"},"attrs":{"type":"x","‸id":1}}]',
+      namedAttributeModel,
+    );
+    expect(markdown(entityIdAttribute)).toContain('**Attribute** `id`');
+    const contextTypeAttribute = hoverAtCursor(
+      contextMode,
+      '{"‸type":"x","id":1}',
+      namedAttributeModel,
+    );
+    expect(markdown(contextTypeAttribute)).toContain('**Attribute** `type`');
+    expect(markdown(contextTypeAttribute)).not.toContain('Cedar JSON value key');
+    const contextIdAttribute = hoverAtCursor(
+      contextMode,
+      '{"type":"x","‸id":1}',
+      namedAttributeModel,
+    );
+    expect(markdown(contextIdAttribute)).toContain('**Attribute** `id`');
+    // Attribute key hovers answer before any value-context resolution.
+    expect(resolveModeSpy).not.toHaveBeenCalled();
+  });
+
+  it('documents record-tag attribute keys and primitive values', () => {
+    const tagObjectPrefix = '[{"uid":{"type":"App::User","id":"u"},"attrs":{},"tags":{"t":{';
+    const recordTagHover = (textWithCursor: string) =>
+      hoverAtCursor(entityMode, textWithCursor, recordTagModel);
+
+    const envKey = recordTagHover(`${tagObjectPrefix}"‸env":"prod"`);
+    expect(markdown(envKey)).toContain('**Attribute** `env`');
+    expect(markdown(envKey)).toContain('String');
+    expect(markdown(envKey)).not.toContain('**Entity tags**');
+
+    const nestedFlagKey = recordTagHover(`${tagObjectPrefix}"nested":{"‸flag":true`);
+    expect(markdown(nestedFlagKey)).toContain('**Attribute** `flag`');
+    expect(markdown(nestedFlagKey)).toContain('Boolean');
+
+    // Set<Record> tag elements resolve through string array-index segments.
+    const setElementKey = recordTagHover(`${tagObjectPrefix}"labels":[{"‸name":"x"`);
+    expect(markdown(setElementKey)).toContain('**Attribute** `name`');
+    const setElementTypeKey = recordTagHover(`${tagObjectPrefix}"labels":[{"‸type":"x"`);
+    expect(markdown(setElementTypeKey)).toContain('**Attribute** `type`');
+    expect(markdown(setElementTypeKey)).not.toContain('Cedar JSON value key');
+
+    // A Set<Record> tag value type uses the same index-aware attribute lookup.
+    const setTagPrefix = '[{"uid":{"type":"App::SetUser","id":"u"},"attrs":{},"tags":{"t":[';
+    expect(markdown(recordTagHover(`${setTagPrefix}{"‸label":"x"`))).toContain(
+      '**Attribute** `label`',
+    );
+    expect(markdown(recordTagHover(`${setTagPrefix}{"‸type":"x"`))).toContain(
+      '**Attribute** `type`',
+    );
+    expect(markdown(recordTagHover(`${setTagPrefix}{"label":"‸x"`))).toContain(
+      '**Attribute** `label`',
+    );
+
+    // Common-type aliases for both the tag type and nested record attributes.
+    expect(
+      markdown(
+        hoverAtCursor(
+          entityMode,
+          '[{"uid":{"type":"App::AliasUser","id":"u"},"attrs":{},"tags":{"t":{"‸env":"prod"',
+          recordTagModel,
+        ),
+      ),
+    ).toContain('**Attribute** `env`');
+    expect(
+      markdown(
+        hoverAtCursor(
+          entityMode,
+          '[{"uid":{"type":"App::NestedUser","id":"u"},"attrs":{},"tags":{"t":{"nested":{"‸note":"x"',
+          recordTagModel,
+        ),
+      ),
+    ).toContain('**Attribute** `note`');
+
+    // Direct primitive attribute values show attribute docs, including booleans.
+    const envValue = recordTagHover(`${tagObjectPrefix}"env":"pro‸d"`);
+    expect(markdown(envValue)).toContain('**Attribute** `env`');
+    const flagValue = recordTagHover(`${tagObjectPrefix}"nested":{"flag":‸true`);
+    expect(markdown(flagValue)).toContain('**Attribute** `flag`');
+
+    // Tag attributes named type/id still win over wrapper-key and tag docs.
+    const typeAttribute = recordTagHover(`${tagObjectPrefix}"‸type":"x"`);
+    expect(markdown(typeAttribute)).toContain('**Attribute** `type`');
+    expect(markdown(typeAttribute)).not.toContain('Cedar JSON value key');
+    const nestedIdAttribute = recordTagHover(`${tagObjectPrefix}"nested":{"‸id":1`);
+    expect(markdown(nestedIdAttribute)).toContain('**Attribute** `id`');
+
+    // Top-level tag names and primitive/entity/extension tag values keep the
+    // generic entity-tags docs.
+    expect(
+      markdown(recordTagHover('[{"uid":{"type":"App::User","id":"u"},"attrs":{},"tags":{"‸t":{')),
+    ).toContain('**Entity tags** `App::User`');
+    for (const entityType of ['App::PrimitiveTag', 'App::EntityTag', 'App::ExtensionTag']) {
+      const tagValueHover = recordTagHover(
+        `[{"uid":{"type":"${entityType}","id":"t"},"attrs":{},"tags":{"t":‸`,
+      );
+      expect(markdown(tagValueHover), entityType).toContain(`**Entity tags** \`${entityType}\``);
+    }
+    expect(
+      markdown(
+        recordTagHover(
+          '[{"uid":{"type":"App::PrimitiveTag","id":"t"},"attrs":{},"tags":{"t":"‸x"}}]',
+        ),
+      ),
+    ).toContain('**Entity tags** `App::PrimitiveTag`');
+
+    // Wrapper value/key docs win inside entity-typed record tag attributes.
+    const wrapperValue = recordTagHover(
+      `${tagObjectPrefix}"kind":{"__entity":{"type":"‸App::Group","id":"g1"`,
+    );
+    expect(markdown(wrapperValue)).toContain('**Entity type** `App::Group`');
+    const wrapperTypeKey = recordTagHover(
+      `${tagObjectPrefix}"kind":{"__entity":{"‸type":"App::Group","id":"g1"`,
+    );
+    expect(markdown(wrapperTypeKey)).toContain('**Cedar JSON value key** `type`');
+    expect(markdown(wrapperTypeKey)).not.toContain('**Entity tags**');
+
+    // Record-tag attribute lookup does not call the value-context resolvers.
+    const resolveEntitiesSpy = vi.mocked(resolveJsonModeValueContext);
+    const resolveValueSpy = vi.mocked(resolveSchemaJsonValueContext);
+    resolveEntitiesSpy.mockClear();
+    resolveValueSpy.mockClear();
+    expect(markdown(recordTagHover(`${tagObjectPrefix}"‸env":"prod"`))).toContain(
+      '**Attribute** `env`',
+    );
+    expect(resolveEntitiesSpy).not.toHaveBeenCalled();
+    expect(resolveValueSpy).not.toHaveBeenCalled();
   });
 });
 

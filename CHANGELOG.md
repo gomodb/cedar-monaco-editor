@@ -8,6 +8,8 @@ Notable changes to `@gomodb/cedar-monaco-editor`.
 
 - `CedarJsonEditor` schema mode now links the edited JSON schema with `linkedSchemas`. External entity and action definitions resolve through the linked schema for validation and hover; link errors are reported; and unresolved externals produce incomplete-schema warnings anchored to their declarations. Schema-mode completion stays current-document-only, so a linked-only declaration must be marked `external` in the current schema before it can be referenced.
 - `CedarClient.validateJson` in schema mode links the edited schema with `linkedSchemas` and reports schema/link errors. Incomplete-external warnings are emitted by the JSON schema editor.
+- JSON data-mode completion now offers primitive literal templates outside JSON strings (`""` for String, `0` for Long, `true`/`false` for Boolean/Bool), including common-type aliases, tag values, and set elements. Extension `arg` positions suggest signature-derived example values for `ipaddr`, `decimal`, `datetime`, and `duration`.
+- JSON data-mode hover now documents entity/extension value keys (`__entity`, `__extn`, `type`, `id`, `fn`, `arg`) and record-tag attribute keys and primitive values, including nested records and `Set<Record>` tag values.
 
 ## 0.7.0
 

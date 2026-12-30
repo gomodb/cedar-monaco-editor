@@ -22,14 +22,10 @@ import {
 import { registerJsonHoverProvider } from './json-hover.js';
 import {
   ENTITY_OBJECT_KEYS,
-  entityTypeName,
   enumValueItems,
   escapeStringContent,
   EXTENSION_KEYS,
-  extensionFunctionForType,
-  extensionTypeName,
   isBooleanSchemaValueContext,
-  JSON_SCHEMA_EXTENSION_FUNCTIONS,
   JSON_SCHEMA_KEY_DOCS,
   KEY_INSERT_ORDER,
   orderedKeys,
@@ -44,6 +40,7 @@ import {
   mergeSchemaNamesWithModel,
   schemaKeyCandidates,
 } from './json-schema-names.js';
+import { schemaJsonValueItems } from './json-schema-value-items.js';
 import { getModelBinding, getSchemaModelForBinding } from './schema-binding.js';
 import { attributeMarkdown } from './schema-markdown.js';
 import { type CedarSchemaModel, type SchemaAttributeInfo } from './schema-model.js';
@@ -153,81 +150,11 @@ function resolutionKeyItems(
     : null;
 }
 
-function schemaJsonValueItems(
-  resolution: SchemaJsonValueContext | null,
-  context: JsonCompletionContext,
-  schemaModel: CedarSchemaModel | null,
-  text: string,
-  range: languages.CompletionItem['range'],
-  kinds: typeof languages.CompletionItemKind,
-): languages.CompletionItem[] | null {
-  if (!resolution) return null;
-  const key = context.key;
-  const wrapper = resolution.wrapper ?? resolution.direct;
-
-  if (wrapper === 'entity') {
-    const target = entityTypeName(resolution.typeInfo);
-    if (key === 'type') {
-      const values = target
-        ? [target]
-        : (schemaModel?.entityTypes.map((entity) => entity.name) ?? []);
-      return valueItems(values, context, range, kinds, 'entity type');
-    }
-    if (key === 'id') {
-      const typeName = target ?? selectedSiblingType(text, context);
-      const entity = typeName && schemaModel ? findExactEntity(schemaModel, typeName) : undefined;
-      return enumValueItems(entity, context, range, kinds);
-    }
-    return [];
-  }
-
-  if (wrapper === 'extension') {
-    if (key !== 'fn') return [];
-    const fn = extensionFunctionForType(extensionTypeName(resolution.typeInfo));
-    return valueItems(
-      fn ? [fn] : [...JSON_SCHEMA_EXTENSION_FUNCTIONS],
-      context,
-      range,
-      kinds,
-      'extension function',
-    );
-  }
-
-  if (!resolution.expectsWrapper) return null;
-  if (context.inString) return [];
-  const expected = resolution.expectedType ?? resolution.typeInfo;
-  if (resolution.expectsWrapper === 'entity') {
-    const target = entityTypeName(expected) ?? '';
-    return [
-      {
-        label: '__entity',
-        kind: kinds.Value,
-        insertText: `{"__entity": {"type": ${JSON.stringify(target)}, "id": ""}}`,
-        filterText: '__entity',
-        detail: 'entity value',
-        range,
-        sortText: '3_000',
-      },
-    ];
-  }
-  const fn = extensionFunctionForType(extensionTypeName(expected)) ?? '';
-  return [
-    {
-      label: '__extn',
-      kind: kinds.Value,
-      insertText: `{"__extn": {"fn": ${JSON.stringify(fn)}, "arg": ""}}`,
-      filterText: '__extn',
-      detail: 'extension value',
-      range,
-      sortText: '3_000',
-    },
-  ];
-}
-
 function entityModeItems(
   context: JsonCompletionContext,
   schemaModel: CedarSchemaModel | null,
   text: string,
+  offset: number,
   range: languages.CompletionItem['range'],
   kinds: typeof languages.CompletionItemKind,
 ): languages.CompletionItem[] {
@@ -279,7 +206,7 @@ function entityModeItems(
       schemaModel,
       text,
     });
-    return schemaJsonValueItems(resolution, context, schemaModel, text, range, kinds) ?? [];
+    return schemaJsonValueItems(resolution, context, schemaModel, text, offset, range, kinds) ?? [];
   }
   if (context.kind !== 'key') return [];
 
@@ -376,7 +303,15 @@ export function buildJsonCompletions(options: {
       const resolution = resolveJsonModeValueContext({ mode, context, schemaModel, text });
       if (context.kind === 'value') {
         return finish(
-          schemaJsonValueItems(resolution, context, schemaModel, text, effectiveRange, kinds) ?? [],
+          schemaJsonValueItems(
+            resolution,
+            context,
+            schemaModel,
+            text,
+            offset,
+            effectiveRange,
+            kinds,
+          ) ?? [],
         );
       }
       if (context.kind === 'key') {
@@ -385,7 +320,7 @@ export function buildJsonCompletions(options: {
       return [];
     }
     case 'entities':
-      return finish(entityModeItems(context, schemaModel, text, effectiveRange, kinds));
+      return finish(entityModeItems(context, schemaModel, text, offset, effectiveRange, kinds));
     case 'schema':
       return finish(
         schemaModeItems(context, schemaModel, text, offset, effectiveRange, kinds),
